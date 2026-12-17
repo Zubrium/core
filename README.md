@@ -21,3 +21,15 @@ runtime and migration credentials and the `zubrium_core_runtime` role.
 SQLite and filesystem deployments require dedicated local storage paths.
 
 The module requires the Go version declared in `go.mod`.
+
+## Documentation
+
+- [Core architecture](spec/SPEC-core-architecture.md)
+- [Module data](spec/SPEC-module-data.md)
+- [Local storage](spec/SPEC-local-storage-target.md)
+- [Database operations](docs/CORE-OPERATIONS.md)
+
+Run unit tests with `go test ./...`. PostgreSQL and S3 integration tests require
+explicit disposable resources and the environment variables documented by the tests.
+The PostgreSQL Atlas migrations are embedded from `infrastructure/postgres/migrations`.
+The SQLite schema is embedded from `infrastructure/sqlite/schema.sql`.
