@@ -29,6 +29,7 @@ The module requires the Go version declared in `go.mod`.
 - [Module data](spec/SPEC-module-data.md)
 - [Local storage](spec/SPEC-local-storage-target.md)
 - [Database operations](docs/CORE-OPERATIONS.md)
+- [Load testing](tests/load/README.md)
 
 Run the suites from the module root.
 

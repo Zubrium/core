@@ -15,8 +15,9 @@ adapters retain responsibility for validation and application.
 
 ## Tests
 
-All Go test sources live in `tests/unit/` or `tests/e2e/`, mirroring the
-production package paths. Tests requiring private package members retain their
+Unit and end-to-end Go test sources live in `tests/unit/` or `tests/e2e/`,
+mirroring the production package paths. Load fixtures, benchmarks and their
+test harness live in `tests/load/` behind explicit build tags. Tests requiring private package members retain their
 original package declarations. The test runner uses a Go build overlay to
 compile them in their owning packages without exporting implementation details.
 Test sources carry a build constraint so ordinary consumer builds do not

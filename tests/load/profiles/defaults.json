@@ -1,0 +1,7 @@
+{
+  "smoke": [{"users":10,"ramp_seconds":5,"seconds":30}],
+  "baseline": [{"users":50,"ramp_seconds":30,"seconds":300}],
+  "stress": [{"users":100,"ramp_seconds":60,"seconds":450},{"users":500,"ramp_seconds":120,"seconds":450}],
+  "spike": [{"users":500,"ramp_seconds":1,"seconds":120}],
+  "soak": [{"users":50,"ramp_seconds":30,"seconds":3600}]
+}

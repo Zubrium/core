@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Run the isolated Core load harness and JMeter CLI."""
+import argparse
+import collections
+import csv
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import signal
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[2]
+LOAD = ROOT / "tests/load"
+OPERATIONS = {"identity", "session", "authorization", "authorization-denied", "file-read",
+              "file-write", "upload", "module-read", "module-cas", "cache-read", "workflow"}
+BACKENDS = ("sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3")
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
+def request(info, path, method="GET", timeout=5):
+    req = urllib.request.Request("http://" + info["address"] + path, method=method,
+                                 headers={"Authorization": "Bearer " + info["token"]},
+                                 data=b"" if method == "POST" else None)
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.load(response)
+
+
+def stop_load(process, force=False):
+    # JMeter's shell launcher starts Java as a child. Stop the entire session.
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+class Distribution:
+    def __init__(self):
+        self.bins = collections.Counter()
+        self.count = self.errors = 0
+
+    def add(self, elapsed, success):
+        self.bins[elapsed] += 1
+        self.count += 1
+        self.errors += not success
+
+    def percentile(self, fraction):
+        target = math.ceil(self.count * fraction)
+        total = 0
+        for elapsed, count in sorted(self.bins.items()):
+            total += count
+            if total >= target:
+                return elapsed
+        return None
+
+
+def summarize(path):
+    total = Distribution()
+    operations = collections.defaultdict(Distribution)
+    first, last = None, None
+    with path.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            elapsed, stamp = int(row["elapsed"]), int(row["timeStamp"])
+            success = row["success"].lower() == "true"
+            if elapsed < 0:
+                raise ValueError("negative sample duration")
+            total.add(elapsed, success)
+            operations[row["label"]].add(elapsed, success)
+            first = stamp if first is None else min(first, stamp)
+            last = stamp + elapsed if last is None else max(last, stamp + elapsed)
+    if not total.count:
+        raise ValueError("JMeter produced no samples")
+    seconds = max((last - first) / 1000, 0.001)
+
+    def result(dist):
+        return {"samples": dist.count, "errors": dist.errors, "error_rate": dist.errors / dist.count,
+                "p95_ms": dist.percentile(.95), "p99_ms": dist.percentile(.99)}
+    return {**result(total), "seconds": seconds, "rps": total.count / seconds,
+            "operations": {name: result(dist) for name, dist in sorted(operations.items())}}
+
+
+def check_slo(stage, slo):
+    required = {"p95_ms", "p99_ms", "max_error_rate", "min_rps"}
+    if not isinstance(slo, dict) or set(slo) != required or any(
+        type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in slo.values()
+    ):
+        raise ValueError("SLO must specify nonnegative p95_ms, p99_ms, max_error_rate, min_rps")
+    if slo["max_error_rate"] > 1:
+        raise ValueError("max_error_rate must be between 0 and 1")
+    return [name for name, bad in (
+        ("p95_ms", stage["p95_ms"] > slo["p95_ms"]),
+        ("p99_ms", stage["p99_ms"] > slo["p99_ms"]),
+        ("error_rate", stage["error_rate"] > slo["max_error_rate"]),
+        ("rps", stage["rps"] < slo["min_rps"])) if bad]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak"), required=True)
+    parser.add_argument("--backend", choices=BACKENDS, required=True)
+    parser.add_argument("--jmeter", required=True, help="JMeter executable path")
+    parser.add_argument("--atlas", default="", help="Atlas binary for PostgreSQL")
+    parser.add_argument("--hours", type=int, help="Explicit 4–24 hour soak")
+    parser.add_argument("--users", type=int, help="Override all stages with one user count")
+    parser.add_argument("--seconds", type=int, help="Override stage duration in seconds")
+    parser.add_argument("--slo", type=Path, help="Explicit SLO JSON to enforce")
+    parser.add_argument("--require-slo", action="store_true")
+    parser.add_argument("--baseline", type=Path, help="Previous baseline summary JSON")
+    parser.add_argument("--faults", action="store_true", help="Run separate fault phase under load")
+    parser.add_argument("--max-requests", type=int, default=1_000_000)
+    parser.add_argument("--max-inflight", type=int, default=1024)
+    parser.add_argument("--request-timeout", type=int, default=30)
+    parser.add_argument("--pace-ms", type=int, default=100, help="Think time between requests per virtual user")
+    parser.add_argument("--no-html", action="store_true", help="Skip JMeter HTML generation for large runs")
+    parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
+    parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
+    args = parser.parse_args()
+    if args.require_slo and not args.slo:
+        parser.error("--require-slo needs --slo")
+    if args.hours is not None and (args.profile != "soak" or not 4 <= args.hours <= 24):
+        parser.error("--hours requires soak and a value from 4 to 24")
+    if args.hours is not None and args.seconds is not None:
+        parser.error("--hours and --seconds cannot be combined")
+    if any(v is not None and v < 1 for v in (args.users, args.seconds, args.max_requests, args.max_inflight, args.request_timeout, args.min_free_mib)):
+        parser.error("limits must be positive")
+    if args.pace_ms < 0:
+        parser.error("--pace-ms must be nonnegative")
+    if args.backend.startswith("postgres") and not args.atlas:
+        parser.error("PostgreSQL requires --atlas and run-scoped environment credentials")
+    ops = json.loads((LOAD / "datasets/mixed.json").read_text())
+    if not ops or any(op not in OPERATIONS for op in ops):
+        parser.error("invalid operation dataset")
+    stages = json.loads((LOAD / "profiles/defaults.json").read_text())[args.profile]
+    if args.users:
+        stages = [{**stage, "users": args.users} for stage in stages]
+    if args.seconds or args.hours:
+        seconds = args.seconds or args.hours * 3600
+        stages = [{**stage, "seconds": seconds, "ramp_seconds": min(stage["ramp_seconds"], seconds)} for stage in stages]
+    slo = json.loads(args.slo.read_text()) if args.slo else None
+    baseline = json.loads(args.baseline.read_text()) if args.baseline else None
+    if slo is not None:
+        try:
+            check_slo({"p95_ms": 0, "p99_ms": 0, "error_rate": 0, "rps": 0}, slo)
+        except ValueError as error:
+            parser.error(str(error))
+    if baseline is not None:
+        if (not isinstance(baseline, dict) or baseline.get("profile") != "baseline"
+                or baseline.get("backend") != args.backend or baseline.get("pace_ms") != args.pace_ms
+                or not isinstance(baseline.get("stages"), list) or not baseline["stages"]):
+            parser.error("baseline must match the backend and pacing and contain baseline stages")
+        reference = baseline["stages"][0]
+        if not isinstance(reference, dict) or any(
+            type(reference.get(key)) not in (int, float) or not math.isfinite(reference[key]) or reference[key] <= 0
+            for key in ("p95_ms", "p99_ms", "rps")
+        ):
+            parser.error("baseline must contain positive latency and throughput measurements")
+    run_id = secrets.token_hex(8)
+    # External resources must have been provisioned for this exact run ID.
+    # An explicit ID is needed when using PostgreSQL or real S3.
+    if args.backend.startswith("postgres"):
+        supplied = os.environ.get("CORE_LOAD_RUN_ID", "")
+        if not (8 <= len(supplied) <= 24 and supplied.isascii() and supplied.isalnum() and supplied == supplied.lower()):
+            parser.error("PostgreSQL requires a lowercase alphanumeric CORE_LOAD_RUN_ID")
+        if os.environ.get("CORE_LOAD_CONFIRM") != supplied:
+            parser.error("external resources require CORE_LOAD_CONFIRM equal to CORE_LOAD_RUN_ID")
+        run_id = supplied
+    report = args.report_root.resolve() / run_id
+    report_parent = report.parent
+    while not report_parent.exists():
+        report_parent = report_parent.parent
+    def enough_space(*paths):
+        return all(shutil.disk_usage(path).free >= args.min_free_mib * 1024 * 1024 for path in paths)
+    if not enough_space(report_parent, tempfile.gettempdir()):
+        parser.error("insufficient free disk space for the configured reserve")
+    report.mkdir(parents=True, mode=0o700, exist_ok=False)
+    env = {**os.environ, "CORE_LOAD_CONFIRM": run_id}
+
+    with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch:
+        scratch = Path(scratch)
+        binary, info_path = scratch / "harness", scratch / "info.json"
+        manifest = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
+                    "scratch": str(scratch), "fixture": str(scratch / ("core-load-" + run_id)),
+                    "listener": "127.0.0.1:ephemeral", "database": "zubrium_core_load_" + run_id if args.backend.startswith("postgres") else "SQLite in fixture",
+                    "bucket": "zubrium-core-load-" + run_id if args.backend == "postgres-s3" else None,
+                    "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
+                    "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults}
+        manifest["html"] = not args.no_html
+        manifest["min_free_mib"] = args.min_free_mib
+        write_json(report / "manifest.json", manifest)
+        print(json.dumps(manifest), flush=True)
+        subprocess.run(["go", "build", "-tags=core_load_harness,core_test_sources", "-o", str(binary),
+                        "./tests/load/harness"], cwd=ROOT, check=True)
+        command = [str(binary), "--id", run_id, "--workspace", str(scratch), "--info", str(info_path),
+                   "--backend", args.backend, "--max-inflight", str(args.max_inflight),
+                   "--max-requests", str(args.max_requests), "--request-timeout", str(args.request_timeout) + "s"]
+        if args.atlas:
+            command += ["--atlas", args.atlas]
+        if args.faults:
+            command += ["--faults"]
+        with (report / "harness.log").open("w") as log:
+            server = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                deadline = time.monotonic() + 120
+                while not info_path.exists():
+                    if server.poll() is not None or time.monotonic() > deadline:
+                        raise RuntimeError("harness startup failed; inspect harness.log")
+                    time.sleep(.1)
+                # The file is created before it is written.
+                for _ in range(50):
+                    try:
+                        info = json.loads(info_path.read_text())
+                        break
+                    except json.JSONDecodeError:
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError("invalid harness info")
+                if not info["address"].startswith("127.0.0.1:") or info["run_id"] != run_id:
+                    raise RuntimeError("unexpected harness listener")
+                manifest["listener"] = info["address"]
+                write_json(report / "manifest.json", manifest)
+                sample_stop = threading.Event()
+                budget_exceeded = threading.Event()
+                observer_failed = threading.Event()
+                processes = []
+                def sample_metrics():
+                    try:
+                        with (report / "metrics.jsonl").open("w") as output:
+                            while not sample_stop.is_set():
+                                if not enough_space(scratch, report):
+                                    raise OSError("free disk reserve reached")
+                                try:
+                                    data = request(info, "/metrics", timeout=3)
+                                except Exception as error:
+                                    data = {"observer_error": type(error).__name__, "time": time.time()}
+                                if data.get("harness_requests", 0) > args.max_requests:
+                                    budget_exceeded.set()
+                                    for process in processes:
+                                        stop_load(process)
+                                output.write(json.dumps(data, sort_keys=True) + "\n")
+                                output.flush()
+                                sample_stop.wait(2)
+                    except OSError:
+                        observer_failed.set()
+                        for process in processes:
+                            stop_load(process)
+                sampler = threading.Thread(target=sample_metrics, daemon=True)
+                sampler.start()
+                results = []
+                faults = []
+                try:
+                    def start_jmeter(stage, name):
+                        if observer_failed.is_set():
+                            raise RuntimeError("disk reserve or metrics output failed")
+                        if budget_exceeded.is_set():
+                            raise RuntimeError("request budget exceeded")
+                        folder = report / name
+                        folder.mkdir()
+                        jenv = {**os.environ, "CORE_LOAD_TOKEN": info["token"]}
+                        cmd = [args.jmeter, "-n", "-t", str(LOAD / "jmeter/core.jmx"),
+                               "-l", str(folder / "samples.jtl"), "-j", str(folder / "jmeter.log"),
+                               "-Jport=" + info["address"].rsplit(":", 1)[1],
+                               "-Jusers=" + str(stage["users"]), "-Jramp=" + str(stage["ramp_seconds"]),
+                               "-Jseconds=" + str(stage["seconds"]), "-Joperations=" + ",".join(ops),
+                               "-Jpace_ms=" + str(args.pace_ms),
+                               "-Jtimeout_ms=" + str(args.request_timeout * 1000),
+                               "-Jjmeter.save.saveservice.autoflush=true"]
+                        if not args.no_html:
+                            cmd += ["-e", "-o", str(folder / "html")]
+                        process = subprocess.Popen(cmd, env=jenv, stdout=subprocess.DEVNULL,
+                                                   stderr=subprocess.STDOUT, start_new_session=True)
+                        processes.append(process)
+                        if observer_failed.is_set() or budget_exceeded.is_set():
+                            stop_load(process)
+                        return process, folder
+
+                    for index, stage in enumerate(stages, 1):
+                        process, folder = start_jmeter(stage, f"stage-{index}")
+                        exit_code = process.wait()
+                        if observer_failed.is_set() or budget_exceeded.is_set() or exit_code != 0:
+                            if observer_failed.is_set():
+                                raise RuntimeError("disk reserve or metrics output failed")
+                            if budget_exceeded.is_set():
+                                raise RuntimeError("request budget exceeded")
+                            raise RuntimeError("JMeter failed: " + str(folder))
+                        result = summarize(folder / "samples.jtl")
+                        result["stage"] = stage
+                        result["runtime_errors"] = request(info, "/metrics")["runtime_errors"]
+                        result["slo_violations"] = check_slo(result, slo) if slo else []
+                        if baseline:
+                            reference = baseline["stages"][0]
+                            result["baseline_ratio"] = {key: result[key] / reference[key] if reference[key] else None
+                                                        for key in ("p95_ms", "p99_ms", "rps")}
+                        results.append(result)
+                    if args.faults:
+                        fault_stage = {"users": 10, "ramp_seconds": 2, "seconds": 90}
+                        process, folder = start_jmeter(fault_stage, "faults")
+                        deadline = time.monotonic() + 60
+                        jtl = folder / "samples.jtl"
+                        while process.poll() is None and (not jtl.exists() or jtl.stat().st_size < 200):
+                            if time.monotonic() > deadline:
+                                stop_load(process)
+                                raise RuntimeError("fault load did not start")
+                            time.sleep(.2)
+                        kinds = ["restart"]
+                        if args.backend.startswith("sqlite"):
+                            kinds.append("sqlite-lock")
+                        if args.backend.startswith("postgres"):
+                            kinds.append("postgres-outage")
+                        if args.backend.endswith("s3mock"):
+                            kinds.append("s3-outage")
+                        for kind in kinds:
+                            request(info, "/fault/" + kind, "POST", timeout=70)
+                            faults.append({"fault": kind, "result": "pass"})
+                        if process.wait() != 0 or observer_failed.is_set() or budget_exceeded.is_set():
+                            raise RuntimeError("fault-phase JMeter or resource limit failed")
+                        faults.append({"traffic": summarize(jtl), "note": "fault-phase errors are observational"})
+                finally:
+                    for process in processes:
+                        if process.poll() is None:
+                            stop_load(process)
+                            try:
+                                process.wait(timeout=10)
+                            except subprocess.TimeoutExpired:
+                                stop_load(process, force=True)
+                                process.wait()
+                    sample_stop.set()
+                    sampler.join(timeout=5)
+                summary = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
+                           "stages": results, "faults": faults, "pace_ms": args.pace_ms,
+                           "slo": slo, "evaluation": "gated" if slo else "observational"}
+                write_json(report / "summary.json", summary)
+                print("Report:", report, flush=True)
+                if any(stage["runtime_errors"] or stage["slo_violations"] or (not slo and stage["errors"]) for stage in results):
+                    raise SystemExit("Load checks failed; inspect summary.json")
+            finally:
+                if server.poll() is None:
+                    server.send_signal(signal.SIGTERM)
+                try:
+                    server.wait(timeout=35)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+                if server.returncode != 0 and sys.exc_info()[0] is None:
+                    raise RuntimeError("harness shutdown failed; inspect harness.log")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

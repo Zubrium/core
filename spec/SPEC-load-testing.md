@@ -35,6 +35,9 @@ Failure checks exercise SQLite writer contention, runtime restart, replay of
 idempotent requests and temporary storage unavailability where the selected
 backend supports controlled injection. Fault checks run separately from normal
 latency gates. Runtime errors and recovery are recorded.
+Any runtime error in the normal phase fails the run. Explicit request and
+free-space limits stop load generation. Large runs may omit HTML while
+retaining CSV and JSON reports.
 
 Capture JMeter CSV and HTML, machine-readable summaries, baseline comparisons,
 process memory, goroutines, CPU and cache counters, plus workflow queue and

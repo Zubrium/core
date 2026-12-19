@@ -1,0 +1,56 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+import run
+
+
+class RunnerTests(unittest.TestCase):
+    def test_summary_and_percentiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "samples.jtl"
+            path.write_text("timeStamp,elapsed,label,success\n"
+                            "1000,10,read,true\n1100,20,read,true\n1200,100,write,false\n")
+            result = run.summarize(path)
+        self.assertEqual(result["samples"], 3)
+        self.assertEqual(result["errors"], 1)
+        self.assertEqual(result["p95_ms"], 100)
+        self.assertEqual(result["operations"]["read"]["p99_ms"], 20)
+        self.assertAlmostEqual(result["rps"], 10)
+
+    def test_empty_and_invalid_samples_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "samples.jtl"
+            for data in ("timeStamp,elapsed,label,success\n",
+                         "timeStamp,elapsed,label,success\n1000,-1,read,true\n"):
+                path.write_text(data)
+                with self.assertRaises(ValueError):
+                    run.summarize(path)
+
+    def test_slo_requires_finite_explicit_limits(self):
+        stage = {"p95_ms": 10, "p99_ms": 20, "error_rate": 0.1, "rps": 50}
+        slo = {"p95_ms": 9, "p99_ms": 20, "max_error_rate": 0.05, "min_rps": 60}
+        self.assertEqual(run.check_slo(stage, slo), ["p95_ms", "error_rate", "rps"])
+        for bad in ({}, {**slo, "p95_ms": float("nan")}, {**slo, "min_rps": True},
+                    {**slo, "max_error_rate": 2}, {**slo, "p99_ms": -1}):
+            with self.assertRaises(ValueError):
+                run.check_slo(stage, bad)
+
+    def test_profiles_and_plan_are_valid(self):
+        profiles = json.loads((run.LOAD / "profiles/defaults.json").read_text())
+        self.assertEqual(set(profiles), {"smoke", "baseline", "stress", "spike", "soak"})
+        for stages in profiles.values():
+            self.assertTrue(stages)
+            for stage in stages:
+                self.assertGreater(stage["users"], 0)
+                self.assertGreater(stage["seconds"], 0)
+                self.assertLessEqual(stage["ramp_seconds"], stage["seconds"])
+        operations = json.loads((run.LOAD / "datasets/mixed.json").read_text())
+        self.assertEqual(set(operations), run.OPERATIONS)
+        self.assertEqual(ET.parse(run.LOAD / "jmeter/core.jmx").getroot().tag, "jmeterTestPlan")
+
+
+if __name__ == "__main__":
+    unittest.main()

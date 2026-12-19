@@ -1,0 +1,108 @@
+name: Core load tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [smoke, baseline, stress, spike, soak]
+        default: smoke
+      backend:
+        type: choice
+        options: [sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
+        default: sqlite-fs
+      faults:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.backend) || '["sqlite-fs","sqlite-s3mock","postgres-fs","postgres-s3mock"]') }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: load-ci-migration
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned JMeter
+        run: |
+          python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-load-jmeter"
+          echo "JMETER=$RUNNER_TEMP/core-load-jmeter/apache-jmeter-5.6.3/bin/jmeter" >> "$GITHUB_ENV"
+      - name: Test fixture and recovery
+        run: |
+          python3 -m unittest discover -s tests/load -p 'test_*.py'
+          go vet -tags=core_load_harness,core_test_sources ./tests/load/...
+          go test -tags=core_load_harness,core_test_sources -count=1 ./tests/load/bench
+          go test -tags=core_load_harness,core_test_sources -run '^$' -bench BenchmarkCore -benchtime=1x ./tests/load/bench
+      - name: Prepare disposable PostgreSQL
+        if: startsWith(matrix.backend, 'postgres-')
+        env:
+          PGPASSWORD: load-ci-migration
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          db="zubrium_core_load_$RUN_ID"
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'load-ci-runtime';
+          GRANT zubrium_core_runtime TO core_runtime;
+          CREATE DATABASE "$db" OWNER qa;
+          SQL
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-load-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-load-atlas"
+          echo "ATLAS=$RUNNER_TEMP/core-load-atlas" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_CONFIRM=$RUN_ID" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_DATABASE_URL=postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_MIGRATION_URL=postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable" >> "$GITHUB_ENV"
+      - name: Run load profile
+        env:
+          PROFILE: ${{ github.event_name == 'schedule' && 'baseline' || inputs.profile || 'smoke' }}
+          BACKEND: ${{ matrix.backend }}
+          FAULTS: ${{ github.event_name != 'workflow_dispatch' || inputs.faults }}
+        run: |
+          set -eu
+          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER"
+          if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
+          if [ "$FAULTS" = true ]; then set -- "$@" --faults; fi
+          if [ "$PROFILE" = soak ]; then set -- "$@" --max-requests 10000000; fi
+          "$@"
+      - name: Upload load reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-load-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+          path: tests/load/reports/
+          if-no-files-found: warn
+          retention-days: 7

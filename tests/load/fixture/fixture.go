@@ -1,0 +1,683 @@
+//go:build core_load_harness && core_test_sources
+
+// Package fixture owns disposable Core instances for load tests and benchmarks.
+package fixture
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"runtime/metrics"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	core "github.com/Zubrium/core/presentation"
+	"github.com/Zubrium/core/tests/testsupport/s3mock"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "modernc.org/sqlite"
+)
+
+type Options struct {
+	RunID, Workspace, Backend, Atlas string
+	Faults                           bool
+}
+
+type counters struct {
+	mu     sync.Mutex
+	values map[string]float64
+}
+
+func (c *counters) add(name string, value float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.values[name] += value
+}
+
+func metricKey(name string, labels []core.CacheLabel) string {
+	for _, label := range labels {
+		name += "|" + label.Key + "=" + label.Value
+	}
+	return name
+}
+
+func (c *counters) IncCounter(_ context.Context, name string, value float64, labels ...core.CacheLabel) {
+	c.add(metricKey(name, labels), value)
+}
+func (c *counters) SetGauge(_ context.Context, name string, value float64, labels ...core.CacheLabel) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.values[metricKey(name, labels)] = value
+}
+func (c *counters) ObserveHistogram(context.Context, string, float64, ...core.CacheLabel) {}
+func (c *counters) snapshot() map[string]float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[string]float64, len(c.values))
+	for key, value := range c.values {
+		out[key] = value
+	}
+	return out
+}
+
+type Fixture struct {
+	mu                                      sync.RWMutex
+	cfg                                     core.RuntimeConfig
+	rt                                      *core.Runtime
+	session                                 core.Session
+	denied                                  core.Session
+	observer                                *sql.DB
+	credential, fileID, deniedCredential    string
+	store                                   *core.ModuleDataStore
+	workflow                                *core.WorkflowClient
+	root, sqlitePath                        string
+	mock                                    *s3mock.Server
+	s3Fault                                 *s3FaultProxy
+	proxy                                   *faultProxy
+	metrics                                 *counters
+	errorMu                                 sync.Mutex
+	recentErrors                            []string
+	submitted, completed, running, failures atomic.Int64
+}
+
+var runIDPattern = regexp.MustCompile(`^[a-z0-9]{8,24}$`)
+
+func New(ctx context.Context, opts Options) (*Fixture, error) {
+	if !runIDPattern.MatchString(opts.RunID) || !filepath.IsAbs(opts.Workspace) {
+		return nil, errors.New("valid run ID and absolute workspace required")
+	}
+	switch opts.Backend {
+	case "sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3":
+	default:
+		return nil, errors.New("unsupported backend")
+	}
+	if os.Getenv("CORE_LOAD_CONFIRM") != opts.RunID {
+		return nil, errors.New("CORE_LOAD_CONFIRM must equal the run ID")
+	}
+	f := &Fixture{metrics: &counters{values: make(map[string]float64)}}
+	root := filepath.Join(opts.Workspace, "core-load-"+opts.RunID)
+	if err := os.Mkdir(root, 0700); err != nil {
+		return nil, err
+	}
+	var err error
+	f.root = root
+	fail := func(err error) (*Fixture, error) { _ = f.Close(); return nil, err }
+	for _, name := range []string{"database", "objects"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
+			return fail(err)
+		}
+	}
+	f.sqlitePath = filepath.Join(root, "database", "core.db")
+	cfg := core.RuntimeConfig{
+		AccessGroups:  map[string]core.AccessLevel{"content": core.AccessLevelWrite},
+		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, CacheEnabled: true,
+		CacheObserver:         f.metrics,
+		InvalidationBatchSize: 8, InvalidationBatchWindow: 10 * time.Millisecond,
+		CacheStore: core.CacheStoreConfig{BytesMaxBytes: 1 << 20, MetadataMaxBytes: 1 << 20, MaxObjectBytes: 1 << 16,
+			BytesTTL: time.Minute, MetadataTTL: time.Minute, Shards: 4, PromotionInterval: 1,
+			CoalesceEnabled: true, CoalesceMaxWaiters: 64, CoalesceTimeout: time.Second,
+			AccessMaxEntries: 1024, AccessMaxBytes: 1 << 20, AccessTTL: time.Minute,
+			InvalidationBatchSize: 8, InvalidationBatchWindow: 10 * time.Millisecond},
+		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 1 << 16,
+		MaintenanceInterval: time.Minute, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
+		MaintenanceBatchSize: 100, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		ModuleData: core.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
+			MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20, MaxSelectors: 16, MaxSelectorValues: 64,
+			MaxPageSize: 100, MaxBatchOperations: 64},
+	}
+	if strings.HasPrefix(opts.Backend, "sqlite-") {
+		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeSQLite, SQLitePath: f.sqlitePath,
+			SQLiteBusyTimeout: 5 * time.Second, MaxConnections: 8}
+	} else {
+		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
+		if opts.Atlas == "" || dsn == "" || migration == "" {
+			return fail(errors.New("PostgreSQL requires explicit URLs and Atlas"))
+		}
+		if err := core.ValidateDatabaseURLs(dsn, migration); err != nil {
+			return fail(err)
+		}
+		for _, raw := range []string{dsn, migration} {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Port() == "" ||
+				(u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") ||
+				u.Query().Get("sslmode") != "disable" || strings.TrimPrefix(u.Path, "/") != "zubrium_core_load_"+opts.RunID {
+				return fail(errors.New("PostgreSQL must be loopback, sslmode=disable and named for this run"))
+			}
+		}
+		conn, err := pgx.Connect(ctx, migration)
+		if err != nil {
+			return fail(errors.New("cannot inspect disposable PostgreSQL database"))
+		}
+		var objects int
+		err = conn.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM pg_namespace WHERE nspname NOT IN ('pg_catalog','information_schema','public') AND nspname NOT LIKE 'pg_%') +
+			(SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public')`).Scan(&objects)
+		_ = conn.Close(ctx)
+		if err != nil || objects != 0 {
+			return fail(errors.New("disposable PostgreSQL database must be fresh"))
+		}
+		if opts.Faults {
+			f.proxy, err = newFaultProxy(dsn)
+			if err != nil {
+				return fail(err)
+			}
+			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
+		}
+		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: 12,
+			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
+		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
+	}
+	switch {
+	case strings.HasSuffix(opts.Backend, "-fs"):
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")}
+	case strings.HasSuffix(opts.Backend, "-s3mock"):
+		f.mock = s3mock.New()
+		endpoint := f.mock.URL()
+		if opts.Faults {
+			f.s3Fault, err = newS3FaultProxy(endpoint)
+			if err != nil {
+				return fail(err)
+			}
+			endpoint = f.s3Fault.url()
+		}
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{
+			Endpoint: endpoint, Region: "us-east-1", Bucket: "zubrium-core-load-" + opts.RunID,
+			AccessKey: "disposable", SecretKey: "disposable", PathStyle: true, AllowInsecureHTTP: true}}
+	default:
+		endpoint, region := os.Getenv("CORE_LOAD_S3_ENDPOINT"), os.Getenv("CORE_LOAD_S3_REGION")
+		bucket, key, secret := os.Getenv("CORE_LOAD_S3_BUCKET"), os.Getenv("CORE_LOAD_S3_KEY"), os.Getenv("CORE_LOAD_S3_SECRET")
+		if endpoint == "" || region == "" || bucket != "zubrium-core-load-"+opts.RunID || key == "" || secret == "" {
+			return fail(errors.New("real S3 requires explicit run-scoped bucket and credentials"))
+		}
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fail(errors.New("real S3 requires an explicit HTTPS endpoint without credentials"))
+		}
+		client := s3.New(s3.Options{Region: region, BaseEndpoint: aws.String(endpoint), UsePathStyle: true,
+			Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(key, secret, ""))})
+		list, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1)})
+		if err != nil || list == nil || len(list.Contents) != 0 || aws.ToBool(list.IsTruncated) {
+			return fail(errors.New("real S3 bucket must be accessible and empty"))
+		}
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{Endpoint: endpoint,
+			Region: region, Bucket: bucket, AccessKey: key, SecretKey: secret, PathStyle: true}}
+	}
+	f.cfg = cfg
+	if err := f.start(ctx, true); err != nil {
+		return fail(err)
+	}
+	if cfg.Database.Type == core.DatabaseTypeSQLite {
+		u := url.URL{Scheme: "file", Path: f.sqlitePath, RawQuery: "mode=ro"}
+		f.observer, err = sql.Open("sqlite", u.String())
+	} else {
+		f.observer, err = sql.Open("pgx", cfg.Database.URL)
+	}
+	if err != nil {
+		return fail(errors.New("cannot open disposable read-only observer"))
+	}
+	f.observer.SetMaxOpenConns(1)
+	return f, nil
+}
+
+func (f *Fixture) start(ctx context.Context, seed bool) error {
+	rt, credential, err := core.Start(ctx, f.cfg)
+	if err != nil {
+		return err
+	}
+	f.rt = rt
+	if seed {
+		if credential == "" {
+			return errors.New("expected fresh bootstrap credential")
+		}
+		f.credential = credential
+		f.cfg.BootstrapSecret = credential
+	}
+	f.session, err = rt.Authenticate(ctx, f.credential)
+	if err != nil {
+		return err
+	}
+	if seed {
+		_, f.deniedCredential, err = rt.CreatePrincipalWithAccess(ctx, f.session, "load-denied", nil, false, map[string]core.AccessLevel{"content": core.AccessLevelNone})
+		if err != nil {
+			return err
+		}
+	}
+	f.denied, err = rt.Authenticate(ctx, f.deniedCredential)
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"coordinator", "load.engine"} {
+		if err := rt.Registry.Register(name); err != nil {
+			return err
+		}
+	}
+	f.store, err = rt.RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
+		Namespaces: []core.ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}})
+	if err != nil {
+		return err
+	}
+	if err := rt.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+		Fingerprint: strings.Repeat("d", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
+		RetryBase: time.Second, RetryMaximum: 5 * time.Second, MaxAttempts: 2, MaxWorkflowTasks: 10,
+		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
+		TaskClasses: []string{"load.engine"},
+		Pools: []core.TaskPoolConfig{{ClassID: "load.engine", Enabled: true, Concurrency: 4,
+			LeaseDuration: 4 * time.Second, TaskTimeout: 2 * time.Second, PollInterval: 100 * time.Millisecond,
+			Executor: core.OperationExecutorFunc(func(context.Context, core.Task) (core.TaskOutcome, error) {
+				f.running.Add(1)
+				defer f.running.Add(-1)
+				f.completed.Add(1)
+				return core.TaskOutcome{Result: json.RawMessage(`{"ok":true}`)}, nil
+			})}},
+	}); err != nil {
+		return err
+	}
+	if err := rt.ActivateCoordinator(ctx); err != nil {
+		return err
+	}
+	f.workflow, err = rt.NewWorkflowClient("load.engine")
+	if err != nil {
+		return err
+	}
+	if seed {
+		f.fileID, err = f.createFile(ctx, uuid.NewString())
+		if err != nil {
+			return err
+		}
+		if _, err := f.store.Put(ctx, recordKey("seed"), recordValue(), 0); err != nil {
+			return err
+		}
+	}
+	go func() {
+		for err := range rt.Errors() {
+			f.recordError("runtime", err)
+		}
+	}()
+	go func() {
+		for err := range rt.CoordinatorErrors() {
+			f.recordError("coordinator", err)
+		}
+	}()
+	return nil
+}
+
+func (f *Fixture) recordError(source string, err error) {
+	f.failures.Add(1)
+	if err == nil {
+		return
+	}
+	message := source + ": " + err.Error()
+	secrets := []string{f.credential, f.deniedCredential, f.cfg.Database.URL, f.cfg.MigrationDatabaseURL, f.cfg.ObjectStore.S3.SecretKey, f.cfg.ObjectStore.S3.AccessKey}
+	for _, raw := range []string{f.cfg.Database.URL, f.cfg.MigrationDatabaseURL} {
+		if u, err := url.Parse(raw); err == nil && u.User != nil {
+			if password, ok := u.User.Password(); ok {
+				secrets = append(secrets, password)
+			}
+		}
+	}
+	for _, secret := range secrets {
+		if secret != "" {
+			message = strings.ReplaceAll(message, secret, "[redacted]")
+		}
+	}
+	f.errorMu.Lock()
+	defer f.errorMu.Unlock()
+	if len(f.recentErrors) < 20 {
+		f.recentErrors = append(f.recentErrors, message)
+	}
+}
+
+func recordKey(id string) core.ModuleDataKey {
+	return core.ModuleDataKey{Namespace: "records", ScopeType: "global", ScopeID: "global", RecordKey: id}
+}
+func recordValue() core.ModuleDataValue {
+	return core.ModuleDataValue{Payload: json.RawMessage(`{"state":"ready"}`), PayloadVersion: 1, IndexData: json.RawMessage(`{}`)}
+}
+
+var content = bytes.Repeat([]byte("core-load-"), 100)
+var digest = func() string { sum := sha256.Sum256(content); return hex.EncodeToString(sum[:]) }()
+
+func (f *Fixture) createFile(ctx context.Context, key string) (string, error) {
+	return f.rt.CreateFileVerified(ctx, f.session, key, []string{"content"}, map[string]string{"source": "load"},
+		"application/octet-stream", int64(len(content)), digest, bytes.NewReader(content))
+}
+
+// Execute performs a bounded synthetic operation and validates its result.
+func (f *Fixture) Execute(ctx context.Context, operation string) error {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	switch operation {
+	case "identity":
+		_, err := f.rt.Authenticate(ctx, f.credential)
+		return err
+	case "session":
+		s, err := f.rt.CreateSession(ctx, f.credential)
+		if err != nil {
+			return err
+		}
+		if _, _, err = f.rt.AuthenticateSession(ctx, s.Token); err != nil {
+			return err
+		}
+		return f.rt.RevokeSession(ctx, s.Token)
+	case "authorization":
+		level, err := f.rt.GroupAccess(ctx, f.session, f.principalID(), "content")
+		if err == nil && level != core.AccessLevelWrite {
+			return errors.New("unexpected group access level")
+		}
+		return err
+	case "authorization-denied":
+		body, _, err := f.rt.ReadFile(ctx, f.denied, f.fileID)
+		if body != nil {
+			_ = body.Close()
+		}
+		if !errors.Is(err, core.ErrForbidden) {
+			return errors.New("unauthorized file read was not denied")
+		}
+		return nil
+	case "file-read", "cache-read":
+		body, file, err := f.rt.ReadFile(ctx, f.session, f.fileID)
+		if err != nil {
+			return err
+		}
+		data, readErr := io.ReadAll(io.LimitReader(body, int64(len(content)+1)))
+		closeErr := body.Close()
+		if readErr != nil || closeErr != nil || file.ID != f.fileID || !bytes.Equal(data, content) {
+			return errors.New("file read mismatch")
+		}
+		return nil
+	case "file-write":
+		key := uuid.NewString()
+		id, err := f.createFile(ctx, key)
+		if err != nil {
+			return err
+		}
+		replay, err := f.createFile(ctx, key)
+		if err != nil || replay != id {
+			return errors.New("file replay mismatch")
+		}
+		file, err := f.rt.StatFile(ctx, f.session, id)
+		if err != nil {
+			return err
+		}
+		return f.rt.DeleteFile(ctx, f.session, id, file.Revision)
+	case "upload":
+		id := uuid.NewString()
+		if err := f.rt.PutStagedObject(ctx, f.session, id, []string{"content"}, int64(len(content)), digest, bytes.NewReader(content)); err != nil {
+			return err
+		}
+		body, size, hash, err := f.rt.ReadStagedObject(ctx, f.session, id)
+		if err != nil {
+			return err
+		}
+		data, readErr := io.ReadAll(io.LimitReader(body, int64(len(content)+1)))
+		closeErr := body.Close()
+		if readErr != nil || closeErr != nil || size != int64(len(content)) || hash != digest || !bytes.Equal(data, content) {
+			return errors.New("staged read mismatch")
+		}
+		return f.rt.DeleteStagedObject(ctx, f.session, id)
+	case "module-read":
+		row, err := f.store.Get(ctx, recordKey("seed"))
+		if err != nil {
+			return err
+		}
+		var payload struct {
+			State string `json:"state"`
+		}
+		if row.Revision < 1 || row.PayloadVersion != 1 || json.Unmarshal(row.Payload, &payload) != nil || payload.State != "ready" {
+			return errors.New("module read mismatch")
+		}
+		return nil
+	case "module-cas":
+		key := recordKey(uuid.NewString())
+		row, err := f.store.Put(ctx, key, recordValue(), 0)
+		if err != nil {
+			return err
+		}
+		row, err = f.store.Put(ctx, key, recordValue(), row.Revision)
+		if err != nil {
+			return err
+		}
+		return f.store.Delete(ctx, key, row.Revision)
+	case "workflow":
+		receipt, err := f.workflow.Start(ctx, core.WorkflowStartRequest{OperationID: "load", ContractVersion: 1,
+			IdempotencyKey: uuid.NewString(), Payload: json.RawMessage(`{"load":true}`)})
+		if err != nil {
+			return err
+		}
+		f.submitted.Add(1)
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			w, err := f.workflow.Get(ctx, receipt.WorkflowID)
+			if err != nil {
+				return err
+			}
+			if w.State == "succeeded" {
+				return nil
+			}
+			if w.State == "failed" || w.State == "cancelled" {
+				return fmt.Errorf("workflow %s", w.State)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
+		}
+	default:
+		return errors.New("unknown operation")
+	}
+}
+
+// principalID resolves the authenticated bootstrap principal without exposing credentials.
+func (f *Fixture) principalID() string {
+	p, err := f.rt.CurrentPrincipal(context.Background(), f.session)
+	if err != nil {
+		return ""
+	}
+	return p.ID
+}
+
+func (f *Fixture) Snapshot() map[string]any {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	samples := []metrics.Sample{{Name: "/cpu/classes/user:cpu-seconds"}, {Name: "/cpu/classes/gc/total:cpu-seconds"}}
+	metrics.Read(samples)
+	cpu := map[string]float64{}
+	for _, sample := range samples {
+		if sample.Value.Kind() == metrics.KindFloat64 {
+			cpu[sample.Name] = sample.Value.Float64()
+		}
+	}
+	cache := f.metrics.snapshot()
+	var hits, misses float64
+	for name, value := range cache {
+		if strings.HasPrefix(name, "zubrium_cache_operations_total|") {
+			if strings.HasSuffix(name, "|result=HIT") {
+				hits += value
+			}
+			if strings.HasSuffix(name, "|result=MISS") {
+				misses += value
+			}
+		}
+	}
+	result := map[string]any{"time": time.Now().UTC(), "heap_bytes": mem.HeapAlloc, "sys_bytes": mem.Sys,
+		"goroutines": runtime.NumGoroutine(), "go_cpu_seconds": cpu, "process_cpu_seconds": processCPU(), "cache": cache,
+		"workflow_submitted": f.submitted.Load(), "workflow_completed": f.completed.Load(),
+		"workflow_running": f.running.Load(), "runtime_errors": f.failures.Load(),
+		"db_pool_stats": "unavailable via public API"}
+	f.errorMu.Lock()
+	result["recent_errors"] = append([]string(nil), f.recentErrors...)
+	f.errorMu.Unlock()
+	if hits+misses > 0 {
+		result["cache_hit_ratio"] = hits / (hits + misses)
+	}
+	f.databaseMetrics(result)
+	return result
+}
+
+// The observer reads only the run-owned database. These are server-side
+// counts, not statistics from Core's private connection pool.
+func (f *Fixture) databaseMetrics(result map[string]any) {
+	if f.observer == nil {
+		result["database_observer"] = "unavailable"
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	query := "SELECT count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='running'), count(*) FILTER (WHERE state='running' AND "
+	if f.cfg.Database.Type == core.DatabaseTypeSQLite {
+		query += "julianday(lease_until)<julianday('now')) FROM coordination_tasks"
+	} else {
+		query += "lease_until<now()) FROM coordination.tasks"
+	}
+	var queued, running, expired int64
+	if err := f.observer.QueryRowContext(ctx, query).Scan(&queued, &running, &expired); err != nil {
+		result["database_observer"] = "unavailable"
+	} else {
+		result["workflow_queue"] = queued
+		result["active_leases"] = running
+		result["expired_leases"] = expired
+	}
+	if f.cfg.Database.Type == core.DatabaseTypePostgres {
+		var connections int
+		if err := f.observer.QueryRowContext(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user").Scan(&connections); err == nil {
+			result["postgres_runtime_connections"] = connections
+		}
+	}
+}
+
+func (f *Fixture) Fault(ctx context.Context, kind string) error {
+	if kind == "restart" {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+	} else {
+		f.mu.RLock()
+		defer f.mu.RUnlock()
+	}
+	switch kind {
+	case "restart":
+		if err := f.rt.Close(); err != nil {
+			return err
+		}
+		return f.start(ctx, false)
+	case "sqlite-lock":
+		if f.sqlitePath == "" || f.cfg.Database.Type != core.DatabaseTypeSQLite {
+			return errors.New("SQLite required")
+		}
+		db, err := sql.Open("sqlite", f.sqlitePath)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		if _, err = conn.ExecContext(ctx, "PRAGMA busy_timeout=5000"); err != nil {
+			return err
+		}
+		if _, err = conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+			return err
+		}
+		key := recordKey(uuid.NewString())
+		short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		_, blocked := f.store.Put(short, key, recordValue(), 0)
+		cancel()
+		if _, err = conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+			return err
+		}
+		if blocked == nil {
+			return errors.New("SQLite write unexpectedly succeeded under lock")
+		}
+		row, err := f.store.Put(ctx, key, recordValue(), 0)
+		if err != nil {
+			return err
+		}
+		return f.store.Delete(ctx, key, row.Revision)
+	case "s3-outage":
+		if f.s3Fault == nil {
+			return errors.New("S3 mock fault proxy not enabled")
+		}
+		id := uuid.NewString()
+		f.s3Fault.blocked.Store(true)
+		_, blocked := f.createFile(ctx, id)
+		f.s3Fault.blocked.Store(false)
+		if blocked == nil {
+			return errors.New("S3 write unexpectedly succeeded during outage")
+		}
+		fileID, err := f.createFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		file, err := f.rt.StatFile(ctx, f.session, fileID)
+		if err != nil {
+			return err
+		}
+		return f.rt.DeleteFile(ctx, f.session, fileID, file.Revision)
+	case "postgres-outage":
+		if f.proxy == nil {
+			return errors.New("PostgreSQL fault proxy not enabled")
+		}
+		f.proxy.block(true)
+		short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		_, err := f.store.Get(short, recordKey("seed"))
+		cancel()
+		f.proxy.block(false)
+		if err == nil {
+			return errors.New("PostgreSQL read unexpectedly succeeded during outage")
+		}
+		_, err = f.store.Get(ctx, recordKey("seed"))
+		return err
+	default:
+		return errors.New("unsupported fault")
+	}
+}
+
+func (f *Fixture) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var err error
+	if f.observer != nil {
+		err = f.observer.Close()
+		f.observer = nil
+	}
+	if f.rt != nil {
+		err = errors.Join(err, f.rt.Close())
+		f.rt = nil
+	}
+	if f.proxy != nil {
+		f.proxy.close()
+	}
+	if f.s3Fault != nil {
+		f.s3Fault.close()
+	}
+	if f.mock != nil {
+		f.mock.Close()
+	}
+	if f.root != "" {
+		err = errors.Join(err, os.RemoveAll(f.root))
+		f.root = ""
+	}
+	return err
+}
