@@ -1,0 +1,122 @@
+name: Core integration
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      real_s3:
+        description: Run against the configured disposable S3 bucket
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: zubrium_core_qa_api_ci
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d zubrium_core_qa_api_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_CORE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_api_ci?sslmode=disable
+      TEST_CORE_BOOTSTRAP_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_bootstrap_ci?sslmode=disable
+      TEST_CORE_MANAGER_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_manager_race_ci?sslmode=disable
+      TEST_CORE_CREDENTIAL_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_credential_race_ci?sslmode=disable
+      TEST_CORE_GROUPS_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_groups_ci?sslmode=disable
+      TEST_CORE_SCHEMA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_schema_ci?sslmode=disable
+      TEST_CORE_DIRTY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_dirty_ci?sslmode=disable
+      TEST_CORE_ENGINE_DATA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_engine_data_ci?sslmode=disable
+      TEST_CORE_PLATFORM_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
+      TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
+      TEST_CORE_PLATFORM_ADMIN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
+      TEST_CORE_RUNTIME_ROLE_DATABASE_URL: postgres://core_runtime_escalated:runtime-escalated-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
+      TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
+      TEST_COORDINATOR_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_ci?sslmode=disable
+      TEST_COORDINATOR_WORKFLOW_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_ci?sslmode=disable
+      TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_race_ci?sslmode=disable
+      TEST_COORDINATOR_CHILDREN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_children_ci?sslmode=disable
+      TEST_COORDINATOR_CANCEL_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_cancel_ci?sslmode=disable
+      TEST_COORDINATOR_STALE_CAPABILITY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_stale_capability_ci?sslmode=disable
+      TEST_COORDINATOR_RETRY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_retry_ci?sslmode=disable
+      TEST_COORDINATOR_JOIN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_join_ci?sslmode=disable
+      TEST_COORDINATOR_LIFECYCLE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_lifecycle_ci?sslmode=disable
+      TEST_COORDINATOR_DELAYED_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_delayed_ci?sslmode=disable
+      TEST_COORDINATOR_RESTART_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_restart_ci?sslmode=disable
+      TEST_COORDINATOR_RESTART_PENDING_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_restart_pending_ci?sslmode=disable
+      TEST_COORDINATOR_TAKEOVER_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_takeover_ci?sslmode=disable
+      TEST_COORDINATOR_RETENTION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_retention_ci?sslmode=disable
+      TEST_COORDINATOR_DEPENDENCY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_ci?sslmode=disable
+      TEST_COORDINATOR_DEPENDENCY_WAIT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_dependency_wait_ci?sslmode=disable
+      TEST_COORDINATOR_EXHAUSTED_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_exhausted_ci?sslmode=disable
+      TEST_CACHE_INVALIDATION_RECONNECT_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_cache_invalidation_reconnect_ci?sslmode=disable
+      TEST_COORDINATOR_CLASS_CLAIM_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_coordinator_class_claim_ci?sslmode=disable
+      TEST_COORDINATOR_ISOLATED_POOLS_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_coordinator_isolated_pools_ci?sslmode=disable
+      TEST_CORE_LOCAL_STORAGE_POSTGRES_DATABASE_URL: postgres://core_runtime:runtime-ci-only@127.0.0.1:5432/zubrium_core_qa_local_storage_ci?sslmode=disable
+      TEST_CORE_LOCAL_STORAGE_POSTGRES_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_local_storage_ci?sslmode=disable
+      TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_core_owner_task_result_ci?sslmode=disable
+      TEST_ATLAS_BINARY: /tmp/zubrium-core-ci-atlas
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Install Atlas
+        run: curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$TEST_ATLAS_BINARY" --no-install
+      - name: Provision disposable databases and roles
+        run: |
+          python3 - <<'PYTHON'
+          import os, subprocess
+          from urllib.parse import urlparse
+          databases = {urlparse(value).path.lstrip("/") for key, value in os.environ.items()
+                       if key.startswith("TEST_") and key.endswith("_DATABASE_URL")}
+          assert all(name.startswith("zubrium_core_qa_") for name in databases)
+          env = {**os.environ, "PGPASSWORD": "disposable-ci-only"}
+          for name in sorted(databases - {"zubrium_core_qa_api_ci"}):
+              subprocess.run(["createdb", "-h", "127.0.0.1", "-U", "qa", name], env=env, check=True)
+          PYTHON
+          export PGPASSWORD=disposable-ci-only
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'runtime-ci-only';
+          GRANT zubrium_core_runtime TO core_runtime;
+          CREATE ROLE zubrium_core_createdb NOLOGIN CREATEDB;
+          CREATE ROLE core_runtime_escalated LOGIN PASSWORD 'runtime-escalated-ci-only';
+          GRANT zubrium_core_runtime, zubrium_core_createdb TO core_runtime_escalated;
+          CREATE ROLE core_test_admin LOGIN SUPERUSER PASSWORD 'core-test-admin-only';
+          SQL
+      - run: go test -count=1 ./...
+      - run: go vet ./...
+      - run: go build ./...
+
+  real-s3:
+    if: github.event_name == 'workflow_dispatch' && inputs.real_s3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Test disposable S3 bucket
+        env:
+          TEST_CORE_S3_ENDPOINT: ${{ secrets.CORE_QA_S3_ENDPOINT }}
+          TEST_CORE_S3_BUCKET: ${{ secrets.CORE_QA_S3_BUCKET }}
+          TEST_CORE_S3_ACCESS_KEY: ${{ secrets.CORE_QA_S3_ACCESS_KEY }}
+          TEST_CORE_S3_SECRET_KEY: ${{ secrets.CORE_QA_S3_SECRET_KEY }}
+        run: |
+          test -n "$TEST_CORE_S3_ENDPOINT"
+          test -n "$TEST_CORE_S3_BUCKET"
+          test -n "$TEST_CORE_S3_ACCESS_KEY"
+          test -n "$TEST_CORE_S3_SECRET_KEY"
+          go test -count=1 -run '^TestDisposableS3RoundTrip$' ./infrastructure/objectstore
