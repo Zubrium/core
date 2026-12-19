@@ -134,7 +134,11 @@ and acknowledgement bounds. Instance and task renewals may retry busy or
 deadline errors while their last confirmed lease remains valid. When the lease
 cannot be renewed safely, the Coordinator becomes unavailable and cancels the
 affected task; fencing still applies to every durable write. Unknown storage
-errors remain fatal. Runtime failures report the Coordinator component,
+errors remain fatal. An acknowledgement that ends with busy or deadline
+leaves the task unconfirmed. The worker continues and lease expiry enables
+recovery subject to the attempt limit. A committed result remains protected
+by the transaction and fencing checks. A classified warning records the
+unconfirmed acknowledgement. Runtime failures report the Coordinator component,
 operation and classified cause without logging raw storage errors or secrets.
 
 The FS store uses Core file IDs as immutable object keys. It requires private
