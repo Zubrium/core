@@ -99,8 +99,9 @@ jobs:
           GRANT zubrium_core_runtime, zubrium_core_createdb TO core_runtime_escalated;
           CREATE ROLE core_test_admin LOGIN SUPERUSER PASSWORD 'core-test-admin-only';
           SQL
-      - run: go test -count=1 ./...
-      - run: go vet ./...
+      - run: python3 tests/run.py unit
+      - run: python3 tests/run.py lint
+      - run: python3 tests/run.py e2e
       - run: go build ./...
 
   real-s3:
@@ -122,4 +123,4 @@ jobs:
           test -n "$TEST_CORE_S3_BUCKET"
           test -n "$TEST_CORE_S3_ACCESS_KEY"
           test -n "$TEST_CORE_S3_SECRET_KEY"
-          go test -count=1 -run '^TestDisposableS3RoundTrip$' ./infrastructure/objectstore
+          python3 tests/run.py e2e --run '^TestDisposableS3RoundTrip$'

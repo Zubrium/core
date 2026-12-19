@@ -16,7 +16,7 @@ Import `github.com/Zubrium/core/presentation` and start the runtime with
 
 Core supports PostgreSQL or SQLite and S3 or filesystem object storage.
 PostgreSQL schema migrations use the embedded Atlas migration set in
-`infrastructure/postgres/migrations`. PostgreSQL deployments require separate
+`migrations/postgres/migrations`. PostgreSQL deployments require separate
 runtime and migration credentials and the `zubrium_core_runtime` role.
 SQLite and filesystem deployments require dedicated local storage paths.
 
@@ -24,12 +24,23 @@ The module requires the Go version declared in `go.mod`.
 
 ## Documentation
 
+- [Repository layout](spec/SPEC-repository-layout.md)
 - [Core architecture](spec/SPEC-core-architecture.md)
 - [Module data](spec/SPEC-module-data.md)
 - [Local storage](spec/SPEC-local-storage-target.md)
 - [Database operations](docs/CORE-OPERATIONS.md)
 
-Run unit tests with `go test ./...`. PostgreSQL and S3 integration tests require
-explicit disposable resources and the environment variables documented by the tests.
-The PostgreSQL Atlas migrations are embedded from `infrastructure/postgres/migrations`.
-The SQLite schema is embedded from `infrastructure/sqlite/schema.sql`.
+Run the suites from the module root.
+
+```sh
+python3 tests/run.py unit
+python3 tests/run.py lint
+python3 tests/run.py e2e
+go build ./...
+```
+
+The runner compiles mirrored test sources in their owning packages using a Go
+build overlay. PostgreSQL and real S3 tests require explicit disposable resources
+and the environment variables documented by the tests.
+The PostgreSQL Atlas migrations are embedded from `migrations/postgres/migrations`.
+The SQLite schema is embedded from `migrations/sqlite/schema.sql`.

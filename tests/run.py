@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Run the mirrored Go tests in their owning packages with a Go build overlay."""
+import argparse
+import sys
+import json
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SUITES = ("unit", "e2e")
+ENTRY = re.compile(r"^func ((?:Test|Example|Fuzz)\w*)\(", re.MULTILINE)
+
+
+def run(*args, capture=False):
+    return subprocess.run(args, cwd=ROOT, check=True, text=True,
+                          stdout=subprocess.PIPE if capture else None).stdout
+
+
+def sources():
+    overlay, entries = {}, {suite: set() for suite in SUITES}
+    for suite in SUITES:
+        base = ROOT / "tests" / suite
+        for source in sorted(base.rglob("*_test.go")):
+            target = ROOT / source.relative_to(base)
+            if target.exists() or str(target) in overlay:
+                raise ValueError(f"duplicate test target {target}")
+            overlay[str(target)] = str(source)
+            entries[suite].update(name for name in ENTRY.findall(source.read_text())
+                                  if name != "TestMain")
+    overlap = entries["unit"] & entries["e2e"]
+    if overlap:
+        raise ValueError(f"test names occur in both suites: {sorted(overlap)}")
+    if not overlay or not all(entries.values()):
+        raise ValueError("empty test suite")
+    return overlay, entries
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("suite", choices=(*SUITES, "lint"))
+    parser.add_argument("--run", help="Run entries matching this regular expression")
+    args = parser.parse_args()
+    overlay, entries = sources()
+    # List ordinary packages before enabling the test-source build constraint.
+    packages = run("go", "list", "./...", capture=True).splitlines()
+    packages = [p for p in packages if not p.startswith("github.com/Zubrium/core/tests/")]
+    with tempfile.TemporaryDirectory(prefix="zubrium-core-tests-") as temp:
+        path = Path(temp) / "overlay.json"
+        path.write_text(json.dumps({"Replace": overlay}))
+        flags = [f"-overlay={path}", "-tags=core_test_sources"]
+        if args.suite == "lint":
+            from lint.check import check
+            check(ROOT, flags, packages)
+        else:
+            selected = sorted(entries[args.suite])
+            if args.run:
+                selected = [name for name in selected if re.search(args.run, name)]
+            if not selected:
+                raise SystemExit("No matching test entries")
+            pattern = "^(" + "|".join(selected) + ")$"
+            print(f"{args.suite}: {len(selected)} test entries", flush=True)
+            run("go", "test", "-count=1", *flags, "-run", pattern, *packages)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

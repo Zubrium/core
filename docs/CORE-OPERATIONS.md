@@ -1,6 +1,6 @@
 # Core deployment and database operations
 
-Core schema DDL lives in the Core module’s single [Atlas migration directory](../infrastructure/postgres/migrations). The host pins its deployed version in its own go.mod. Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
+Core schema DDL lives in the Core module’s single [Atlas migration directory](../migrations/postgres/migrations). The host pins its deployed version in its own go.mod. Go code performs data operations only and invokes the pinned Atlas CLI `v1.3.0` through the migration identity.
 
 ## PostgreSQL identities
 
@@ -12,7 +12,7 @@ The migration login must be allowed to create the Core schemas, objects and Atla
 
 ## Atlas baseline
 
-There is one initial baseline under `migrations/`; there is no bootstrap `schema-migrations/` directory. It creates `access`, `files`, `uploads`, `file_index`, `engine_data` and `coordination`, with defaults and constraints in the fresh schema. `atlas.sum` belongs beside the migration. The runtime startup rejects unknown or unmanaged objects before applying the baseline and never resets or converts an existing database.
+There is one initial baseline under `migrations/postgres/migrations/`; there is no bootstrap `schema-migrations/` directory. It creates `access`, `files`, `uploads`, `file_index`, `engine_data` and `coordination`, with defaults and constraints in the fresh schema. `atlas.sum` belongs beside the migration. The runtime startup rejects unknown or unmanaged objects before applying the baseline and never resets or converts an existing database.
 
 Go sources must contain no schema `CREATE`, `ALTER`, `DROP` or `GRANT` statements. Atlas SQL is the only source for tables, indexes, constraints, schemas, sequence and grants. Runtime queries name schemas explicitly; the pool search path is restricted to `pg_catalog`.
 

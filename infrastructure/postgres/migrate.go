@@ -4,7 +4,6 @@ package postgres
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,11 +18,11 @@ import (
 
 	"ariga.io/atlas/sql/migrate"
 	"github.com/Zubrium/core/infrastructure/sqlstore"
+	"github.com/Zubrium/core/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed migrations/* atlas.hcl
-var migrationFiles embed.FS
+var migrationFiles = migrations.Postgres()
 
 var ErrDirtyDatabase = errors.New("refusing a database that is not a clean Core database")
 
@@ -152,7 +151,7 @@ func loadAtlasMigrationDir(directory string) (migrate.Dir, error) {
 		if entry.IsDir() {
 			continue
 		}
-		contents, err := migrationFiles.ReadFile(directory + "/" + entry.Name())
+		contents, err := fs.ReadFile(migrationFiles, directory+"/"+entry.Name())
 		if err != nil {
 			return nil, fmt.Errorf("read Atlas migration %s: %w", entry.Name(), err)
 		}
@@ -297,7 +296,7 @@ func stageAtlasFiles() (string, func(), error) {
 		if name != "atlas.sum" && !strings.HasSuffix(name, ".sql") {
 			continue
 		}
-		contents, err := migrationFiles.ReadFile("migrations/" + name)
+		contents, err := fs.ReadFile(migrationFiles, "migrations/"+name)
 		if err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("read embedded Atlas file %s: %w", name, err)
@@ -307,7 +306,7 @@ func stageAtlasFiles() (string, func(), error) {
 			return "", nil, fmt.Errorf("stage Atlas file %s: %w", name, err)
 		}
 	}
-	config, err := migrationFiles.ReadFile("atlas.hcl")
+	config, err := fs.ReadFile(migrationFiles, "atlas.hcl")
 	if err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("read embedded Atlas config: %w", err)

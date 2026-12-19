@@ -4,16 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/Zubrium/core/migrations"
 )
 
-//go:embed schema.sql
-var schemaSQL string
+var schemaSQL = migrations.SQLiteSchema()
 
 var expectedTables = []string{
 	"access_users", "access_bootstrap", "access_credentials", "access_sessions", "access_groups", "access_grants",
