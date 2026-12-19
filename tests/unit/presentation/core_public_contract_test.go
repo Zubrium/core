@@ -48,6 +48,11 @@ func TestCoreDoesNotDependOnConcreteEnginesOrWorkers(t *testing.T) {
 		if walkErr != nil {
 			return walkErr
 		}
+		// Test harnesses and support packages may import the public facade.
+		// They are not Core implementation dependencies.
+		if entry.IsDir() && (path == filepath.Join(base, "tests") || path == filepath.Join(base, ".git")) {
+			return filepath.SkipDir
+		}
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
@@ -116,6 +121,9 @@ func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 	err := filepath.WalkDir(coreRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if entry.IsDir() && (path == filepath.Join(coreRoot, "tests") || path == filepath.Join(coreRoot, ".git")) {
+			return filepath.SkipDir
 		}
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
