@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import os
+import platform
 from pathlib import Path
 import secrets
 import signal
@@ -16,6 +17,8 @@ import tempfile
 import threading
 import time
 import urllib.request
+
+import capacity
 
 ROOT = Path(__file__).resolve().parents[2]
 LOAD = ROOT / "tests/load"
@@ -85,7 +88,7 @@ def summarize(path):
 
     def result(dist):
         return {"samples": dist.count, "errors": dist.errors, "error_rate": dist.errors / dist.count,
-                "p95_ms": dist.percentile(.95), "p99_ms": dist.percentile(.99)}
+                "p50_ms": dist.percentile(.50), "p95_ms": dist.percentile(.95), "p99_ms": dist.percentile(.99)}
     return {**result(total), "seconds": seconds, "rps": total.count / seconds,
             "operations": {name: result(dist) for name, dist in sorted(operations.items())}}
 
@@ -107,7 +110,7 @@ def check_slo(stage, slo):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak"), required=True)
+    parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak", "capacity"), required=True)
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--jmeter", required=True, help="JMeter executable path")
     parser.add_argument("--atlas", default="", help="Atlas binary for PostgreSQL")
@@ -134,6 +137,8 @@ def main():
         parser.error("--hours and --seconds cannot be combined")
     if any(v is not None and v < 1 for v in (args.users, args.seconds, args.max_requests, args.max_inflight, args.request_timeout, args.min_free_mib)):
         parser.error("limits must be positive")
+    if args.profile == "capacity" and (args.users or args.seconds or args.baseline or args.slo):
+        parser.error("capacity uses its explicit staged profile and SLO")
     if args.pace_ms < 0:
         parser.error("--pace-ms must be nonnegative")
     if args.backend.startswith("postgres") and not args.atlas:
@@ -147,6 +152,8 @@ def main():
     if args.seconds or args.hours:
         seconds = args.seconds or args.hours * 3600
         stages = [{**stage, "seconds": seconds, "ramp_seconds": min(stage["ramp_seconds"], seconds)} for stage in stages]
+    if args.profile == "capacity":
+        args.slo = LOAD / "profiles/capacity-slo.json"
     slo = json.loads(args.slo.read_text()) if args.slo else None
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
     if slo is not None:
@@ -195,6 +202,9 @@ def main():
                     "bucket": "zubrium-core-load-" + run_id if args.backend == "postgres-s3" else None,
                     "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
                     "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults}
+        manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
+                            "runner_os": os.environ.get("RUNNER_OS"),
+                            "runner_arch": os.environ.get("RUNNER_ARCH")}
         manifest["html"] = not args.no_html
         manifest["min_free_mib"] = args.min_free_mib
         write_json(report / "manifest.json", manifest)
@@ -232,6 +242,7 @@ def main():
                 sample_stop = threading.Event()
                 budget_exceeded = threading.Event()
                 observer_failed = threading.Event()
+                capacity_abort = threading.Event()
                 processes = []
                 def sample_metrics():
                     try:
@@ -243,10 +254,20 @@ def main():
                                     data = request(info, "/metrics", timeout=3)
                                 except Exception as error:
                                     data = {"observer_error": type(error).__name__, "time": time.time()}
+                                if args.profile == "capacity" and data.get("runtime_errors", 0):
+                                    capacity_abort.set()
                                 if data.get("harness_requests", 0) > args.max_requests:
                                     budget_exceeded.set()
                                     for process in processes:
                                         stop_load(process)
+                                if args.profile == "capacity":
+                                    try:
+                                        data["runner_load_1m"] = os.getloadavg()[0]
+                                        meminfo = Path("/proc/meminfo").read_text().splitlines()
+                                        data["runner_mem_available_bytes"] = int(next(
+                                            line.split()[1] for line in meminfo if line.startswith("MemAvailable:"))) * 1024
+                                    except (OSError, ValueError, StopIteration):
+                                        pass
                                 output.write(json.dumps(data, sort_keys=True) + "\n")
                                 output.flush()
                                 sample_stop.wait(2)
@@ -267,7 +288,10 @@ def main():
                         folder = report / name
                         folder.mkdir()
                         jenv = {**os.environ, "CORE_LOAD_TOKEN": info["token"]}
-                        cmd = [args.jmeter, "-n", "-t", str(LOAD / "jmeter/core.jmx"),
+                        if "rps" in stage:
+                            jenv["HEAP"] = "-Xms256m -Xmx1g -Xss256k"
+                        plan = "capacity.jmx" if "rps" in stage else "core.jmx"
+                        cmd = [args.jmeter, "-n", "-t", str(LOAD / "jmeter" / plan),
                                "-l", str(folder / "samples.jtl"), "-j", str(folder / "jmeter.log"),
                                "-Jport=" + info["address"].rsplit(":", 1)[1],
                                "-Jusers=" + str(stage["users"]), "-Jramp=" + str(stage["ramp_seconds"]),
@@ -275,6 +299,8 @@ def main():
                                "-Jpace_ms=" + str(args.pace_ms),
                                "-Jtimeout_ms=" + str(args.request_timeout * 1000),
                                "-Jjmeter.save.saveservice.autoflush=true"]
+                        if "rps" in stage:
+                            cmd += ["-Jrpm=" + str(stage["rps"] * 60)]
                         if not args.no_html:
                             cmd += ["-e", "-o", str(folder / "html")]
                         process = subprocess.Popen(cmd, env=jenv, stdout=subprocess.DEVNULL,
@@ -286,23 +312,44 @@ def main():
 
                     for index, stage in enumerate(stages, 1):
                         process, folder = start_jmeter(stage, f"stage-{index}")
+                        generator = None
+                        if "rps" in stage:
+                            generator = capacity.monitor(process, folder / "samples.jtl", stop_load,
+                                                         stage["seconds"], capacity_abort)
                         exit_code = process.wait()
-                        if observer_failed.is_set() or budget_exceeded.is_set() or exit_code != 0:
+                        aborted = generator and generator["abort_reason"]
+                        if observer_failed.is_set() or budget_exceeded.is_set() or (exit_code != 0 and not aborted):
                             if observer_failed.is_set():
                                 raise RuntimeError("disk reserve or metrics output failed")
                             if budget_exceeded.is_set():
                                 raise RuntimeError("request budget exceeded")
                             raise RuntimeError("JMeter failed: " + str(folder))
-                        result = summarize(folder / "samples.jtl")
+                        if aborted:
+                            try:
+                                result = summarize(folder / "samples.jtl")
+                            except (OSError, ValueError):
+                                result = {"samples": 0, "errors": 0, "rps": 0, "p50_ms": None,
+                                          "p95_ms": 0, "p99_ms": 0, "error_rate": 0}
+                        else:
+                            result = summarize(folder / "samples.jtl")
+                        if generator:
+                            result["generator"] = generator
                         result["stage"] = stage
                         result["runtime_errors"] = request(info, "/metrics")["runtime_errors"]
                         result["slo_violations"] = check_slo(result, slo) if slo else []
+                        if "rps" in stage:
+                            result["target_rps"] = stage["rps"]
+                            result["target_fraction"] = result["rps"] / stage["rps"]
+                            if result["target_fraction"] < .95:
+                                result["slo_violations"].append("target_rps")
                         if baseline:
                             reference = baseline["stages"][0]
                             result["baseline_ratio"] = {key: result[key] / reference[key] if reference[key] else None
                                                         for key in ("p95_ms", "p99_ms", "rps")}
                         results.append(result)
-                    if args.faults:
+                        if aborted:
+                            break
+                    if args.faults and not any(s.get("generator", {}).get("abort_reason") for s in results):
                         fault_stage = {"users": 10, "ramp_seconds": 2, "seconds": 90}
                         process, folder = start_jmeter(fault_stage, "faults")
                         deadline = time.monotonic() + 60
@@ -339,9 +386,16 @@ def main():
                 summary = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
                            "stages": results, "faults": faults, "pace_ms": args.pace_ms,
                            "slo": slo, "evaluation": "gated" if slo else "observational"}
+                if args.profile == "capacity":
+                    passing = [s["target_rps"] for s in results if not s["slo_violations"]
+                               and not s["runtime_errors"] and not s["generator"]["abort_reason"]]
+                    summary["highest_passing_target_rps"] = max(passing, default=None)
+                    summary["interpretation"] = ("Highest passing tested target on this shared runner; "
+                                                  "generator or host saturation may limit results.")
                 write_json(report / "summary.json", summary)
                 print("Report:", report, flush=True)
-                if any(stage["runtime_errors"] or stage["slo_violations"] or (not slo and stage["errors"]) for stage in results):
+                if any(stage["runtime_errors"] or stage["slo_violations"] or
+                       stage.get("generator", {}).get("abort_reason") or (not slo and stage["errors"]) for stage in results):
                     raise SystemExit("Load checks failed; inspect summary.json")
             finally:
                 if server.poll() is None:

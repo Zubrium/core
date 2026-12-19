@@ -1,0 +1,92 @@
+name: Core capacity 15m
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: load-ci-migration
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned JMeter
+        run: |
+          python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-capacity-jmeter"
+          echo "JMETER=$RUNNER_TEMP/core-capacity-jmeter/apache-jmeter-5.6.3/bin/jmeter" >> "$GITHUB_ENV"
+      - name: Verify capacity runner
+        run: |
+          python3 -m unittest discover -s tests/load -p 'test_*.py'
+          go vet -tags=core_load_harness,core_test_sources ./tests/load/...
+      - name: Prepare disposable PostgreSQL
+        if: startsWith(matrix.backend, 'postgres-')
+        env:
+          PGPASSWORD: load-ci-migration
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          db="zubrium_core_load_$RUN_ID"
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'load-ci-runtime';
+          GRANT zubrium_core_runtime TO core_runtime;
+          CREATE DATABASE "$db" OWNER qa;
+          SQL
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-capacity-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-capacity-atlas"
+          echo "ATLAS=$RUNNER_TEMP/core-capacity-atlas" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_CONFIRM=$RUN_ID" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_DATABASE_URL=postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable" >> "$GITHUB_ENV"
+          echo "CORE_LOAD_MIGRATION_URL=postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable" >> "$GITHUB_ENV"
+      - name: Run 15-minute capacity profile and recovery checks
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          set -eu
+          set -- python3 tests/load/run.py --profile capacity --backend "$BACKEND" --jmeter "$JMETER" --faults --no-html --max-requests 1500000
+          if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
+          "$@"
+      - name: Summarize results
+        if: always()
+        run: |
+          for summary in tests/load/reports/*/summary.json; do
+            [ -f "$summary" ] || continue
+            python3 tests/load/capacity-report.py "$(dirname "$summary")" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Upload capacity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-capacity-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+          path: tests/load/reports/
+          if-no-files-found: warn
+          retention-days: 7

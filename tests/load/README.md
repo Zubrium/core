@@ -70,6 +70,36 @@ PostgreSQL connection counts and queue/lease counts come from a read-only
 observer of the disposable database. CPU, heap, goroutines, cache counters
 and workflow progress are sampled every two seconds.
 
+## 15-minute capacity test
+
+Run **Core capacity 15m** manually in GitHub Actions. Four independent jobs
+exercise SQLite/FS, SQLite/S3-mock, PostgreSQL/FS and PostgreSQL/S3-mock.
+Each uses a fresh loopback harness and disposable storage. The normal phase
+targets 100 RPS for 2 minutes, 300 for 3, 450 for 3, 600 for 5, 750 for 1
+and 900 for 1. JVM startup and the separate 90-second recovery phase are
+additional time. The shared JMeter throughput timer targets requests per
+minute. A stage passes only when observed throughput reaches 95% of target,
+p95 is at most 100 ms, p99 at most 250 ms, and errors at most 0.1%.
+A rolling 30-second error rate above 1% or a Core runtime error stops the
+normal phase. A failed stage is retained in the report. Recovery checks run
+after the normal phase unless it was aborted.
+
+The job summary and artifacts include per-stage latency, errors, achieved
+throughput, JMeter CPU/RSS where Linux process metrics are available, Core
+metrics, raw JTL and diagnostics. The highest passing target is an observed
+bound for this shared runner. If JMeter, host CPU or storage saturates first,
+the intrinsic Core limit remains unknown. S3-mock results do not measure real
+S3. Artifacts expire after seven days.
+
+For a local run with JMeter installed, use:
+
+```sh
+python3 tests/load/run.py --profile capacity --backend sqlite-fs \
+  --jmeter "$JMETER" --faults --no-html --max-requests 1500000
+```
+
+For PostgreSQL, supply the disposable resources and Atlas as described below.
+
 ## PostgreSQL and S3
 
 Use a fresh, empty PostgreSQL database named

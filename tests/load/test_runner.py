@@ -5,6 +5,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import run
+import capacity
 
 
 class RunnerTests(unittest.TestCase):
@@ -38,9 +39,25 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run.check_slo(stage, bad)
 
+    def test_capacity_window_and_plan(self):
+        window = capacity.ErrorWindow()
+        window.add(100, False)
+        self.assertFalse(window.overloaded(129))
+        window.add(129, False)
+        window.add(129, True)
+        self.assertTrue(window.overloaded(130))
+        self.assertFalse(window.overloaded(160))
+        profile = json.loads((run.LOAD / "profiles/defaults.json").read_text())["capacity"]
+        self.assertEqual(sum(stage["seconds"] for stage in profile), 900)
+        self.assertEqual([stage["rps"] for stage in profile], [100, 300, 450, 600, 750, 900])
+        tree = ET.parse(run.LOAD / "jmeter/capacity.jmx")
+        timer = tree.find(".//ConstantThroughputTimer")
+        self.assertIsNotNone(timer)
+        self.assertEqual(timer.find("intProp").text, "4")
+
     def test_profiles_and_plan_are_valid(self):
         profiles = json.loads((run.LOAD / "profiles/defaults.json").read_text())
-        self.assertEqual(set(profiles), {"smoke", "baseline", "stress", "spike", "soak"})
+        self.assertEqual(set(profiles), {"smoke", "baseline", "stress", "spike", "soak", "capacity"})
         for stages in profiles.values():
             self.assertTrue(stages)
             for stage in stages:
