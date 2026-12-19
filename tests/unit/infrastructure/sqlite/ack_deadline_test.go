@@ -4,6 +4,7 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	coordinator "github.com/Zubrium/core/application/coordination"
 	corecoord "github.com/Zubrium/core/domain/coordination"
 	"github.com/Zubrium/core/infrastructure/postgres"
+	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
 )
 
@@ -91,6 +93,10 @@ func TestSQLiteRecoversTaskAfterUnconfirmedCompletion(t *testing.T) {
 		default:
 		}
 		workflow, err := client.Get(context.Background(), receipt.WorkflowID)
+		if errors.Is(err, sqlstore.ErrBusy) {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
