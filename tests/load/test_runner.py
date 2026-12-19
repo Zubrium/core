@@ -57,9 +57,9 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(sum(stage["seconds"] for stage in profile), 900)
         self.assertEqual([stage["rps"] for stage in profile], [100, 300, 450, 600, 750, 900])
         tree = ET.parse(run.LOAD / "jmeter/capacity.jmx")
-        timer = tree.find(".//ConstantThroughputTimer")
+        timer = tree.find(".//JSR223Timer")
         self.assertIsNotNone(timer)
-        self.assertEqual(timer.find("intProp").text, "4")
+        self.assertIn("compareAndSet", timer.find('stringProp[@name="script"]').text)
 
     def test_profiles_and_plan_are_valid(self):
         profiles = json.loads((run.LOAD / "profiles/defaults.json").read_text())

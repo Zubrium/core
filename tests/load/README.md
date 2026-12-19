@@ -77,8 +77,8 @@ exercise SQLite/FS, SQLite/S3-mock, PostgreSQL/FS and PostgreSQL/S3-mock.
 Each uses a fresh loopback harness and disposable storage. The normal phase
 targets 100 RPS for 2 minutes, 300 for 3, 450 for 3, 600 for 5, 750 for 1
 and 900 for 1. JVM startup and the separate 90-second recovery phase are
-additional time. The shared JMeter throughput timer targets requests per
-minute. A stage passes only when observed throughput reaches 95% of target,
+additional time. A shared JMeter Groovy timer schedules arrivals using a monotonic clock.
+A stage passes only when observed throughput is within 5% of target,
 p95 is at most 100 ms, p99 at most 250 ms, and errors at most 0.1%.
 A rolling 30-second error rate above 1% or a Core runtime error stops the
 normal phase. A failed stage is retained in the report. Recovery checks run

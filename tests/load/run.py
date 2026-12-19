@@ -300,7 +300,7 @@ def main():
                                "-Jtimeout_ms=" + str(args.request_timeout * 1000),
                                "-Jjmeter.save.saveservice.autoflush=true"]
                         if "rps" in stage:
-                            cmd += ["-Jrpm=" + str(stage["rps"] * 60)]
+                            cmd += ["-Jrps=" + str(stage["rps"])]
                         if not args.no_html:
                             cmd += ["-e", "-o", str(folder / "html")]
                         process = subprocess.Popen(cmd, env=jenv, stdout=subprocess.DEVNULL,
@@ -342,6 +342,8 @@ def main():
                             result["target_fraction"] = result["rps"] / stage["rps"]
                             if result["target_fraction"] < .95:
                                 result["slo_violations"].append("target_rps")
+                            if result["target_fraction"] > 1.05:
+                                result["slo_violations"].append("target_overshoot")
                         if baseline:
                             reference = baseline["stages"][0]
                             result["baseline_ratio"] = {key: result[key] / reference[key] if reference[key] else None

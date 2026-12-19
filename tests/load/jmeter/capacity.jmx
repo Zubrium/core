@@ -36,10 +36,30 @@
           <stringProp name="HTTPSampler.response_timeout">${__P(timeout_ms,30000)}</stringProp>
         </HTTPSamplerProxy>
         <hashTree>
-          <ConstantThroughputTimer guiclass="TestBeanGUI" testclass="ConstantThroughputTimer" testname="Shared target requests per minute" enabled="true">
-            <intProp name="calcMode">4</intProp>
-            <stringProp name="throughput">${__P(rpm,6000)}</stringProp>
-          </ConstantThroughputTimer>
+          <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="Shared nanosecond arrival schedule" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="filename"></stringProp>
+            <stringProp name="parameters"></stringProp>
+            <stringProp name="script"><![CDATA[
+def schedule = props.get("capacity.schedule")
+if (schedule == null) {
+    def candidate = new java.util.concurrent.atomic.AtomicLong(0L)
+    def previous = props.putIfAbsent("capacity.schedule", candidate)
+    schedule = previous == null ? candidate : previous
+}
+long period = Math.round(1000000000d / Double.parseDouble(props.getProperty("rps")))
+long now = System.nanoTime()
+long slot
+while (true) {
+    long previous = schedule.get()
+    slot = previous == 0L ? now : Math.max(previous, now)
+    if (schedule.compareAndSet(previous, slot + period)) break
+}
+long delay = Math.floorDiv(slot - now + 999999L, 1000000L)
+return Math.max(0L, delay)
+            ]]></stringProp>
+          </JSR223Timer>
           <hashTree/>
           <JSR223PreProcessor guiclass="TestBeanGUI" testclass="JSR223PreProcessor" testname="Select synthetic operation" enabled="true">
             <stringProp name="scriptLanguage">groovy</stringProp>
