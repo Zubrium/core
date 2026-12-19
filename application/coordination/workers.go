@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"regexp"
 	"sync"
@@ -269,6 +270,9 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 		return
 	}
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
+		if deferUnconfirmedTaskWrite(err, "task completion") {
+			return
+		}
 		p.report(newOperationFailure("task completion", err, ErrTaskExecutorStore))
 	}
 }
@@ -346,6 +350,19 @@ func (p *TaskExecutor) renewTaskLease(ctx context.Context, cancel context.Cancel
 	}
 }
 
+// A timed-out acknowledgement may have committed. Leave the task to the
+// lease recovery path rather than issuing another write or stopping the pool.
+// The store checks the lease and fencing token when a task is reclaimed.
+func deferUnconfirmedTaskWrite(err error, operation string) bool {
+	if !isRetryableLeaseError(err) {
+		return false
+	}
+	failure := newOperationFailure(operation, err, ErrTaskExecutorStore)
+	slog.Warn("Coordinator acknowledgement unconfirmed; awaiting lease recovery",
+		"operation", operation, "reason", failure.reason)
+	return true
+}
+
 // A SQLite busy result is a failed transaction, so retry under the existing
 // acknowledgement deadline. The store still checks the task's fencing token.
 func (p *TaskExecutor) persistWhileBusy(ctx context.Context, write func(context.Context) error) error {
@@ -375,6 +392,9 @@ func (p *TaskExecutor) fail(ctx context.Context, task Task, failure *TaskFailure
 	})
 	cancel()
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
+		if deferUnconfirmedTaskWrite(err, "task failure recording") {
+			return
+		}
 		p.report(newOperationFailure("task failure recording", err, ErrTaskExecutorStore))
 	}
 }
