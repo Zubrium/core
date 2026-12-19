@@ -5,11 +5,11 @@
   "spike": [{"users":500,"ramp_seconds":1,"seconds":120}],
   "soak": [{"users":50,"ramp_seconds":30,"seconds":3600}],
   "capacity": [
-    {"users":320,"ramp_seconds":1,"seconds":120,"rps":100},
-    {"users":320,"ramp_seconds":1,"seconds":180,"rps":300},
-    {"users":320,"ramp_seconds":1,"seconds":180,"rps":450},
-    {"users":320,"ramp_seconds":1,"seconds":300,"rps":600},
-    {"users":320,"ramp_seconds":1,"seconds":60,"rps":750},
-    {"users":320,"ramp_seconds":1,"seconds":60,"rps":900}
+    {"users":32,"ramp_seconds":10,"seconds":120,"rps":100},
+    {"users":64,"ramp_seconds":10,"seconds":180,"rps":300},
+    {"users":96,"ramp_seconds":10,"seconds":180,"rps":450},
+    {"users":128,"ramp_seconds":10,"seconds":300,"rps":600},
+    {"users":192,"ramp_seconds":10,"seconds":60,"rps":750},
+    {"users":256,"ramp_seconds":10,"seconds":60,"rps":900}
   ]
 }

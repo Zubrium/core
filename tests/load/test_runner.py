@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 import run
@@ -38,6 +39,11 @@ class RunnerTests(unittest.TestCase):
                     {**slo, "max_error_rate": 2}, {**slo, "p99_ms": -1}):
             with self.assertRaises(ValueError):
                 run.check_slo(stage, bad)
+
+    def test_capacity_process_tree_includes_java_child(self):
+        with patch.object(capacity, "process_children", side_effect=lambda pid: [2] if pid == 1 else []), \
+             patch.object(capacity, "single_process_usage", side_effect=lambda pid: (pid, pid * 10)):
+            self.assertEqual(capacity.process_usage(1), (3, 30))
 
     def test_capacity_window_and_plan(self):
         window = capacity.ErrorWindow()

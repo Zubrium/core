@@ -32,14 +32,38 @@ class ErrorWindow:
         return bool(count and errors / count > .01)
 
 
-def process_usage(pid):
-    """Linux process CPU seconds and RSS bytes, or None when unavailable."""
+def process_children(pid):
+    try:
+        return [int(value) for value in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
+    except (OSError, ValueError):
+        return []
+
+
+def single_process_usage(pid):
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()
         return ((int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK"),
                 int(fields[21]) * os.sysconf("SC_PAGE_SIZE"))
     except (OSError, ValueError, IndexError):
         return None
+
+
+def process_usage(pid):
+    """Include the Java child when the JMeter launcher remains a shell."""
+    pending, seen, cpu, rss = [pid], set(), 0, 0
+    found = False
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        usage = single_process_usage(current)
+        if usage is not None:
+            found = True
+            cpu += usage[0]
+            rss += usage[1]
+        pending.extend(process_children(current))
+    return (cpu, rss) if found else None
 
 
 def monitor(process, path, stop, seconds, abort_event):
