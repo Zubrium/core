@@ -73,7 +73,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install Atlas
-        run: curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$TEST_ATLAS_BINARY" --no-install
+        run: |
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$TEST_ATLAS_BINARY" --no-install
+          chmod 0755 "$TEST_ATLAS_BINARY"
+          "$TEST_ATLAS_BINARY" version
       - name: Provision disposable databases and roles
         run: |
           python3 - <<'PYTHON'
