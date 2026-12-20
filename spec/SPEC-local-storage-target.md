@@ -129,7 +129,8 @@ An invalidation overflow publishes a full-clear marker rather than silently
 retaining stale cache entries.
 
 Coordinator idle polling reads the instance lease and checks for eligible
-tasks or expired leases before opening a write transaction. Claims transition ready workflows before locking their tasks and recheck
+tasks or expired leases before opening a write transaction. Claims lock the
+selected workflow and task, transition that workflow to running, and recheck
 ownership in the transaction. Expired-task recovery runs only when an expired
 lease exists. Completion settles joins and workflow state within the affected
 workflow. The database remains authoritative when work arrives after a poll.

@@ -417,23 +417,13 @@ func ClaimTasks(ctx context.Context, pool sqlstore.Pool, owner uuid.UUID, epoch 
 			return nil, err
 		}
 	}
-	// Transition ready workflows before locking tasks, preserving the same
-	// workflow-before-task lock order used by completion and cancellation.
-	if _, err := tx.Exec(ctx, `UPDATE coordination.workflows w SET state='running',updated_at=clock_timestamp()
-		WHERE w.state='queued' AND EXISTS(SELECT 1 FROM coordination.tasks t WHERE t.workflow_id=w.workflow_id
-		AND t.task_kind='operation' AND t.state='queued' AND t.available_at<=clock_timestamp() AND NOT EXISTS(
-			SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
-			ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
-			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded'))`); err != nil {
-		return nil, err
-	}
 	rows, err := tx.Query(ctx, `SELECT t.task_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
 		WHERE t.task_kind='operation' AND t.task_class_id=ANY($1::text[]) AND t.state='queued' AND t.available_at<=clock_timestamp() AND t.attempts<t.max_attempts
-			AND w.state='running' AND w.config_epoch=$2
+			AND w.state IN ('queued','running') AND w.config_epoch=$2
 		AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
 			ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
 			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded')
-		ORDER BY t.available_at,t.created_at,t.task_id LIMIT $3 FOR UPDATE OF t SKIP LOCKED`, taskClasses, epoch, limit)
+		ORDER BY t.available_at,t.created_at,t.task_id LIMIT $3 FOR UPDATE OF w,t SKIP LOCKED`, taskClasses, epoch, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -453,6 +443,10 @@ func ClaimTasks(ctx context.Context, pool sqlstore.Pool, owner uuid.UUID, epoch 
 	}
 	tasks := make([]Task, 0, len(ids))
 	for _, taskID := range ids {
+		if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='running',updated_at=clock_timestamp()
+			WHERE state='queued' AND workflow_id=(SELECT workflow_id FROM coordination.tasks WHERE task_id=$1)`, taskID); err != nil {
+			return nil, err
+		}
 		command, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='running',attempts=attempts+1,lease_owner=$2,
 			lease_until=clock_timestamp()+($3::bigint*interval '1 microsecond'),fencing_token=fencing_token+1,
 			config_epoch=$4,updated_at=clock_timestamp() WHERE task_id=$1 AND task_kind='operation' AND state='queued'
