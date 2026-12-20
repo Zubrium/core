@@ -2,6 +2,11 @@ name: Core capacity 15m
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        options: [capacity, capacity-extended]
+        default: capacity
 
 permissions:
   contents: read
@@ -70,9 +75,10 @@ jobs:
       - name: Run 15-minute capacity profile and recovery checks
         env:
           BACKEND: ${{ matrix.backend }}
+          PROFILE: ${{ inputs.profile }}
         run: |
           set -eu
-          set -- python3 tests/load/run.py --profile capacity --backend "$BACKEND" --jmeter "$JMETER" --faults --no-html --max-requests 1500000
+          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --faults --no-html --max-requests 1500000
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Summarize results
