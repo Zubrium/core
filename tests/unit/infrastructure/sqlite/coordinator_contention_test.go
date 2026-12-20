@@ -105,9 +105,45 @@ func TestSQLiteCoordinatorClaimReportsWriterContention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Idle claims are read-only even while another connection owns the writer.
 	tx, err := db.SQL.BeginTx(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	tasks, err := store.Claim(context.Background(), owner, epoch, []string{"test.worker"}, 1, 3*time.Second, time.Hour)
+	if err != nil || len(tasks) != 0 {
+		_ = tx.Rollback()
+		t.Fatalf("idle claim during writer lock = %v, %v", tasks, err)
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	workflowID, taskID := uuid.New(), uuid.New()
+	seed, err := db.SQL.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := seed.Exec(`INSERT INTO coordination_workflows(workflow_id,root_task_id,owner_class_id,idempotency_key,input_hash,config_epoch,state)
+		VALUES(?,?,'test.worker',?,?,?,'queued')`, workflowID.String(), taskID.String(), workflowID.String(), make([]byte, 32), epoch); err != nil {
+		_ = seed.Rollback()
+		t.Fatal(err)
+	}
+	if _, err := seed.Exec(`INSERT INTO coordination_tasks(task_id,workflow_id,task_kind,task_class_id,operation_id,contract_version,payload,state,max_attempts,config_epoch)
+		VALUES(?,?,'operation','test.worker','run',1,'{}','queued',2,?)`, taskID.String(), workflowID.String(), epoch); err != nil {
+		_ = seed.Rollback()
+		t.Fatal(err)
+	}
+	if err := seed.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = db.SQL.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks, err = store.Claim(context.Background(), owner, epoch, []string{"other.worker"}, 1, 3*time.Second, time.Hour)
+	if err != nil || len(tasks) != 0 {
+		_ = tx.Rollback()
+		t.Fatalf("unrelated class claim during writer lock = %v, %v", tasks, err)
 	}
 	_, err = store.Claim(context.Background(), owner, epoch, []string{"test.worker"}, 1, 3*time.Second, time.Hour)
 	if rollbackErr := tx.Rollback(); rollbackErr != nil {
