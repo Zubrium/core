@@ -102,3 +102,42 @@ See [the scenario matrix](../tests/PERSISTENCE-ACCEPTANCE.md).
 
 - `go test -race -count=1 -tags=core_test_sources -overlay=<run-overlay> ./presentation -run ^TestDisposableBackendRuntimeMatrix$` passed 6/6 combinations and 18/18 failure scenarios.
 - `go test -race -count=1 -tags=core_test_sources -overlay=<run-overlay> ./infrastructure/db -run ^TestAtlasIncrementalUpgradeAndDrift$` passed 3/3 synthetic dialect upgrades.
+
+## Instrumented comparison
+
+The [GitHub Actions run](https://github.com/Zubrium/core/actions/runs/50913170557)
+compared v1.3.1 with the checkout at 605eab8 on the same hosted Ubuntu
+26.04 runner. Each sample ran for 30 seconds with two workers mixing module
+reads, CAS writes, file reads and session checks. PostgreSQL used a disposable
+PostgreSQL 16 service and filesystem objects. The local SQLite run used
+Mac16,12, 10 logical CPUs and 16 GiB RAM. Both runs reported zero errors.
+
+| Host/backend | Version | Requests | RPS | p50 ms | p95 ms | p99 ms | CPU s | Max RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GitHub/PG | v1.3.1 | 43,292 | 1,443.0 | 1.699 | 2.280 | 3.974 | 14.16 | 26.84 |
+| GitHub/PG | checkout | 38,703 | 1,285.5 | 2.013 | 2.763 | 3.662 | 20.51 | 37.38 |
+| GitHub/SQLite | v1.3.1 | 16,063 | 534.9 | 1.732 | 3.802 | 22.045 | 22.90 | 31.27 |
+| GitHub/SQLite | checkout | 19,671 | 655.1 | 1.833 | 2.940 | 20.835 | 29.61 | 40.62 |
+| macOS/SQLite | v1.3.1 | 51,929 | 1,729.2 | 0.768 | 1.034 | 1.419 | 34.07 | 37.59 |
+| macOS/SQLite | checkout | 48,572 | 1,618.8 | 0.781 | 1.155 | 1.806 | 35.63 | 41.63 |
+
+| Host/backend | Version | SQL reads | SQL writes | Other | Contended SQLite gates | Gate wait ms | PG wait samples |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| GitHub/PG | v1.3.1 | 99,783 | 64,968 | 86,584 | — | — | 0/3,000 |
+| GitHub/PG | checkout | 108,819 | 58,086 | 77,408 | — | — | 0/3,010 |
+| GitHub/SQLite | v1.3.1 | 30,468 | 32,160 | 16,064 | 526 | 670.91 | — |
+| GitHub/SQLite | checkout | 46,626 | 39,376 | 19,672 | 674 | 829.81 | — |
+| macOS/SQLite | v1.3.1 | 93,258 | 103,891 | 51,930 | 128 | 52.77 | — |
+| macOS/SQLite | checkout | 111,671 | 97,176 | 48,572 | 118 | 54.64 | — |
+
+SQL counts use leading keywords. SQLite counts transaction starts but not
+driver commit/rollback calls. PostgreSQL lock sampling every 10 ms can miss
+short waits. Instrumentation affects both versions. One sample per version
+and host cannot establish sustained capacity or a general speedup. The
+checkout was 10.9% slower on hosted PostgreSQL, 22.5% faster on hosted SQLite
+and 6.4% slower on local SQLite.
+
+Raw measurements with temporary paths removed
+[PostgreSQL](../tests/evidence/persistence-comparison-20261221-github-postgres.jsonl),
+[hosted SQLite](../tests/evidence/persistence-comparison-20261221-github-sqlite.jsonl),
+[local SQLite](../tests/evidence/persistence-comparison-20261221-macos-sqlite.jsonl).

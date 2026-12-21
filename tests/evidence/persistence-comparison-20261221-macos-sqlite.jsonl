@@ -1,0 +1,4 @@
+{"backend": "sqlite-fs", "phase": "old", "source": "v1.3.1"}
+{"backend": "sqlite-fs", "cpu_seconds": 34.070171, "errors": 0, "heap_bytes": 3452408, "max_rss_native": 39419904, "p50_ms": 0.768, "p95_ms": 1.034, "p99_ms": 1.419, "requests": 51929, "rps": 1729.1957516466375, "seconds": 30.030723792, "sql": {"sql_other": 51930, "sql_reads": 93258, "sql_writes": 103891, "sqlite_contended_writer_acquisitions": 128, "sqlite_contended_writer_wait_ns": 52772159}, "workers": 2}
+{"backend": "sqlite-fs", "phase": "new", "source": "checkout"}
+{"backend": "sqlite-fs", "cpu_seconds": 35.631361, "errors": 0, "heap_bytes": 3364456, "max_rss_native": 43646976, "p50_ms": 0.781, "p95_ms": 1.155, "p99_ms": 1.806, "requests": 48572, "rps": 1618.8339839956661, "seconds": 30.004312042, "sql": {"sql_other": 48572, "sql_reads": 111671, "sql_writes": 97176, "sqlite_contended_writer_acquisitions": 118, "sqlite_contended_writer_wait_ns": 54640085}, "workers": 2}

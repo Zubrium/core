@@ -50,8 +50,8 @@ func (PGTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.Trace
 }
 func (PGTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// OpenSQLite preserves the driver's connection interfaces and counts each
-// executed statement. Transaction boundaries are classified as other.
+// OpenSQLite counts SQL statements and transaction starts from the SQLite
+// driver. Commit and rollback calls are not counted.
 func OpenSQLite(dsn string) (*sql.DB, error) {
 	original, err := sql.Open("sqlite", dsn)
 	if err != nil {

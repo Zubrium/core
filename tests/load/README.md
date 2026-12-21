@@ -148,8 +148,10 @@ already exist with private permissions. The script builds the tagged baseline
 and current checkout using temporary Go overlays. It does not modify either
 source tree. Use an empty disposable workspace with sufficient build space.
 
-The report counts executed SQL by leading keyword, including transaction
-boundaries in `sql_other`. SQLite reports contended local writer-gate
+The report counts attempted SQL by leading keyword. SQLite transaction
+starts are counted as `sql_other`, while driver commit and rollback calls
+are not counted. PostgreSQL counts traced queries, including transaction
+commands sent through the tracer. SQLite reports contended local writer-gate
 acquisitions and their elapsed wait time. PostgreSQL samples server lock waits
 every 10 ms from a separate connection. Short waits can be missed, and sampled
 backend counts are not exact wait durations. SQL instrumentation and sampling
