@@ -32,7 +32,7 @@ import (
 // code is being replaced; Runtime must satisfy it before acceptance runs.
 type coreV2RuntimeContract interface {
 	Authenticate(context.Context, string) (Session, error)
-	CreateSession(context.Context, string) (CreatedSession, error)
+	CreateSession(context.Context, string, SessionMode) (CreatedSession, error)
 	AuthenticateSession(context.Context, string) (Session, Principal, error)
 	RevokeSession(context.Context, string) error
 	CreatePrincipal(context.Context, Session, string, *time.Time) (string, string, error)
@@ -211,12 +211,12 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || currentPrincipal.Name != "Initial administrator" {
 		t.Fatalf("current Core principal omitted its stored name: principal=%+v err=%v", currentPrincipal, err)
 	}
-	issuedSession, err := first.CreateSession(ctx, managerSecret)
+	issuedSession, err := first.CreateSession(ctx, managerSecret, SessionPersistent)
 	if err != nil || issuedSession.Token == "" || issuedSession.Principal.ID != managerPrincipal.ID {
 		t.Fatalf("create credential-bound session: principal=%+v err=%v", issuedSession.Principal, err)
 	}
 	resolvedSession, resolvedPrincipal, err := first.AuthenticateSession(ctx, issuedSession.Token)
-	if err != nil || resolvedPrincipal.ID != managerPrincipal.ID || !resolvedSession.persisted {
+	if err != nil || resolvedPrincipal.ID != managerPrincipal.ID || resolvedSession.mode != SessionPersistent {
 		t.Fatalf("authenticate persisted session: principal=%+v err=%v", resolvedPrincipal, err)
 	}
 	if err := first.RevokeSession(ctx, issuedSession.Token); err != nil {
@@ -233,7 +233,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || len(linkedCredentials) != 1 {
 		t.Fatalf("list credential-bound session fixture credentials: count=%d err=%v", len(linkedCredentials), err)
 	}
-	linkedSession, err := first.CreateSession(ctx, linkedCredential)
+	linkedSession, err := first.CreateSession(ctx, linkedCredential, SessionPersistent)
 	if err != nil {
 		t.Fatalf("create linked session: %v", err)
 	}
@@ -1636,21 +1636,22 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 		cfg.AtlasBinary = "atlas"
 	}
 	values := map[string]any{
-		"AccessGroups":            map[string]access.Level{"assets": access.LevelWrite, "features": access.LevelWrite, "private": access.LevelWrite, "restricted": access.LevelWrite, "content": access.LevelWrite},
-		"CacheMaxBytes":           int64(1 << 20),
-		"CacheTTL":                time.Minute,
-		"MaxCachedObjectBytes":    int64(8),
-		"MaxMetadataBytes":        int64(64 << 10),
-		"MaxObjectBytes":          int64(16 << 20),
-		"MaintenanceInterval":     time.Hour,
-		"MaintenanceTimeout":      10 * time.Second,
-		"PendingTTL":              time.Hour,
-		"MaintenanceBatchSize":    100,
-		"InvalidationBatchSize":   1,
-		"InvalidationBatchWindow": 20 * time.Millisecond,
-		"SessionIdleTTL":          8 * time.Hour,
-		"SessionAbsoluteTTL":      7 * 24 * time.Hour,
-		"ModuleData":              ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
+		"AccessGroups":             map[string]access.Level{"assets": access.LevelWrite, "features": access.LevelWrite, "private": access.LevelWrite, "restricted": access.LevelWrite, "content": access.LevelWrite},
+		"CacheMaxBytes":            int64(1 << 20),
+		"CacheTTL":                 time.Minute,
+		"MaxCachedObjectBytes":     int64(8),
+		"MaxMetadataBytes":         int64(64 << 10),
+		"MaxObjectBytes":           int64(16 << 20),
+		"MaintenanceInterval":      time.Hour,
+		"MaintenanceTimeout":       10 * time.Second,
+		"PendingTTL":               time.Hour,
+		"MaintenanceBatchSize":     100,
+		"InvalidationBatchSize":    1,
+		"InvalidationBatchWindow":  20 * time.Millisecond,
+		"EphemeralSessionCapacity": 1024,
+		"SessionIdleTTL":           8 * time.Hour,
+		"SessionAbsoluteTTL":       7 * 24 * time.Hour,
+		"ModuleData":               ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}
 	for name, data := range values {
 		setRuntimeConfigField(t, &cfg, name, data)

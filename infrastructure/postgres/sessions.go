@@ -12,7 +12,7 @@ import (
 
 func CreateSession(ctx context.Context, pool sqlstore.Pool, credentialHash, sessionHash []byte, now, idleExpiresAt, absoluteUntil time.Time) (access.CredentialSession, error) {
 	if pool == nil || len(credentialHash) != 32 || len(sessionHash) != 32 ||
-		!idleExpiresAt.After(now) || !absoluteUntil.After(idleExpiresAt) {
+		!idleExpiresAt.After(now) || absoluteUntil.Before(idleExpiresAt) {
 		return access.CredentialSession{}, access.ErrUnauthorized
 	}
 	tx, err := pool.Begin(ctx)
@@ -63,7 +63,7 @@ func AuthenticateSession(ctx context.Context, pool sqlstore.Pool, sessionHash []
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	command, err := tx.Exec(ctx, `UPDATE access.sessions s
-		SET last_seen_at=$2,idle_expires_at=LEAST($3,s.absolute_expires_at)
+		SET last_seen_at=GREATEST(s.last_seen_at,$2),idle_expires_at=GREATEST(s.idle_expires_at,LEAST($3,s.absolute_expires_at))
 		FROM access.users p,access.credentials c
 		WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2
 			AND p.id=c.user_id AND p.active
@@ -79,7 +79,7 @@ func AuthenticateSession(ctx context.Context, pool sqlstore.Pool, sessionHash []
 	err = tx.QueryRow(ctx, `SELECT s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
 		s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at
 		FROM access.sessions s JOIN access.credentials c ON c.id=s.credential_id
-		JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1`, sessionHash).
+		JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$2) AND p.active`, sessionHash, now).
 		Scan(&session.ID, &session.CredentialID, &session.Principal.ID, &session.Principal.Name,
 			&session.Principal.Active, &session.Principal.CanManageAdministrators, &session.CreatedAt,
 			&session.LastSeenAt, &session.IdleExpiresAt, &session.AbsoluteExpires)
@@ -116,4 +116,32 @@ func PruneSessions(ctx context.Context, pool sqlstore.Pool, before time.Time, li
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
+}
+
+func (r IdentityRepository) SessionCredentialByHash(ctx context.Context, hash []byte, now time.Time) (access.SessionCredential, error) {
+	if len(hash) != 32 {
+		return access.SessionCredential{}, access.ErrUnauthorized
+	}
+	return sessionCredential(ctx, r.Pool, "c.secret_hash=$1", hash, now)
+}
+
+func (r IdentityRepository) SessionCredentialByID(ctx context.Context, id string, now time.Time) (access.SessionCredential, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return access.SessionCredential{}, access.ErrUnauthorized
+	}
+	return sessionCredential(ctx, r.Pool, "c.id=$1", id, now)
+}
+
+// The predicate is selected only by the two methods above.
+func sessionCredential(ctx context.Context, pool sqlstore.Pool, predicate string, value any, now time.Time) (access.SessionCredential, error) {
+	if pool == nil {
+		return access.SessionCredential{}, errors.New("nil database pool")
+	}
+	var credential access.SessionCredential
+	query := "SELECT c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators FROM access.credentials c JOIN access.users p ON p.id=c.user_id WHERE " + predicate + " AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$2) AND p.active"
+	err := pool.QueryRow(ctx, query, value, now).Scan(&credential.ID, &credential.Principal.ID, &credential.Principal.Name, &credential.Principal.Active, &credential.Principal.CanManageAdministrators)
+	if errors.Is(err, sqlstore.ErrNoRows) {
+		return access.SessionCredential{}, access.ErrUnauthorized
+	}
+	return credential, err
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -97,7 +98,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatalf("put staged object: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret)
+	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create credential-bound session: %v", err)
@@ -191,7 +192,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatalf("create S3-backed file: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret)
+	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -361,7 +362,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatalf("create FS-backed file: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret)
+	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -407,8 +408,69 @@ func localStorageRuntimeConfig(databasePath string, objectStore ObjectStoreConfi
 		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
-		SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,
 			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
+	}
+}
+
+func TestSessionHandlesUseCurrentCredentialAndPermissions(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	objects := filepath.Join(root, "objects")
+	if err := os.Mkdir(objects, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := localStorageRuntimeConfig(filepath.Join(root, "core.db"), ObjectStoreConfig{Type: "fs", Directory: objects})
+	ctx := context.Background()
+	rt, secret, err := Start(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	manager, err := rt.Authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, credential, err := rt.CreatePrincipalWithAccess(ctx, manager, "Session manager", nil, true, map[string]access.Level{"content": access.LevelRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := rt.ListCredentials(ctx, manager, id)
+	if err != nil || len(credentials) != 1 {
+		t.Fatalf("credentials: %v", err)
+	}
+	var handles []Session
+	for _, mode := range []SessionMode{SessionPersistent, SessionEphemeral} {
+		created, err := rt.CreateSession(ctx, credential, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle, _, err := rt.AuthenticateSession(ctx, created.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rt.ListPrincipals(ctx, handle); err != nil {
+			t.Fatal(err)
+		}
+		handles = append(handles, handle)
+	}
+	if err := rt.SetPrincipalManagement(ctx, manager, id, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, handle := range handles {
+		if _, err := rt.ListPrincipals(ctx, handle); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("stale management permission: %v", err)
+		}
+	}
+	if err := rt.RevokeCredential(ctx, manager, credentials[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, handle := range handles {
+		if _, err := rt.CurrentPrincipal(ctx, handle); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("revoked credential handle: %v", err)
+		}
 	}
 }

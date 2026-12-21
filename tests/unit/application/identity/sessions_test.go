@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/domain/access"
+	coreidentity "github.com/Zubrium/core/infrastructure/identity"
 )
 
 type sessionRepositoryStub struct {
@@ -58,11 +59,11 @@ func TestCreateSessionStoresOnlyDigestsAndBindsItToTheAuthenticatingCredential(t
 		ID: "session-id", CredentialID: "credential-id",
 		Principal: access.Principal{ID: "principal-id", Name: "Operator", Active: true},
 	}}
-	service, err := NewSessionService(repository, 8*time.Hour, 7*24*time.Hour)
+	service, err := newTestSessionService(t, repository, 8*time.Hour, 7*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := service.Create(context.Background(), "ct_live_example-credential-value")
+	result, err := service.Create(context.Background(), "ct_live_example-credential-value", access.SessionPersistent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestAuthenticateSessionExtendsOnlyAValidOpaqueSession(t *testing.T) {
 	repository := &sessionRepositoryStub{session: access.CredentialSession{
 		ID: "session-id", CredentialID: "credential-id", Principal: access.Principal{ID: "principal-id", Active: true},
 	}}
-	service, err := NewSessionService(repository, time.Hour, 24*time.Hour)
+	service, err := newTestSessionService(t, repository, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,11 +115,11 @@ func TestAuthenticateSessionExtendsOnlyAValidOpaqueSession(t *testing.T) {
 
 func TestSessionCanBeRevokedByItsOpaqueToken(t *testing.T) {
 	repository := &sessionRepositoryStub{}
-	service, err := NewSessionService(repository, time.Hour, 24*time.Hour)
+	service, err := newTestSessionService(t, repository, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token := "ss_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+	token := "ss_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	if err := service.Revoke(context.Background(), token); err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +140,56 @@ func TestSessionServiceRejectsInvalidLifetimes(t *testing.T) {
 		{name: "absolute exceeds supported maximum", idle: time.Hour, absolute: 366 * 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := NewSessionService(&sessionRepositoryStub{}, tc.idle, tc.absolute); err == nil {
+			if _, err := newTestSessionService(t, &sessionRepositoryStub{}, tc.idle, tc.absolute); err == nil {
 				t.Fatal("invalid session lifetime was accepted")
 			}
 		})
+	}
+}
+
+func newTestSessionService(t *testing.T, repository access.SessionRepository, idle, absolute time.Duration) (*SessionService, error) {
+	t.Helper()
+	memory, err := coreidentity.NewEphemeralSessions(16)
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(memory.Close)
+	return NewSessionService(repository, memory, idle, absolute)
+}
+
+type failingSessionCredentials struct {
+	sessionRepositoryStub
+	failure    error
+	credential access.SessionCredential
+}
+
+func (r *failingSessionCredentials) SessionCredentialByHash(context.Context, []byte, time.Time) (access.SessionCredential, error) {
+	return r.credential, r.failure
+}
+func (r *failingSessionCredentials) SessionCredentialByID(context.Context, string, time.Time) (access.SessionCredential, error) {
+	return r.credential, r.failure
+}
+
+func TestSessionModesFailClosedOnAuthoritativeStorageFailure(t *testing.T) {
+	outage := errors.New("database unavailable")
+	repo := &failingSessionCredentials{credential: access.SessionCredential{ID: "credential-id", Principal: access.Principal{ID: "user", Active: true}}}
+	service, err := newTestSessionService(t, repo, time.Hour, 2*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := service.Create(context.Background(), "a-valid-credential-with-32-characters", access.SessionEphemeral)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.failure = outage
+	if _, err := service.Authenticate(context.Background(), issued.Token); !errors.Is(err, outage) {
+		t.Fatalf("ephemeral outage: %v", err)
+	}
+	if _, err := service.Create(context.Background(), "a-valid-credential-with-32-characters", access.SessionEphemeral); !errors.Is(err, outage) {
+		t.Fatalf("creation outage: %v", err)
+	}
+	repo.authErr = outage
+	if _, err := service.Authenticate(context.Background(), "ss_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"); !errors.Is(err, outage) {
+		t.Fatalf("persistent outage: %v", err)
 	}
 }

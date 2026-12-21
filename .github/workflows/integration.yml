@@ -31,6 +31,7 @@ jobs:
           --health-retries 20
     env:
       TEST_CORE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_api_ci?sslmode=disable
+      TEST_SESSION_MODES_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_session_modes_ci?sslmode=disable
       TEST_CORE_BOOTSTRAP_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_bootstrap_ci?sslmode=disable
       TEST_CORE_MANAGER_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_manager_race_ci?sslmode=disable
       TEST_CORE_CREDENTIAL_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_credential_race_ci?sslmode=disable

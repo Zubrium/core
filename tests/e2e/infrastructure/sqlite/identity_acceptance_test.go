@@ -5,6 +5,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zubrium/core/tests/testsupport/sessioncheck"
 	"os"
 	"path/filepath"
 	"strings"
@@ -164,4 +165,17 @@ func TestSQLiteEngineDataRepositoryAcceptance(t *testing.T) {
 	if err != nil || third.Revision <= second.Revision {
 		t.Fatalf("revision after reopen=%d previous=%d err=%v", third.Revision, second.Revision, err)
 	}
+}
+
+func TestSQLiteSessionStorageModes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(context.Background(), Config{Path: filepath.Join(dir, "sessions.db"), MaxConnections: 4, BusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sessioncheck.Run(t, db.RelationalPool(), postgres.IdentityRepository{Pool: db.RelationalPool()})
 }

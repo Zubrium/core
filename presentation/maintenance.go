@@ -20,6 +20,7 @@ func (r *Runtime) maintain(ctx context.Context, cfg RuntimeConfig) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			r.sessions.Prune(now)
 			operation, cancel := context.WithTimeout(ctx, cfg.MaintenanceTimeout)
 			err := r.maintenance.Run(operation, now)
 			cancel()

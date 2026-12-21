@@ -34,37 +34,38 @@ type StorageConcurrencyRuntime struct {
 }
 
 type RuntimeConfig struct {
-	Database                DatabaseConfig
-	MigrationDatabaseURL    string
-	ObjectStore             ObjectStoreConfig
-	BootstrapSecret         string
-	AtlasBinary             string
-	MigrationLockTimeout    time.Duration
-	AccessGroups            map[string]access.Level
-	CacheMaxBytes           int64
-	CacheTTL                time.Duration
-	CacheShards             int
-	CachePromotionInterval  int
-	CoalesceEnabled         bool
-	CoalesceMaxWaiters      int
-	CoalesceTimeout         time.Duration
-	InvalidationBatchSize   int
-	InvalidationBatchWindow time.Duration
-	CacheEnabled            bool
-	CacheStore              appcache.StoreConfig
-	CacheObserver           appcache.Observer
-	Warmup                  appcache.Config
-	StorageConcurrency      StorageConcurrencyRuntime
-	MaxMetadataBytes        int64
-	MaxObjectBytes          int64
-	MaxCachedObjectBytes    int64
-	MaintenanceInterval     time.Duration
-	MaintenanceTimeout      time.Duration
-	PendingTTL              time.Duration
-	MaintenanceBatchSize    int
-	SessionIdleTTL          time.Duration
-	SessionAbsoluteTTL      time.Duration
-	ModuleData              ModuleDataLimits
+	Database                 DatabaseConfig
+	MigrationDatabaseURL     string
+	ObjectStore              ObjectStoreConfig
+	BootstrapSecret          string
+	AtlasBinary              string
+	MigrationLockTimeout     time.Duration
+	AccessGroups             map[string]access.Level
+	CacheMaxBytes            int64
+	CacheTTL                 time.Duration
+	CacheShards              int
+	CachePromotionInterval   int
+	CoalesceEnabled          bool
+	CoalesceMaxWaiters       int
+	CoalesceTimeout          time.Duration
+	InvalidationBatchSize    int
+	InvalidationBatchWindow  time.Duration
+	CacheEnabled             bool
+	CacheStore               appcache.StoreConfig
+	CacheObserver            appcache.Observer
+	Warmup                   appcache.Config
+	StorageConcurrency       StorageConcurrencyRuntime
+	MaxMetadataBytes         int64
+	MaxObjectBytes           int64
+	MaxCachedObjectBytes     int64
+	MaintenanceInterval      time.Duration
+	MaintenanceTimeout       time.Duration
+	PendingTTL               time.Duration
+	MaintenanceBatchSize     int
+	SessionIdleTTL           time.Duration
+	SessionAbsoluteTTL       time.Duration
+	EphemeralSessionCapacity int
+	ModuleData               ModuleDataLimits
 }
 
 const MaxS3PutObjectBytes = objectstore.MaxPutObjectBytes
@@ -80,8 +81,8 @@ const MinRuntimeDatabaseConnections int32 = 3
 
 // Session stores only an authentication digest and deliberately formats as redacted.
 type Session struct {
-	hash      []byte
-	persisted bool
+	hash []byte
+	mode access.SessionMode
 }
 
 func (Session) String() string                 { return "[redacted session]" }
@@ -101,14 +102,19 @@ type CreatedSession struct {
 	AbsoluteExpiresAt time.Time
 }
 
-func (r *Runtime) CreateSession(ctx context.Context, credential string) (CreatedSession, error) {
+func (CreatedSession) String() string { return "[redacted session]" }
+func (CreatedSession) Format(state fmt.State, _ rune) {
+	_, _ = state.Write([]byte("[redacted session]"))
+}
+
+func (r *Runtime) CreateSession(ctx context.Context, credential string, mode SessionMode) (CreatedSession, error) {
 	if err := r.valid(); err != nil {
 		return CreatedSession{}, err
 	}
 	if r.sessions == nil {
 		return CreatedSession{}, ErrUnavailable
 	}
-	created, err := r.sessions.Create(ctx, credential)
+	created, err := r.sessions.Create(ctx, credential, mode)
 	if err != nil {
 		return CreatedSession{}, err
 	}
@@ -127,7 +133,11 @@ func (r *Runtime) AuthenticateSession(ctx context.Context, token string) (Sessio
 	if err != nil {
 		return Session{}, Principal{}, err
 	}
-	return Session{hash: identity.HashSecret(token), persisted: true}, resolved.Principal, nil
+	mode, err := appidentity.TokenMode(token)
+	if err != nil {
+		return Session{}, Principal{}, err
+	}
+	return Session{hash: identity.HashSecret(token), mode: mode}, resolved.Principal, nil
 }
 
 func (r *Runtime) RevokeSession(ctx context.Context, token string) error {
@@ -161,11 +171,11 @@ func (r *Runtime) actor(ctx context.Context, session Session) (access.Principal,
 	if r.identities == nil {
 		return access.Principal{}, ErrUnavailable
 	}
-	if session.persisted {
+	if session.mode != "" {
 		if r.sessions == nil {
 			return access.Principal{}, ErrUnavailable
 		}
-		resolved, err := r.sessions.ResolveHash(ctx, session.hash)
+		resolved, err := r.sessions.ResolveHash(ctx, session.mode, session.hash)
 		if err != nil {
 			return access.Principal{}, err
 		}
@@ -283,7 +293,11 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core identity service: %w", err)
 	}
-	sessions, err := appidentity.NewSessionService(postgres.IdentityRepository{Pool: database}, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
+	ephemeral, err := identity.NewEphemeralSessions(cfg.EphemeralSessionCapacity)
+	if err != nil {
+		return nil, "", fmt.Errorf("initialize ephemeral sessions: %w", err)
+	}
+	sessions, err := appidentity.NewSessionService(postgres.IdentityRepository{Pool: database}, ephemeral, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core sessions service: %w", err)
 	}
@@ -416,7 +430,7 @@ func validateRuntimeConfig(cfg RuntimeConfig) error {
 	if cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
 		cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes || cfg.MaxCachedObjectBytes > cfg.CacheMaxBytes ||
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
-		cfg.SessionIdleTTL <= 0 || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
+		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")
 	}
 	switch cfg.Database.Type {
@@ -526,6 +540,9 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 				return ctx.Err()
 			}
 		}
+	}
+	if r.sessions != nil {
+		r.sessions.Close()
 	}
 	if r.objects != nil {
 		if err := r.objects.Close(); err != nil {

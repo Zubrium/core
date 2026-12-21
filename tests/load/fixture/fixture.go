@@ -137,7 +137,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			InvalidationBatchSize: 8, InvalidationBatchWindow: 10 * time.Millisecond},
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 1 << 16,
 		MaintenanceInterval: time.Minute, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
-		MaintenanceBatchSize: 100, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		MaintenanceBatchSize: 100, EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: core.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
 			MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20, MaxSelectors: 16, MaxSelectorValues: 64,
 			MaxPageSize: 100, MaxBatchOperations: 64},
@@ -368,7 +368,7 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		_, err := f.rt.Authenticate(ctx, f.credential)
 		return err
 	case "session":
-		s, err := f.rt.CreateSession(ctx, f.credential)
+		s, err := f.rt.CreateSession(ctx, f.credential, core.SessionPersistent)
 		if err != nil {
 			return err
 		}

@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/core/tests/testsupport/sessioncheck"
 	"testing"
 	"time"
 
@@ -107,4 +108,14 @@ func TestDisposableIdentityLifecycle(t *testing.T) {
 			t.Fatal("last manager credential revoked")
 		}
 	}
+}
+
+func TestPostgresSessionStorageModes(t *testing.T) {
+	pool := openDisposablePool(t, "TEST_SESSION_MODES_DATABASE_URL")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := migrateForTest(t, ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	sessioncheck.Run(t, pool, IdentityRepository{Pool: pool})
 }
