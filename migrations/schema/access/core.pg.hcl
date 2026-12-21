@@ -241,7 +241,7 @@ table "users" {
     expr = "(access_epoch > 0)"
   }
   check "users_name_check" {
-    expr = "(((length(name) >= 1) AND (length(name) <= 200)) AND (btrim(name) = name))"
+    expr = "length(name) BETWEEN 1 AND 200 AND btrim(name) = name"
   }
 }
 

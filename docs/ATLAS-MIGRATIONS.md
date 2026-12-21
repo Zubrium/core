@@ -14,17 +14,17 @@ where PostgreSQL uses partial indexes and has no PostgreSQL GIN equivalent.
 
 ## Verify
 
-Use Atlas v1.3.0. Run from `migrations/` with explicitly provisioned,
-disposable PostgreSQL and MariaDB dev databases.
+Use Atlas Community v1.3.0. Run from `migrations/`.
 
 ```sh
 for dialect in postgres sqlite mariadb; do
   atlas migrate validate --dir "file://$PWD/history/$dialect"
 done
-atlas schema validate --env schema_sqlite
-ZUBRIUM_CORE_ATLAS_DEV_URL="$DISPOSABLE_PG_URL" atlas schema validate --env schema_postgres
-ZUBRIUM_CORE_ATLAS_DEV_URL="$DISPOSABLE_MARIA_URL" atlas schema validate --env schema_mariadb
 ```
+
+CI validates the native HCL by calculating Atlas migration diffs against
+disposable databases. Supply `ZUBRIUM_CORE_ATLAS_DEV_URL` for each server
+dialect as shown in the workflow.
 
 CI applies the histories twice and checks schema drift using Atlas.
 PostgreSQL sequence and grant management remains in SQL history because

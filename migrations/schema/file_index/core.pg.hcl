@@ -71,7 +71,7 @@ table "sets" {
     on_delete   = NO_ACTION
   }
   check "sets_name_check" {
-    expr = "(((length(name) >= 1) AND (length(name) <= 200)) AND (btrim(name) = name))"
+    expr = "length(name) BETWEEN 1 AND 200 AND btrim(name) = name"
   }
   check "sets_namespace_check" {
     expr = "(namespace ~ '^[a-z][a-z0-9-]{0,63}$'::text)"

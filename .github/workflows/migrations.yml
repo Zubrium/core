@@ -82,9 +82,6 @@ jobs:
           cp -R history/postgres "$RUNNER_TEMP/pg-history"
           cp -R history/sqlite "$RUNNER_TEMP/sqlite-history"
           cp -R history/mariadb "$RUNNER_TEMP/mariadb-history"
-          ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" "$ATLAS" schema validate --env schema_postgres
-          "$ATLAS" schema validate --env schema_sqlite
-          ZUBRIUM_CORE_ATLAS_DEV_URL="$MARIA_DEV_URL" "$ATLAS" schema validate --env schema_mariadb
           ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" "$ATLAS" migrate diff verify --env schema_postgres --dir "file://$RUNNER_TEMP/pg-history"
           # The sequence default is maintained in SQL because Atlas sequences require Pro.
           printf '%s\n' '-- Modify "records" table' 'ALTER TABLE "engine_data"."records" ALTER COLUMN "revision" DROP DEFAULT;' > "$RUNNER_TEMP/expected-pg-diff.sql"
