@@ -1,5 +1,16 @@
 # Persistence verification
 
+## PostgreSQL connection outage
+
+The [integration run](https://github.com/Zubrium/core/actions/runs/50922680990)
+passed the dedicated PostgreSQL outage scenario and its race-detector repeat,
+each against a separate fresh database. A loopback proxy closed the test's
+existing connections and refused new ones. Persistent-session authentication
+and upload failed during the outage. After reconnect, the session recovered,
+the upload succeeded, replay returned the same file ID, and the bytes matched.
+This verifies connection loss and recovery for Core clients. It does not
+exercise a PostgreSQL server restart or MariaDB outage.
+
 ## Release candidate 3 verification
 
 The six-backend race matrix now covers interrupted streaming and staging publication,
