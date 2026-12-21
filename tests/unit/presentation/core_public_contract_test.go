@@ -50,7 +50,7 @@ func TestCoreDoesNotDependOnConcreteEnginesOrWorkers(t *testing.T) {
 		}
 		// Test harnesses and support packages may import the public facade.
 		// They are not Core implementation dependencies.
-		if entry.IsDir() && (path == filepath.Join(base, "tests") || path == filepath.Join(base, ".git")) {
+		if skipNonCoreDirectory(base, path, entry) || entry.IsDir() && path == filepath.Join(base, "tests") {
 			return filepath.SkipDir
 		}
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -104,6 +104,9 @@ func TestCoreLayersLiveDirectlyUnderModuleRoot(t *testing.T) {
 		if walkErr != nil {
 			return walkErr
 		}
+		if skipNonCoreDirectory(coreRoot, path, entry) {
+			return filepath.SkipDir
+		}
 		if entry.IsDir() && entry.Name() == "internal" {
 			t.Errorf("Core layers must stay directly in core; internal directory found at %s", path)
 			return filepath.SkipDir
@@ -122,7 +125,7 @@ func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() && (path == filepath.Join(coreRoot, "tests") || path == filepath.Join(coreRoot, ".git")) {
+		if skipNonCoreDirectory(coreRoot, path, entry) || entry.IsDir() && path == filepath.Join(coreRoot, "tests") {
 			return filepath.SkipDir
 		}
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -159,6 +162,7 @@ func TestCoreLayerImportPolicyRejectsOutwardDependencies(t *testing.T) {
 		{"domain", "application"},
 		{"application", "infrastructure"},
 		{"infrastructure", "presentation"},
+		{"examples", "infrastructure"},
 	} {
 		if coreLayerImportAllowed(pair[0], pair[1]) {
 			t.Errorf("Core import %s -> %s must be rejected", pair[0], pair[1])
@@ -215,13 +219,21 @@ func moduleRequirePaths(moduleFile []byte) []string {
 
 func coreLayerImportAllowed(from, to string) bool {
 	allowed := map[string]map[string]bool{
-		"cmd":            {"presentation": true},
+		"cmd": {"presentation": true},
+		// Consumer examples use the public facade like external applications.
+		"examples":       {"presentation": true},
 		"domain":         {"domain": true},
 		"application":    {"domain": true, "application": true},
 		"infrastructure": {"domain": true, "application": true, "infrastructure": true, "migrations": true},
 		"presentation":   {"domain": true, "application": true, "infrastructure": true, "presentation": true},
 	}
 	return allowed[from][to]
+}
+
+// Generated dependency trees are outside the Core source architecture.
+func skipNonCoreDirectory(root, path string, entry os.DirEntry) bool {
+	return entry.IsDir() && path != root &&
+		(entry.Name() == "node_modules" || path == filepath.Join(root, ".git"))
 }
 
 func coreQARoot(t *testing.T) string {
