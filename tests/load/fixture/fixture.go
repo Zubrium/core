@@ -301,7 +301,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		if err != nil {
 			return err
 		}
-		if _, err := f.store.Put(ctx, recordKey("seed"), recordValue(), 0); err != nil {
+		if _, err := f.store.Put(ctx, recordKey("seed"), recordValue(), ""); err != nil {
 			return err
 		}
 	}
@@ -440,13 +440,14 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		var payload struct {
 			State string `json:"state"`
 		}
-		if row.Revision < 1 || row.PayloadVersion != 1 || json.Unmarshal(row.Payload, &payload) != nil || payload.State != "ready" {
+		revision, persistent := row.Revision.Persistent()
+		if !persistent || revision < 1 || row.PayloadVersion != 1 || json.Unmarshal(row.Payload, &payload) != nil || payload.State != "ready" {
 			return errors.New("module read mismatch")
 		}
 		return nil
 	case "module-cas":
 		key := recordKey(uuid.NewString())
-		row, err := f.store.Put(ctx, key, recordValue(), 0)
+		row, err := f.store.Put(ctx, key, recordValue(), "")
 		if err != nil {
 			return err
 		}
@@ -602,7 +603,7 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		}
 		key := recordKey(uuid.NewString())
 		short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		_, blocked := f.store.Put(short, key, recordValue(), 0)
+		_, blocked := f.store.Put(short, key, recordValue(), "")
 		cancel()
 		if _, err = conn.ExecContext(ctx, "ROLLBACK"); err != nil {
 			return err
@@ -610,7 +611,7 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		if blocked == nil {
 			return errors.New("SQLite write unexpectedly succeeded under lock")
 		}
-		row, err := f.store.Put(ctx, key, recordValue(), 0)
+		row, err := f.store.Put(ctx, key, recordValue(), "")
 		if err != nil {
 			return err
 		}
