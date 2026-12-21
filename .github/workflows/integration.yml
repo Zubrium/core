@@ -42,6 +42,10 @@ jobs:
       TEST_CORE_PLATFORM_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_ADMIN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
+      TEST_CORE_OUTAGE_RUNTIME_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_outage_ci?sslmode=disable
+      TEST_CORE_OUTAGE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_outage_ci?sslmode=disable
+      TEST_CORE_OUTAGE_RACE_RUNTIME_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_outage_race_ci?sslmode=disable
+      TEST_CORE_OUTAGE_RACE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_outage_race_ci?sslmode=disable
       TEST_CORE_RUNTIME_ROLE_DATABASE_URL: postgres://core_runtime_escalated:runtime-escalated-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
       TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
       TEST_COORDINATOR_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_ci?sslmode=disable
@@ -103,6 +107,12 @@ jobs:
       - run: python3 tests/run.py unit
       - run: python3 tests/run.py lint
       - run: python3 tests/run.py e2e
+      - name: Verify database outage recovery under the race detector
+        run: |
+          # Use a second fresh database because the first test seals its schema.
+          export TEST_CORE_OUTAGE_RUNTIME_DATABASE_URL="$TEST_CORE_OUTAGE_RACE_RUNTIME_DATABASE_URL"
+          export TEST_CORE_OUTAGE_MIGRATION_DATABASE_URL="$TEST_CORE_OUTAGE_RACE_MIGRATION_DATABASE_URL"
+          GOFLAGS=-race python3 tests/run.py e2e --run '^TestPostgresDatabaseOutageRecovery$'
       - run: go build ./...
 
   real-s3:
