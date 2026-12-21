@@ -93,8 +93,14 @@ func MigrateMariaDB(ctx context.Context, d *MariaDB, databaseURL, atlasBinary st
 	}
 	fresh := len(tables) == 0
 	if !fresh {
-		if err := verifyMariaSchema(ctx, conn, tables); err != nil {
+		if err := verifyMariaSeal(ctx, conn, tables); err != nil {
 			return err
+		}
+	}
+	var previousVersion string
+	if !fresh {
+		if err := conn.QueryRowContext(ctx, "SELECT version FROM atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&previousVersion); err != nil {
+			return ErrDirtyDatabase
 		}
 	}
 	binary, err := exec.LookPath(atlasBinary)
@@ -122,7 +128,11 @@ func MigrateMariaDB(ctx context.Context, d *MariaDB, databaseURL, atlasBinary st
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("MariaDB Atlas migration failed (exit %d)", exitCode(err))
 	}
-	if fresh {
+	var appliedVersion string
+	if err := conn.QueryRowContext(ctx, "SELECT version FROM atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&appliedVersion); err != nil || !knownAtlasVersion("mariadb", appliedVersion) {
+		return ErrDirtyDatabase
+	}
+	if fresh || appliedVersion != previousVersion {
 		tables, err = mariaSchemaTables(ctx, conn)
 		if err != nil {
 			return err
@@ -134,7 +144,7 @@ func MigrateMariaDB(ctx context.Context, d *MariaDB, databaseURL, atlasBinary st
 		if err != nil {
 			return err
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO core_schema_state(singleton,fingerprint) VALUES(1,?)", fingerprint); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO core_schema_state(singleton,fingerprint) VALUES(1,?) ON DUPLICATE KEY UPDATE fingerprint=VALUES(fingerprint)", fingerprint); err != nil {
 			return errors.New("seal MariaDB schema failed")
 		}
 	}
@@ -182,10 +192,16 @@ func verifyMariaSchema(ctx context.Context, conn *sql.Conn, tables []string) err
 	if err := verifyMariaInventory(tables); err != nil {
 		return err
 	}
+	return verifyMariaSeal(ctx, conn, tables)
+}
+
+// The previous release's sealed inventory may differ from the current one.
+// Verify its seal before Atlas runs, then require the current inventory after it.
+func verifyMariaSeal(ctx context.Context, conn *sql.Conn, tables []string) error {
 	var version string
 	var applied, total int
 	if err := conn.QueryRowContext(ctx, "SELECT version,applied,total FROM atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&version, &applied, &total); err != nil ||
-		version != baselineVersion || applied != total || total == 0 {
+		!knownAtlasVersion("mariadb", version) || applied != total || total == 0 {
 		return ErrDirtyDatabase
 	}
 	var stored string

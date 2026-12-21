@@ -87,6 +87,13 @@ upgrade from the previous supported revision and drift for each dialect.
 Runtime applies only its selected history with least privilege; reject
 unmanaged or incompatible schemas before modifying them.
 
+Before an incremental migration, verify the previous physical schema seal
+and require a revision known to the embedded Atlas history. After Atlas
+successfully advances the revision, validate the current inventory and seal
+the new physical schema. An interrupted server migration or an unsealed
+schema change fails closed on the next startup. Offline transfer requires
+every current Atlas revision and its matching checksum.
+
 The initial transition uses a clean init baseline for all three databases.
 Do not reset, adopt or rewrite existing installations. Previously published
 tags and their migration files remain immutable. Existing databases and

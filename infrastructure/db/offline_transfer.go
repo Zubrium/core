@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"ariga.io/atlas/sql/migrate"
 	"github.com/Zubrium/core/domain/storage"
 	"github.com/Zubrium/core/infrastructure/localstorage"
 	mysqlDriver "github.com/go-sql-driver/mysql"
@@ -362,22 +362,32 @@ func verifyCurrentBaseline(db *gorm.DB, dialect string) error {
 	if dialect == "sqlite" {
 		column = "checksum"
 	}
-	sum, err := fs.ReadFile(migrationFiles, "history/"+dialect+"/atlas.sum")
+	dir, err := loadAtlasMigrationDir("history/" + dialect)
+	if err != nil || migrate.Validate(dir) != nil {
+		return errors.New("read destination Atlas history failed")
+	}
+	files, err := dir.Files()
+	if err != nil || len(files) == 0 {
+		return errors.New("destination requires a nonempty Atlas history")
+	}
+	sums, err := dir.Checksum()
 	if err != nil {
-		return errors.New("read destination baseline checksum failed")
+		return errors.New("read destination Atlas checksums failed")
 	}
-	lines := strings.Split(strings.TrimSpace(string(sum)), "\n")
-	if len(lines) != 2 {
-		return errors.New("destination requires a single baseline")
-	}
-	expected := strings.TrimPrefix(strings.TrimPrefix(lines[1], "001_init.sql h1:"), "h1:")
-	var hash string
 	var count int64
-	if err := db.Raw("SELECT count(*) FROM " + history).Scan(&count).Error; err != nil || count != 1 {
-		return errors.New("destination must have the current baseline")
+	if err := db.Raw("SELECT count(*) FROM " + history).Scan(&count).Error; err != nil || count != int64(len(files)) {
+		return errors.New("destination must have the complete current Atlas history")
 	}
-	if err := db.Raw("SELECT " + column + " FROM " + history + " WHERE version='001'").Scan(&hash).Error; err != nil || hash != expected {
-		return errors.New("destination baseline checksum mismatch")
+	for _, file := range files {
+		expected, err := sums.SumByName(file.Name())
+		if err != nil {
+			return errors.New("read destination Atlas checksum failed")
+		}
+		var hash string
+		if err := db.Raw("SELECT "+column+" FROM "+history+" WHERE version=?", file.Version()).Scan(&hash).Error; err != nil ||
+			strings.TrimPrefix(hash, "h1:") != strings.TrimPrefix(expected, "h1:") {
+			return errors.New("destination Atlas checksum mismatch")
+		}
 	}
 	var transferring int64
 	if err := db.Raw("SELECT count(*) FROM " + transferName("coordination.transfer_state", dialect, false)).Scan(&transferring).Error; err != nil || transferring != 0 {

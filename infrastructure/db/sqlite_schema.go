@@ -13,7 +13,6 @@ import (
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
 	atlassqlite "ariga.io/atlas/sql/sqlite"
-	"github.com/Zubrium/core"
 )
 
 var expectedTables = []string{
@@ -65,7 +64,7 @@ func (r *atlasRevisions) DeleteRevision(_ context.Context, version string) error
 }
 
 func sqliteAtlasDir() (atlasmigrate.Dir, error) {
-	assets := core.MigrationAssets()
+	assets := migrationFiles
 	entries, err := fs.ReadDir(assets, "history/sqlite")
 	if err != nil {
 		return nil, err

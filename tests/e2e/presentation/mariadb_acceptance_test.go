@@ -167,6 +167,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 					t.Fatalf("replay: %v", err)
 				}
 				exerciseBackendRecordsAndAccess(t, ctx, rt, actor, id)
+				exerciseInterruptedPersistence(t, ctx, rt, actor)
 				stagedID := uuid.NewString()
 				if err := rt.PutStagedObject(ctx, actor, stagedID, []string{"content"}, int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body))); err != nil {
 					_ = rt.Close()
@@ -186,6 +187,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 					_ = rt.Close()
 					t.Fatal(err)
 				}
+				pending := startPendingMatrixWorkflow(t, ctx, rt.database)
 				if err = rt.Close(); err != nil {
 					t.Fatal(err)
 				}
@@ -195,6 +197,9 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 					t.Fatalf("restart: %v", err)
 				}
 				defer rt.Close()
+				t.Run("COM-04", func(t *testing.T) {
+					resumePendingMatrixWorkflow(t, ctx, rt.database, pending)
+				})
 				if _, _, err := rt.AuthenticateSession(ctx, ephemeral.Token); !errors.Is(err, ErrUnauthorized) {
 					t.Fatalf("ephemeral session survived restart: %v", err)
 				}

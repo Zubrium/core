@@ -1,6 +1,18 @@
 # Persistence verification
 
-## Release candidate 2 privacy correction
+## Release candidate 3 verification
+
+The six-backend race matrix now covers interrupted streaming and staging publication,
+restart of a leased task with fencing, and an injected unavailable database at file
+commit. All 18 additional cases passed. The database fault is injected at the
+transaction boundary while the underlying database remains available.
+
+A test-only second Atlas revision passed on all three dialects. The test verifies
+data preservation, restart, current transfer history and rejection of manual drift.
+Server migrations now reseal only after Atlas advances the verified revision.
+The v1.3.1 baseline still requires offline transfer and is not an in-place upgrade.
+
+## Privacy correction
 
 The real MinIO privacy test exposed an anonymous-read policy accepted by
 `GetBucketPolicyStatus` alone. Core now reads and validates the policy document
@@ -32,13 +44,13 @@ v1.3.1 (commit 2cc40b2).
 
 | Command | Result |
 | --- | --- |
-| `python3 tests/run.py unit` | PASS, 207 entries |
+| `python3 tests/run.py unit` | PASS, 208 entries |
 | `python3 tests/run.py lint` | PASS |
-| `python3 tests/run.py e2e` | PASS, 72 entries; external cases require explicit environment and can skip |
+| `python3 tests/run.py e2e` | PASS, 76 entries; external cases require explicit environment and can skip |
 | `go test ./...` | PASS |
 | `go vet ./...` | PASS |
 | `go build ./...` | PASS |
-| `go test -race -tags=core_test_sources -overlay <run-overlay> ./... -run <unit-entry-pattern>` | PASS, 207 unit entries |
+| `go test -race -tags=core_test_sources -overlay <run-overlay> ./... -run <unit-entry-pattern>` | PASS, 208 unit entries |
 | `python3 tests/run.py e2e --run '^TestCoordinatorBackendContract$'` | PASS, 3/3 real database backends |
 | `go test -race -tags=core_test_sources -overlay <run-overlay> ./infrastructure/db -run 'TestCoordinatorBackendContract\|TestOfflineInitializeServerDatabases'` | PASS, 3/3 Coordinator backends and 2/2 server initialization/drift cases |
 | `go test -race -tags=core_test_sources -overlay <run-overlay> ./presentation -run '^TestDisposableBackendRuntimeMatrix$'` | PASS, 6/6 real combinations, including concurrent CAS |
@@ -81,7 +93,11 @@ do not establish sustained capacity or a performance acceptance threshold.
 The clean baseline requires an explicit offline transfer from v1.3.1.
 An in-place upgrade of that baseline is intentionally rejected. Future
 incremental Atlas upgrades have not been tested against a subsequent
-released migration. The full database-unavailable-during-file-commit matrix
-remains open. Full interrupted staging and pending-workflow restart on all six
-combinations remain open.
+released migration. The database-unavailable-at-commit test injects a transaction failure rather than
+stopping the server. Real AWS S3 and sustained performance remain unverified.
 See [the scenario matrix](../tests/PERSISTENCE-ACCEPTANCE.md).
+
+## Additional commands
+
+- `go test -race -count=1 -tags=core_test_sources -overlay=<run-overlay> ./presentation -run ^TestDisposableBackendRuntimeMatrix$` passed 6/6 combinations and 18/18 failure scenarios.
+- `go test -race -count=1 -tags=core_test_sources -overlay=<run-overlay> ./infrastructure/db -run ^TestAtlasIncrementalUpgradeAndDrift$` passed 3/3 synthetic dialect upgrades.

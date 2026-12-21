@@ -78,12 +78,21 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('public.atlas_schema_revisions') IS NULL").Scan(&fresh); err != nil {
 		return errors.New("inspect PostgreSQL migration history failed")
 	}
-	if err := ensureEmptyOrAtlasManaged(ctx, pool); err != nil {
+	if err := ensureEmptyOrAtlasManaged(ctx, pool, false); err != nil {
 		return err
 	}
 	if !fresh {
 		if err := verifyPostgresSchemaState(ctx, pool); err != nil {
 			return err
+		}
+	}
+	var previousVersion string
+	if !fresh {
+		if err := pool.QueryRow(ctx, "SELECT version FROM public.atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&previousVersion); err != nil {
+			return errors.New("inspect PostgreSQL Atlas revision failed")
+		}
+		if !knownAtlasVersion("postgres", previousVersion) {
+			return ErrDirtyDatabase
 		}
 	}
 	var runtimeRoleExists bool
@@ -129,12 +138,22 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 		}
 		return fmt.Errorf("atlas Core migration failed (exit %d): %s: %w", exitCode(err), detail, err)
 	}
-	if fresh {
+	var appliedVersion string
+	if err := pool.QueryRow(ctx, "SELECT version FROM public.atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&appliedVersion); err != nil {
+		return errors.New("inspect applied PostgreSQL Atlas revision failed")
+	}
+	if !knownAtlasVersion("postgres", appliedVersion) {
+		return ErrDirtyDatabase
+	}
+	if err := ensureEmptyOrAtlasManaged(ctx, pool, true); err != nil {
+		return err
+	}
+	if fresh || appliedVersion != previousVersion {
 		fingerprint, err := postgresSchemaFingerprint(ctx, pool)
 		if err != nil {
 			return errors.New("compute PostgreSQL schema seal failed")
 		}
-		if _, err := pool.Exec(ctx, "INSERT INTO coordination.schema_state(singleton,fingerprint) VALUES(true,$1)", fingerprint); err != nil {
+		if _, err := pool.Exec(ctx, "INSERT INTO coordination.schema_state(singleton,fingerprint) VALUES(true,$1) ON CONFLICT(singleton) DO UPDATE SET fingerprint=excluded.fingerprint", fingerprint); err != nil {
 			return errors.New("seal PostgreSQL schema failed")
 		}
 	}
@@ -179,7 +198,24 @@ func loadAtlasMigrationDir(directory string) (migrate.Dir, error) {
 	return dir, nil
 }
 
-func ensureEmptyOrAtlasManaged(ctx context.Context, pool *pgxpool.Pool) error {
+func knownAtlasVersion(dialect, version string) bool {
+	dir, err := loadAtlasMigrationDir("history/" + dialect)
+	if err != nil || migrate.Validate(dir) != nil {
+		return false
+	}
+	files, err := dir.Files()
+	if err != nil {
+		return false
+	}
+	for _, file := range files {
+		if file.Version() == version {
+			return true
+		}
+	}
+	return false
+}
+
+func ensureEmptyOrAtlasManaged(ctx context.Context, pool *pgxpool.Pool, currentInventory bool) error {
 	var hasHistory bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.atlas_schema_revisions') IS NOT NULL`).Scan(&hasHistory); err != nil {
 		return fmt.Errorf("inspect Atlas migration history: %w", err)
@@ -255,17 +291,22 @@ func ensureEmptyOrAtlasManaged(ctx context.Context, pool *pgxpool.Pool) error {
 		if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.atlas_schema_revisions WHERE version=$1)`, baselineVersion).Scan(&hasBaseline); err != nil {
 			return fmt.Errorf("inspect Core Atlas baseline history: %w", err)
 		}
-		if !hasBaseline || len(relations) != len(coreSchemaRelations) || len(userSchemas) != len(coreSchemas) {
+		if !hasBaseline {
 			return ErrDirtyDatabase
 		}
-		for _, relation := range coreSchemaRelations {
-			if !containsString(relations, relation) {
+		if currentInventory {
+			if len(relations) != len(coreSchemaRelations) || len(userSchemas) != len(coreSchemas) {
 				return ErrDirtyDatabase
 			}
-		}
-		for _, schema := range coreSchemas {
-			if !containsString(userSchemas, schema) {
-				return ErrDirtyDatabase
+			for _, relation := range coreSchemaRelations {
+				if !containsString(relations, relation) {
+					return ErrDirtyDatabase
+				}
+			}
+			for _, schema := range coreSchemas {
+				if !containsString(userSchemas, schema) {
+					return ErrDirtyDatabase
+				}
 			}
 		}
 		var transferring bool

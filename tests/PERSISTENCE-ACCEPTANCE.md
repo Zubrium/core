@@ -101,7 +101,7 @@ A partial result does not count as a pass for the entire row.
 | DB-03 | 3/3 | Both session modes reject revoked credentials on all three databases |
 | DB-04 through DB-07 | 12/12 | CAS, ABA, batch rollback and namespace checks on three databases |
 | DB-08 through DB-11 | 12/12 | Shared Coordinator contract on three databases |
-| DB-12 | 0/3 | Previous baseline requires offline transfer; no in-place incremental upgrade verified |
+| DB-12 | 0/3 released predecessors | v1.3.1 requires offline transfer; a synthetic next Atlas revision passed 3/3, including preserved data, restart, drift and transfer-history validation |
 | Transfer | 6/6 | All directed pairs copied and verified |
 | Interrupted transfer | 6/6 | Source retained and destination quarantined |
 | OBJ-01 through OBJ-07 | 14/14 | FS and real MinIO |
