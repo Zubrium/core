@@ -1,2 +1,9 @@
 __pycache__/
 *.pyc
+
+# Documentation build artifacts
+node_modules/
+docs/.vitepress/site/
+docs/.vitepress/navigation.generated.json
+docs/.vitepress/dist/
+docs/.vitepress/cache/
