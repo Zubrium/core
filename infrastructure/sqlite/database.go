@@ -2,9 +2,7 @@ package sqlite
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -176,7 +174,3 @@ func (d *Database) Close() error {
 	d.closed = true
 	return nil
 }
-
-const schemaVersion = 1
-
-var schemaChecksum = func() string { sum := sha256.Sum256([]byte(schemaSQL)); return hex.EncodeToString(sum[:]) }()

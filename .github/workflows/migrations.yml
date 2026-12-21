@@ -1,0 +1,95 @@
+name: Core Atlas migrations
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  atlas:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: atlas-ci-only
+          POSTGRES_DB: zubrium_atlas_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d zubrium_atlas_qa"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: atlas-ci-root-only
+          MARIADB_DATABASE: zubrium_atlas_qa
+          MARIADB_USER: qa
+          MARIADB_PASSWORD: atlas-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install pinned Atlas
+        run: |
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/atlas"
+          echo "ATLAS=$RUNNER_TEMP/atlas" >> "$GITHUB_ENV"
+      - name: Validate Atlas histories
+        run: |
+          set -eu
+          for dialect in postgres sqlite mariadb; do
+            "$ATLAS" migrate validate --dir "file://$PWD/migrations/history/$dialect"
+          done
+          test -z "$(find migrations -type f \( -name '*.go' -o -name '*.py' \) -print)"
+      - name: Provision disposable database permissions
+        env:
+          PGPASSWORD: atlas-ci-only
+        run: |
+          psql -h 127.0.0.1 -U qa -d zubrium_atlas_qa -v ON_ERROR_STOP=1 -c 'CREATE ROLE zubrium_core_runtime NOLOGIN'
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zubrium_atlas_dev'
+      - name: Provision MariaDB dev database
+        env:
+          MARIA_ID: ${{ job.services.mariadb.id }}
+        run: |
+          docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE zubrium_atlas_dev CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON zubrium_atlas_dev.* TO 'qa'@'%';"
+      - name: Apply and repeat Atlas histories
+        env:
+          PG_URL: postgres://qa:atlas-ci-only@127.0.0.1:5432/zubrium_atlas_qa?sslmode=disable
+          PGPASSWORD: atlas-ci-only
+          MARIA_URL: mariadb://qa:atlas-ci-only@127.0.0.1:3306/zubrium_atlas_qa
+        run: |
+          set -eu
+          for pass in 1 2; do
+            "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/postgres" --url "$PG_URL"
+            "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/sqlite" --url "sqlite://$RUNNER_TEMP/atlas-qa.db"
+            "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "$MARIA_URL"
+          done
+          psql -h 127.0.0.1 -U qa -d zubrium_atlas_qa -v ON_ERROR_STOP=1 -f tests/migrations/postgres-sequence.sql
+      - name: Check native schemas against histories
+        working-directory: migrations
+        env:
+          PG_DEV_URL: postgres://qa:atlas-ci-only@127.0.0.1:5432/zubrium_atlas_dev?sslmode=disable
+          MARIA_DEV_URL: mariadb://qa:atlas-ci-only@127.0.0.1:3306/zubrium_atlas_dev
+        run: |
+          set -eu
+          cp -R history/postgres "$RUNNER_TEMP/pg-history"
+          cp -R history/sqlite "$RUNNER_TEMP/sqlite-history"
+          cp -R history/mariadb "$RUNNER_TEMP/mariadb-history"
+          ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" "$ATLAS" schema validate --env schema_postgres
+          "$ATLAS" schema validate --env schema_sqlite
+          ZUBRIUM_CORE_ATLAS_DEV_URL="$MARIA_DEV_URL" "$ATLAS" schema validate --env schema_mariadb
+          ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" "$ATLAS" migrate diff verify --env schema_postgres --dir "file://$RUNNER_TEMP/pg-history"
+          # The sequence default is maintained in SQL because Atlas sequences require Pro.
+          printf '%s\n' '-- Modify "records" table' 'ALTER TABLE "engine_data"."records" ALTER COLUMN "revision" DROP DEFAULT;' > "$RUNNER_TEMP/expected-pg-diff.sql"
+          diff -u "$RUNNER_TEMP/expected-pg-diff.sql" "$(find "$RUNNER_TEMP/pg-history" -name '*_verify.sql')"
+          "$ATLAS" migrate diff verify --env schema_sqlite --dir "file://$RUNNER_TEMP/sqlite-history"
+          ZUBRIUM_CORE_ATLAS_DEV_URL="$MARIA_DEV_URL" "$ATLAS" migrate diff verify --env schema_mariadb --dir "file://$RUNNER_TEMP/mariadb-history"
+          test "$(find "$RUNNER_TEMP/sqlite-history" -name '*.sql' | wc -l | tr -d ' ')" = "$(find history/sqlite -name '*.sql' | wc -l | tr -d ' ')"
+          test "$(find "$RUNNER_TEMP/mariadb-history" -name '*.sql' | wc -l | tr -d ' ')" = "$(find history/mariadb -name '*.sql' | wc -l | tr -d ' ')"

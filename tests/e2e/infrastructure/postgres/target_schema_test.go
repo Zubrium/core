@@ -20,7 +20,7 @@ import (
 )
 
 func TestAtlasMigrationDirectoryHasValidChecksum(t *testing.T) {
-	dir, err := loadMigrationDir("migrations")
+	dir, err := loadMigrationDir("history/postgres")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,20 +29,16 @@ func TestAtlasMigrationDirectoryHasValidChecksum(t *testing.T) {
 	}
 }
 
-func TestGenericOperationMigrationPreservesExistingDurableTasks(t *testing.T) {
-	contents, err := fs.ReadFile(migrationFiles, "migrations/20261123000000_generic_operation_tasks.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	migration := strings.ToLower(string(contents))
-	for _, required := range []string{
-		"alter table coordination.workflows rename column owner_engine_id to owner_class_id",
-		"alter table coordination.tasks rename column component_id to task_class_id",
-		"update coordination.tasks set task_kind = 'operation' where task_kind = 'worker'",
-		"check (task_kind in ('operation', 'join'))",
-	} {
+func TestInitialMigrationContainsOnlyCurrentOperationContracts(t *testing.T) {
+	migration := strings.ToLower(initialSchema(t))
+	for _, required := range []string{"owner_class_id", "task_class_id", "check (task_kind in ('operation', 'join'))", "access_epoch bigint"} {
 		if !strings.Contains(migration, required) {
-			t.Errorf("generic operation migration is missing %q", required)
+			t.Errorf("initial migration missing %q", required)
+		}
+	}
+	for _, retired := range []string{"owner_engine_id", "component_id", "'worker'", "alter table"} {
+		if strings.Contains(migration, retired) {
+			t.Errorf("initial migration contains retired SQL %q", retired)
 		}
 	}
 }
@@ -81,12 +77,8 @@ func TestAtlasCommandOutputIsSafeForMigrationErrors(t *testing.T) {
 	}
 }
 
-func TestAtlasEnvironmentKeepsDatabaseAndMigrationDirectorySeparate(t *testing.T) {
-	config := atlasEnvironmentConfig{
-		CoreDatabaseURL:      "postgres://runtime:secret@127.0.0.1/core",
-		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1/core",
-		MigrationDir:         "file:///tmp/core-migrations",
-	}
+func TestAtlasEnvironmentUsesOnlyMigrationIdentity(t *testing.T) {
+	config := atlasEnvironmentConfig{MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1/core"}
 	values := make(map[string]string)
 	for _, variable := range atlasEnvironment(config) {
 		key, value, ok := strings.Cut(variable, "=")
@@ -94,14 +86,11 @@ func TestAtlasEnvironmentKeepsDatabaseAndMigrationDirectorySeparate(t *testing.T
 			values[key] = value
 		}
 	}
-	if values["ZUBRIUM_CORE_DATABASE_URL"] != config.CoreDatabaseURL {
-		t.Fatalf("Core URL environment value = %q", values["ZUBRIUM_CORE_DATABASE_URL"])
-	}
 	if values["ZUBRIUM_CORE_MIGRATION_DATABASE_URL"] != config.MigrationDatabaseURL {
-		t.Fatalf("migration URL environment value = %q", values["ZUBRIUM_CORE_MIGRATION_DATABASE_URL"])
+		t.Fatal("Atlas did not receive the migration database identity")
 	}
-	if values["ZUBRIUM_CORE_MIGRATION_DIR"] != config.MigrationDir {
-		t.Fatalf("migration directory environment value = %q", values["ZUBRIUM_CORE_MIGRATION_DIR"])
+	if _, ok := values["ZUBRIUM_CORE_DATABASE_URL"]; ok {
+		t.Fatal("Atlas received the runtime database identity")
 	}
 }
 
@@ -194,8 +183,8 @@ func TestFreshMigrationDefinesBoundedContextSchemas(t *testing.T) {
 		"engine_data.records":       {"engine_id", "namespace", "scope_type", "scope_id", "record_key", "payload", "payload_version", "index_data", "revision", "expires_at"},
 		"coordination.runtime":      {"singleton", "fingerprint", "epoch"},
 		"coordination.instances":    {"instance_id", "config_epoch", "lease_until"},
-		"coordination.workflows":    {"workflow_id", "root_task_id", "owner_engine_id", "idempotency_key", "input_hash", "state", "result"},
-		"coordination.tasks":        {"task_id", "workflow_id", "task_kind", "component_id", "operation_id", "contract_version", "payload", "result", "state", "fencing_token"},
+		"coordination.workflows":    {"workflow_id", "root_task_id", "owner_class_id", "idempotency_key", "input_hash", "state", "result"},
+		"coordination.tasks":        {"task_id", "workflow_id", "task_kind", "task_class_id", "operation_id", "contract_version", "payload", "result", "state", "fencing_token"},
 		"coordination.dependencies": {"workflow_id", "task_id", "depends_on"},
 	} {
 		definition := tableDefinition(t, schema, table)
@@ -437,7 +426,7 @@ func testAtlasBinary() string {
 
 func initialSchema(t *testing.T) string {
 	t.Helper()
-	contents, err := fs.ReadFile(migrationFiles, "migrations/20261117000000_initial.sql")
+	contents, err := fs.ReadFile(migrationFiles, "history/postgres/001_init.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

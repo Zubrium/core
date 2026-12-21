@@ -160,36 +160,7 @@ func validateSQLiteImage(ctx context.Context, path string) error {
 	if err := foreignKeys.Close(); err != nil {
 		return err
 	}
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var version int
-	var checksum, fingerprint string
-	if err := tx.QueryRowContext(ctx, `SELECT version,checksum,schema_fingerprint FROM core_schema_migrations ORDER BY version DESC LIMIT 1`).Scan(&version, &checksum, &fingerprint); err != nil {
-		return errors.New("SQLite backup has no supported migration record")
-	}
-	if version != schemaVersion || checksum != schemaChecksum {
-		return errors.New("SQLite backup schema version or checksum is unsupported")
-	}
-	actualFingerprint, err := physicalSchemaFingerprint(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if actualFingerprint != fingerprint {
-		return errors.New("SQLite backup physical schema differs from its migration record")
-	}
-	if err := verifyTables(ctx, tx); err != nil {
-		return err
-	}
-	var sequenceValue, highestRevision int64
-	if err := tx.QueryRowContext(ctx, `SELECT sequence.value,COALESCE(max(records.revision),0)
-		FROM engine_data_revision_seq sequence LEFT JOIN engine_data_records records ON true
-		WHERE sequence.singleton=1 GROUP BY sequence.value`).Scan(&sequenceValue, &highestRevision); err != nil || sequenceValue < highestRevision {
-		return errors.New("SQLite backup revision sequence is missing or behind stored records")
-	}
-	return tx.Commit()
+	return migrateSQLite(ctx, database, false)
 }
 
 func openReadOnly(ctx context.Context, path string) (*sql.DB, error) {

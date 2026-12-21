@@ -15,8 +15,8 @@ Import `github.com/Zubrium/core/presentation` and start the runtime with
 `RuntimeConfig` and closes the returned runtime on shutdown.
 
 Core supports PostgreSQL or SQLite and S3 or filesystem object storage.
-PostgreSQL schema migrations use the embedded Atlas migration set in
-`migrations/postgres/migrations`. PostgreSQL deployments require separate
+PostgreSQL and SQLite use embedded Atlas migration histories in
+`migrations/history/`. MariaDB has a schema baseline only. PostgreSQL deployments require separate
 runtime and migration credentials and the `zubrium_core_runtime` role.
 SQLite and filesystem deployments require dedicated local storage paths.
 
@@ -43,5 +43,5 @@ go build ./...
 The runner compiles mirrored test sources in their owning packages using a Go
 build overlay. PostgreSQL and real S3 tests require explicit disposable resources
 and the environment variables documented by the tests.
-The PostgreSQL Atlas migrations are embedded from `migrations/postgres/migrations`.
-The SQLite schema is embedded from `migrations/sqlite/schema.sql`.
+See [Atlas migrations](docs/ATLAS-MIGRATIONS.md) for generation, verification
+and the clean-baseline deployment boundary.

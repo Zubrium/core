@@ -17,17 +17,17 @@ import (
 	"unicode/utf8"
 
 	"ariga.io/atlas/sql/migrate"
+	"github.com/Zubrium/core"
 	"github.com/Zubrium/core/infrastructure/sqlstore"
-	"github.com/Zubrium/core/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var migrationFiles = migrations.Postgres()
+var migrationFiles = core.MigrationAssets()
 
 var ErrDirtyDatabase = errors.New("refusing a database that is not a clean Core database")
 
 const AtlasVersion = "v1.3.0"
-const baselineVersion = "20261117000000"
+const baselineVersion = "001"
 
 var coreSchemas = []string{"access", "files", "uploads", "file_index", "engine_data", "coordination"}
 
@@ -105,13 +105,12 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 	}
 	defer cleanup()
 	configURL := (&url.URL{Scheme: "file", Path: filepath.Join(stage, "atlas.hcl")}).String()
-	dirURL := (&url.URL{Scheme: "file", Path: filepath.Join(stage, "migrations")}).String()
+	dirURL := (&url.URL{Scheme: "file", Path: filepath.Join(stage, "history", "postgres")}).String()
 	cmd := exec.CommandContext(ctx, binary, "migrate", "apply", "--config", configURL,
-		"--env", "core", "--lock-timeout", lockTimeout.String(), "--revisions-schema", "public")
+		"--env", "postgres", "--dir", dirURL, "--lock-timeout", lockTimeout.String(), "--revisions-schema", "public")
+	cmd.Dir = stage
 	cmd.Env = atlasEnvironment(atlasEnvironmentConfig{
-		CoreDatabaseURL:      databaseURL,
 		MigrationDatabaseURL: migrationURL,
-		MigrationDir:         dirURL,
 	})
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -131,7 +130,7 @@ func isPinnedAtlasVersion(output string) bool {
 }
 
 func validateMigrations() error {
-	dir, err := loadAtlasMigrationDir("migrations")
+	dir, err := loadAtlasMigrationDir("history/postgres")
 	if err != nil {
 		return err
 	}
@@ -278,12 +277,12 @@ func stageAtlasFiles() (string, func(), error) {
 		cleanup()
 		return "", nil, fmt.Errorf("secure Atlas staging directory: %w", err)
 	}
-	directory := filepath.Join(stage, "migrations")
-	if err := os.Mkdir(directory, 0o700); err != nil {
+	directory := filepath.Join(stage, "history", "postgres")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("create staged Atlas migration directory: %w", err)
 	}
-	entries, err := fs.ReadDir(migrationFiles, "migrations")
+	entries, err := fs.ReadDir(migrationFiles, "history/postgres")
 	if err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("read embedded Atlas migrations: %w", err)
@@ -296,7 +295,7 @@ func stageAtlasFiles() (string, func(), error) {
 		if name != "atlas.sum" && !strings.HasSuffix(name, ".sql") {
 			continue
 		}
-		contents, err := fs.ReadFile(migrationFiles, "migrations/"+name)
+		contents, err := fs.ReadFile(migrationFiles, "history/postgres/"+name)
 		if err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("read embedded Atlas file %s: %w", name, err)
@@ -333,9 +332,7 @@ func atlasURLForSchema(databaseURL, schemaName string) (string, error) {
 }
 
 type atlasEnvironmentConfig struct {
-	CoreDatabaseURL      string
 	MigrationDatabaseURL string
-	MigrationDir         string
 }
 
 func atlasEnvironment(config atlasEnvironmentConfig) []string {
@@ -347,9 +344,7 @@ func atlasEnvironment(config atlasEnvironmentConfig) []string {
 	}
 	return append(env,
 		"ATLAS_NO_UPDATE_NOTIFIER=true",
-		"ZUBRIUM_CORE_DATABASE_URL="+config.CoreDatabaseURL,
 		"ZUBRIUM_CORE_MIGRATION_DATABASE_URL="+config.MigrationDatabaseURL,
-		"ZUBRIUM_CORE_MIGRATION_DIR="+config.MigrationDir,
 	)
 }
 

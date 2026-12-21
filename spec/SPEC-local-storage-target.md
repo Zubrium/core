@@ -100,13 +100,13 @@ revision/CAS values, JSON object/array shape, identity and workflow state
 constraints. SQLite's physical schema uses native SQLite types and table names;
 PostgreSQL schemas, JSONB, arrays, sequences, and DDL are not copied literally.
 
-Core owns the SQLite schema and migration history. A new empty database receives
-the versioned initial schema in one transaction. Startup checks the migration
-checksum and physical schema fingerprint. Unknown history, a changed schema,
+Core owns the SQLite schema and Atlas migration history. A new empty database
+receives the embedded Atlas baseline in one transaction. Startup checks the
+Atlas revision checksum and physical schema fingerprint. Unknown history, a changed schema,
 missing tables, or unmanaged tables fail closed. `OpenExisting` and restore do
 not create a database or apply migrations. A PostgreSQL database or a database
-from another backend is never silently adopted. No cross-backend data
-migration is provided.
+from another backend is never silently adopted. The previous SQLite history
+is incompatible with the clean baseline. No cross-backend data migration is provided.
 
 ## Process ownership, recovery, and durability
 

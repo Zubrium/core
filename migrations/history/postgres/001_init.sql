@@ -1,8 +1,13 @@
 CREATE SCHEMA access;
+
 CREATE SCHEMA files;
+
 CREATE SCHEMA uploads;
+
 CREATE SCHEMA file_index;
+
 CREATE SCHEMA engine_data;
+
 CREATE SCHEMA coordination;
 
 CREATE TABLE access.users (
@@ -10,6 +15,7 @@ CREATE TABLE access.users (
   name text NOT NULL CHECK (length(name) BETWEEN 1 AND 200 AND btrim(name) = name),
   active boolean NOT NULL DEFAULT true,
   can_manage_administrators boolean NOT NULL DEFAULT false,
+  access_epoch bigint NOT NULL DEFAULT 1 CHECK (access_epoch > 0),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -26,8 +32,6 @@ CREATE TABLE access.credentials (
   revoked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX credentials_active_user_idx ON access.credentials (user_id)
-  WHERE revoked_at IS NULL;
 
 CREATE TABLE access.sessions (
   id uuid PRIMARY KEY,
@@ -43,10 +47,6 @@ CREATE TABLE access.sessions (
   CHECK (idle_expires_at <= absolute_expires_at),
   CHECK (created_at < absolute_expires_at)
 );
-CREATE INDEX sessions_credential_idx ON access.sessions (credential_id);
-CREATE INDEX sessions_expiry_idx ON access.sessions (idle_expires_at, absolute_expires_at)
-  WHERE revoked_at IS NULL;
-CREATE INDEX sessions_revoked_idx ON access.sessions (revoked_at) WHERE revoked_at IS NOT NULL;
 
 CREATE TABLE access.groups (
   group_key text PRIMARY KEY CHECK (group_key ~ '^[a-z][a-z0-9_-]{0,63}$'),
@@ -59,7 +59,6 @@ CREATE TABLE access.grants (
   access_level smallint NOT NULL CHECK (access_level BETWEEN 0 AND 2),
   PRIMARY KEY (user_id, group_key)
 );
-CREATE INDEX grants_group_lookup_idx ON access.grants (group_key, user_id, access_level);
 
 CREATE TABLE files.objects (
   id uuid PRIMARY KEY,
@@ -70,19 +69,15 @@ CREATE TABLE files.objects (
   sha256 bytea CHECK (sha256 IS NULL OR octet_length(sha256) = 32),
   revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
   state text NOT NULL CHECK (state IN ('pending', 'ready', 'deleting', 'failed')),
-  CHECK (state <> 'ready' OR sha256 IS NOT NULL),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (state <> 'ready' OR sha256 IS NOT NULL)
 );
-CREATE INDEX objects_ready_cursor_idx ON files.objects (id) WHERE state = 'ready';
-CREATE INDEX objects_metadata_idx ON files.objects USING gin (metadata jsonb_path_ops);
-CREATE INDEX objects_pending_idx ON files.objects (updated_at, id) WHERE state IN ('pending', 'deleting', 'failed');
 
 CREATE TABLE files.memberships (
   object_id uuid NOT NULL REFERENCES files.objects(id) ON DELETE CASCADE,
   group_key text NOT NULL REFERENCES access.groups(group_key),
   PRIMARY KEY (object_id, group_key)
 );
-CREATE INDEX memberships_group_cursor_idx ON files.memberships (group_key, object_id);
 
 CREATE TABLE uploads.requests (
   user_id uuid NOT NULL REFERENCES access.users(id),
@@ -93,11 +88,7 @@ CREATE TABLE uploads.requests (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, request_key)
 );
-CREATE INDEX requests_cleanup_idx ON uploads.requests (state, updated_at)
-  WHERE state IN ('pending', 'failed');
 
--- Opaque temporary bytes belong to Core; resumable upload sessions remain
--- engine-owned documents in engine_data.records.
 CREATE TABLE uploads.staged (
   id uuid PRIMARY KEY,
   object_key uuid NOT NULL UNIQUE,
@@ -108,7 +99,6 @@ CREATE TABLE uploads.staged (
   state text NOT NULL CHECK (state IN ('pending', 'ready', 'deleting', 'failed')),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX staged_cleanup_idx ON uploads.staged (state, updated_at);
 
 CREATE TABLE file_index.sets (
   id uuid PRIMARY KEY,
@@ -126,9 +116,9 @@ CREATE TABLE file_index.members (
   object_id uuid NOT NULL REFERENCES files.objects(id) ON DELETE CASCADE,
   PRIMARY KEY (set_id, object_id)
 );
-CREATE INDEX members_object_lookup_idx ON file_index.members (object_id, set_id);
 
 CREATE SEQUENCE engine_data.revision_seq AS bigint;
+
 CREATE TABLE engine_data.records (
   engine_id text NOT NULL CHECK (engine_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
   namespace text NOT NULL CHECK (length(namespace) <= 255 AND namespace ~ '^[a-z][a-z0-9_-]{0,63}(/[a-z][a-z0-9_-]{0,63})*$'),
@@ -144,9 +134,6 @@ CREATE TABLE engine_data.records (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (engine_id, namespace, scope_type, scope_id, record_key)
 );
-CREATE INDEX records_indexes_gin_idx ON engine_data.records USING gin (index_data jsonb_path_ops);
-CREATE INDEX records_expiry_idx ON engine_data.records (engine_id, namespace, scope_type, scope_id, expires_at, record_key)
-  WHERE expires_at IS NOT NULL;
 
 CREATE TABLE coordination.runtime (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
@@ -159,12 +146,11 @@ CREATE TABLE coordination.instances (
   config_epoch bigint NOT NULL CHECK (config_epoch > 0),
   lease_until timestamptz NOT NULL
 );
-CREATE INDEX instances_lease_idx ON coordination.instances (lease_until);
 
 CREATE TABLE coordination.workflows (
   workflow_id uuid PRIMARY KEY,
   root_task_id uuid NOT NULL,
-  owner_engine_id text NOT NULL CHECK (owner_engine_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
+  owner_class_id text NOT NULL CHECK (owner_class_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
   idempotency_key text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 256),
   input_hash bytea NOT NULL CHECK (octet_length(input_hash) = 32),
   config_epoch bigint NOT NULL CHECK (config_epoch > 0),
@@ -173,16 +159,14 @@ CREATE TABLE coordination.workflows (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   expires_at timestamptz,
-  UNIQUE (owner_engine_id, idempotency_key)
+  UNIQUE (owner_class_id, idempotency_key)
 );
-CREATE INDEX workflows_state_idx ON coordination.workflows (state, updated_at);
-CREATE INDEX workflows_expiry_idx ON coordination.workflows (expires_at) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE coordination.tasks (
   task_id uuid PRIMARY KEY,
   workflow_id uuid NOT NULL REFERENCES coordination.workflows(workflow_id) ON DELETE CASCADE,
-  task_kind text NOT NULL CHECK (task_kind IN ('worker', 'join')),
-  component_id text CHECK (component_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
+  task_kind text NOT NULL CHECK (task_kind IN ('operation', 'join')),
+  task_class_id text CHECK (task_class_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
   operation_id text CHECK (operation_id ~ '^[a-z][a-z0-9._/-]{0,127}$'),
   contract_version integer CHECK (contract_version > 0),
   parent_task_id uuid,
@@ -202,18 +186,12 @@ CREATE TABLE coordination.tasks (
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (workflow_id, task_id),
   FOREIGN KEY (workflow_id, parent_task_id) REFERENCES coordination.tasks(workflow_id, task_id),
-  CHECK ((task_kind = 'worker' AND component_id IS NOT NULL AND operation_id IS NOT NULL AND contract_version IS NOT NULL)
-    OR (task_kind = 'join' AND component_id IS NULL AND operation_id IS NULL AND contract_version IS NULL)),
+  CHECK ((task_kind = 'operation' AND task_class_id IS NOT NULL AND operation_id IS NOT NULL AND contract_version IS NOT NULL)
+    OR (task_kind = 'join' AND task_class_id IS NULL AND operation_id IS NULL AND contract_version IS NULL)),
   CHECK ((parent_task_id IS NULL AND emission_key IS NULL) OR (parent_task_id IS NOT NULL AND emission_key IS NOT NULL)),
   CHECK ((state = 'running' AND lease_owner IS NOT NULL AND lease_until IS NOT NULL)
     OR (state <> 'running' AND lease_owner IS NULL AND lease_until IS NULL))
 );
-CREATE UNIQUE INDEX tasks_emission_idempotency_idx ON coordination.tasks (workflow_id, parent_task_id, emission_key)
-  WHERE parent_task_id IS NOT NULL;
-CREATE INDEX tasks_claim_idx ON coordination.tasks (state, available_at, created_at)
-  WHERE state = 'queued' AND task_kind = 'worker';
-CREATE INDEX tasks_lease_idx ON coordination.tasks (lease_until) WHERE state = 'running';
-CREATE INDEX tasks_workflow_idx ON coordination.tasks (workflow_id, created_at, task_id);
 
 CREATE TABLE coordination.dependencies (
   workflow_id uuid NOT NULL,
@@ -224,9 +202,59 @@ CREATE TABLE coordination.dependencies (
   FOREIGN KEY (workflow_id, depends_on) REFERENCES coordination.tasks(workflow_id, task_id) ON DELETE CASCADE,
   CHECK (task_id <> depends_on)
 );
+
+CREATE INDEX credentials_active_user_idx ON access.credentials (user_id)
+  WHERE revoked_at IS NULL;
+
 CREATE INDEX dependencies_parent_idx ON coordination.dependencies (workflow_id, depends_on, task_id);
 
+CREATE INDEX grants_group_lookup_idx ON access.grants (group_key, user_id, access_level);
+
+CREATE INDEX instances_lease_idx ON coordination.instances (lease_until);
+
+CREATE INDEX members_object_lookup_idx ON file_index.members (object_id, set_id);
+
+CREATE INDEX memberships_group_cursor_idx ON files.memberships (group_key, object_id);
+
+CREATE INDEX objects_metadata_idx ON files.objects USING gin (metadata jsonb_path_ops);
+
+CREATE INDEX objects_pending_idx ON files.objects (updated_at, id) WHERE state IN ('pending', 'deleting', 'failed');
+
+CREATE INDEX objects_ready_cursor_idx ON files.objects (id) WHERE state = 'ready';
+
+CREATE INDEX records_expiry_idx ON engine_data.records (engine_id, namespace, scope_type, scope_id, expires_at, record_key)
+  WHERE expires_at IS NOT NULL;
+
+CREATE INDEX records_indexes_gin_idx ON engine_data.records USING gin (index_data jsonb_path_ops);
+
+CREATE INDEX requests_cleanup_idx ON uploads.requests (state, updated_at)
+  WHERE state IN ('pending', 'failed');
+
+CREATE INDEX sessions_credential_idx ON access.sessions (credential_id);
+
+CREATE INDEX sessions_expiry_idx ON access.sessions (idle_expires_at, absolute_expires_at)
+  WHERE revoked_at IS NULL;
+
+CREATE INDEX sessions_revoked_idx ON access.sessions (revoked_at) WHERE revoked_at IS NOT NULL;
+
+CREATE INDEX staged_cleanup_idx ON uploads.staged (state, updated_at);
+
+CREATE INDEX tasks_claim_idx ON coordination.tasks (state, available_at, created_at)
+  WHERE state = 'queued' AND task_kind = 'operation';
+
+CREATE UNIQUE INDEX tasks_emission_idempotency_idx ON coordination.tasks (workflow_id, parent_task_id, emission_key)
+  WHERE parent_task_id IS NOT NULL;
+
+CREATE INDEX tasks_lease_idx ON coordination.tasks (lease_until) WHERE state = 'running';
+
+CREATE INDEX tasks_workflow_idx ON coordination.tasks (workflow_id, created_at, task_id);
+
+CREATE INDEX workflows_expiry_idx ON coordination.workflows (expires_at) WHERE expires_at IS NOT NULL;
+
+CREATE INDEX workflows_state_idx ON coordination.workflows (state, updated_at);
+
 GRANT USAGE ON SCHEMA access, files, uploads, file_index, engine_data, coordination TO zubrium_core_runtime;
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   access.users,
   access.bootstrap,
@@ -247,4 +275,5 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   coordination.tasks,
   coordination.dependencies
 TO zubrium_core_runtime;
+
 GRANT USAGE, SELECT ON SEQUENCE engine_data.revision_seq TO zubrium_core_runtime;

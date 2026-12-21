@@ -596,7 +596,7 @@ func TestCoreCacheScenarios(t *testing.T) {
 		}
 
 		root := filepath.Join("..", "postgres")
-		migrationDir := filepath.Join("..", "..", "migrations", "postgres", "migrations")
+		migrationDir := filepath.Join("..", "..", "migrations", "history", "postgres")
 		entries, err := os.ReadDir(migrationDir)
 		if err != nil {
 			t.Fatal(err)

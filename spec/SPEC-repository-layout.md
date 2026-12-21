@@ -7,11 +7,14 @@ in `domain/`, use cases in `application/`, adapters in `infrastructure/`, and
 the host-facing lifecycle and capabilities in `presentation/`. Consumers
 continue to import `github.com/Zubrium/core/presentation`.
 
-All persisted schema assets live in `migrations/`. PostgreSQL Atlas history,
-checksum and configuration live in `migrations/postgres/`. SQLite's baseline
-is in `migrations/sqlite/`. The migrations package embeds these assets so
-published modules do not depend on a checkout or working directory. Database
-adapters retain responsibility for validation and application.
+All persisted schema assets live in `migrations/`. Native Atlas HCL files
+are organized by table group in `schema/<group>/` and by dialect using
+`.pg.hcl`, `.lt.hcl` and `.ma.hcl` suffixes. The project configuration
+`atlas.hcl` combines these files. SQL histories and checksums live in
+`history/<dialect>/`. No Go or Python source belongs in `migrations/`.
+Core embeds the Atlas configuration and histories from the module root.
+MariaDB is a schema baseline only. See `docs/ATLAS-MIGRATIONS.md` for
+verification and deployment.
 
 ## Tests
 
