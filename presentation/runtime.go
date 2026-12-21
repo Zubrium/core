@@ -17,6 +17,7 @@ import (
 	"github.com/Zubrium/core/domain/engine_data"
 	"github.com/Zubrium/core/infrastructure/identity"
 	"github.com/Zubrium/core/infrastructure/localstorage"
+	"github.com/Zubrium/core/infrastructure/memory"
 	"github.com/Zubrium/core/infrastructure/objectstore"
 	"github.com/Zubrium/core/infrastructure/postgres"
 	coreSQLite "github.com/Zubrium/core/infrastructure/sqlite"
@@ -216,6 +217,7 @@ type Runtime struct {
 	fileIndex                  storage.IndexService
 	staging                    storage.StagingService
 	engineDataRepository       engine_data.Repository
+	engineDataMemory           *memory.EngineData
 	identities                 *appidentity.Service
 	sessions                   *appidentity.SessionService
 	maintenance                *appmaintenance.Service
@@ -348,6 +350,15 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	fileIndex := storage.NewIndexService(postgres.FileIndexRepository{Pool: database})
 	staging := storage.NewStagingService(postgres.StagingRepository{Pool: database, Store: objects, MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
 	engineDataRepository := postgres.EngineDataRepository{Pool: database}
+	engineDataMemory, err := memory.NewEngineData(cfg.ModuleData.MaxEphemeralRecords, cfg.ModuleData.MaxEphemeralBytes)
+	if err != nil {
+		return nil, "", fmt.Errorf("initialize Core ephemeral engine data: %w", err)
+	}
+	defer func() {
+		if failed {
+			engineDataMemory.Close()
+		}
+	}()
 	maintenanceService, err := appmaintenance.NewService(
 		postgres.MaintenanceRepository{Pool: database, Store: objects}, cfg.PendingTTL, cfg.MaintenanceBatchSize)
 	if err != nil {
@@ -356,8 +367,8 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
 		database: database, pgDatabase: pool, sqliteDatabase: sqliteDatabase, objects: objects, files: files, fileIndex: fileIndex, staging: staging,
-		engineDataRepository: engineDataRepository,
-		identities:           identities, sessions: sessions, maintenance: maintenanceService,
+		engineDataRepository: engineDataRepository, engineDataMemory: engineDataMemory,
+		identities: identities, sessions: sessions, maintenance: maintenanceService,
 		byteCache: byteCache, cacheStore: cacheStore, warmup: warmup,
 		localLocks:       localLocks,
 		moduleDataLimits: cfg.ModuleData,
@@ -540,6 +551,9 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 				return ctx.Err()
 			}
 		}
+	}
+	if r.engineDataMemory != nil {
+		r.engineDataMemory.Close()
 	}
 	if r.sessions != nil {
 		r.sessions.Close()

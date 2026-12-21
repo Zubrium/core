@@ -124,20 +124,22 @@ func TestSQLiteEngineDataRepositoryAcceptance(t *testing.T) {
 	ctx := context.Background()
 	key := engine_data.Key{Namespace: "content/entry", ScopeType: "locale", ScopeID: "ru", RecordKey: "welcome"}
 	value := engine_data.Value{Payload: []byte(`{"title":"Hello"}`), PayloadVersion: 1, IndexData: []byte(`{"kind":"article","locale":"ru"}`)}
-	first, err := coreRepository.Put(ctx, "website", key, value, 0, 4096, 4096)
+	first, err := coreRepository.Put(ctx, "website", key, value, "", 4096, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Revision != 1 {
-		t.Fatalf("first revision=%d", first.Revision)
+	if first.Revision != "p:1" {
+		t.Fatalf("first revision=%s", first.Revision)
 	}
 	secondValue := engine_data.Value{Payload: []byte(`{"title":"Updated"}`), PayloadVersion: 1, IndexData: []byte(`{"kind":"article","locale":"ru"}`)}
 	second, err := coreRepository.Put(ctx, "website", key, secondValue, first.Revision, 4096, 4096)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Revision <= first.Revision {
-		t.Fatalf("revision did not increase: %d -> %d", first.Revision, second.Revision)
+	firstN, firstOK := first.Revision.Persistent()
+	secondN, secondOK := second.Revision.Persistent()
+	if !firstOK || !secondOK || secondN <= firstN {
+		t.Fatalf("revision did not increase: %s -> %s", first.Revision, second.Revision)
 	}
 	got, err := coreRepository.Get(ctx, "website", key)
 	if err != nil {
@@ -162,8 +164,9 @@ func TestSQLiteEngineDataRepositoryAcceptance(t *testing.T) {
 	}
 	third, err := (postgres.EngineDataRepository{Pool: db.RelationalPool()}).Put(ctx, "website", key,
 		engine_data.Value{Payload: []byte(`{"title":"reopened"}`), PayloadVersion: 1, IndexData: []byte(`{"kind":"article"}`)}, second.Revision, 4096, 4096)
-	if err != nil || third.Revision <= second.Revision {
-		t.Fatalf("revision after reopen=%d previous=%d err=%v", third.Revision, second.Revision, err)
+	thirdN, thirdOK := third.Revision.Persistent()
+	if err != nil || !thirdOK || thirdN <= secondN {
+		t.Fatalf("revision after reopen=%s previous=%s err=%v", third.Revision, second.Revision, err)
 	}
 }
 

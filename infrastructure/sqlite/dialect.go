@@ -31,6 +31,8 @@ func rewriteSQL(query string, args []any) (string, []any, error) {
 	if strings.TrimSpace(query) == "" {
 		return "", nil, errors.New("empty SQLite query")
 	}
+	// Match PostgreSQL's bytewise keyset ordering for engine records.
+	query = strings.ReplaceAll(query, `record_key COLLATE "C"`, `record_key COLLATE BINARY`)
 	query = clockAddPattern.ReplaceAllStringFunc(query, func(match string) string {
 		return "core_add_duration(core_now(),$" + clockAddPattern.FindStringSubmatch(match)[1] + ",'microseconds')"
 	})

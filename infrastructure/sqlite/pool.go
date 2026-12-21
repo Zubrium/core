@@ -28,6 +28,8 @@ type sqliteTx struct {
 	mu            sync.Mutex
 	closed        bool
 	notifications []string
+	releaseWriter func()
+	writerOnce    sync.Once
 }
 type sqliteConn struct {
 	database *Database
@@ -105,11 +107,46 @@ func (p sqlitePool) Begin(ctx context.Context) (sqlstore.Tx, error) {
 	if p.database == nil || p.database.SQL == nil {
 		return nil, errors.New("nil SQLite database")
 	}
+	release, err := p.database.acquireWriter(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := p.database.SQL.BeginTx(ctx, nil)
 	if err != nil {
+		release()
 		return nil, classifySQLiteError(err)
 	}
-	return &sqliteTx{database: p.database, tx: tx}, nil
+	return &sqliteTx{database: p.database, tx: tx, releaseWriter: release}, nil
+}
+
+// SQLite transactions start with BEGIN IMMEDIATE. Queue local writers before
+// acquiring a connection so competing transactions cannot starve each other.
+func (d *Database) acquireWriter(ctx context.Context) (func(), error) {
+	if ctx == nil || d.writerGate == nil || d.busyTimeout <= 0 {
+		return nil, errors.New("invalid SQLite writer configuration")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	wait, cancel := context.WithTimeout(ctx, d.busyTimeout)
+	defer cancel()
+	select {
+	case d.writerGate <- struct{}{}:
+		return func() { <-d.writerGate }, nil
+	case <-wait.Done():
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, sqlstore.ErrBusy
+	}
+}
+
+func (t *sqliteTx) releaseWriterLock() {
+	t.writerOnce.Do(func() {
+		if t.releaseWriter != nil {
+			t.releaseWriter()
+		}
+	})
 }
 
 func (p sqlitePool) Acquire(ctx context.Context) (sqlstore.Conn, error) {
@@ -204,6 +241,7 @@ func (t *sqliteTx) Commit(ctx context.Context) error {
 	if t == nil || t.tx == nil {
 		return errors.New("SQLite transaction is unavailable")
 	}
+	defer t.releaseWriterLock()
 	if err := ctx.Err(); err != nil {
 		_ = t.Rollback(context.Background())
 		return err
@@ -223,6 +261,7 @@ func (t *sqliteTx) Rollback(_ context.Context) error {
 	if t == nil || t.tx == nil {
 		return nil
 	}
+	defer t.releaseWriterLock()
 	err := t.tx.Rollback()
 	t.mu.Lock()
 	t.closed = true
@@ -302,11 +341,16 @@ func (c *sqliteConn) Begin(ctx context.Context) (sqlstore.Tx, error) {
 	if c == nil || c.conn == nil {
 		return nil, errors.New("SQLite connection is unavailable")
 	}
+	release, err := c.database.acquireWriter(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := c.conn.BeginTx(ctx, nil)
 	if err != nil {
+		release()
 		return nil, classifySQLiteError(err)
 	}
-	return &sqliteTx{database: c.database, tx: tx}, nil
+	return &sqliteTx{database: c.database, tx: tx, releaseWriter: release}, nil
 }
 
 func (c *sqliteConn) Release() {

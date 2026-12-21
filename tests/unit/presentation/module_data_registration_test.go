@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/core/domain/engine_data"
+	"github.com/Zubrium/core/infrastructure/memory"
 	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -13,14 +14,20 @@ import (
 type testEngineDataRepository struct{ engine_data.Repository }
 
 func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
+	mem, err := memory.NewEngineData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
 	runtime := &Runtime{
+		engineDataMemory:     mem,
 		database:             sqlstore.WrapPostgreSQL(&pgxpool.Pool{}),
 		Registry:             NewRegistry(),
 		moduleDataLimits:     limits,
 		engineDataRepository: testEngineDataRepository{},
 	}
-	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}}
+	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
 	if _, err := runtime.RegisterDataModule(descriptor); err == nil {
 		t.Fatal("Core issued data capability to an unregistered module")
 	}
@@ -32,5 +39,24 @@ func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 	}
 	if _, err := runtime.RegisterDataModule(descriptor); err == nil {
 		t.Fatal("Core issued the same module data capability twice")
+	}
+}
+
+func TestRegisterModuleDataRejectsUnspecifiedAndUnknownModes(t *testing.T) {
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
+	mem, err := memory.NewEngineData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mem.Close()
+	r := &Runtime{engineDataMemory: mem, database: sqlstore.WrapPostgreSQL(&pgxpool.Pool{}), Registry: NewRegistry(), moduleDataLimits: limits, engineDataRepository: testEngineDataRepository{}}
+	if err := r.Registry.Register("engine.example"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []ModuleDataStorageMode{"", "unknown"} {
+		desc := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: mode, Name: "records", ScopeTypes: []string{"global"}}}}
+		if _, err := r.RegisterDataModule(desc); err == nil {
+			t.Fatalf("accepted mode %q", mode)
+		}
 	}
 }

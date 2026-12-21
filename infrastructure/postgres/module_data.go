@@ -122,7 +122,7 @@ func PutModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return ModuleDataRecord{}, err
+		return ModuleDataRecord{}, fmt.Errorf("begin module data: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	record, err := putModuleData(ctx, tx, moduleID, key, value, expectedRevision)
@@ -130,7 +130,7 @@ func PutModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, key
 		return ModuleDataRecord{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return ModuleDataRecord{}, err
+		return ModuleDataRecord{}, fmt.Errorf("commit module data: %w", err)
 	}
 	return record, nil
 }
@@ -164,6 +164,9 @@ func putModuleData(ctx context.Context, db sqlstore.Tx, moduleID string, key Mod
 	}
 	if errors.Is(err, sqlstore.ErrNoRows) {
 		return ModuleDataRecord{}, ErrModuleDataConflict
+	}
+	if err != nil {
+		return ModuleDataRecord{}, fmt.Errorf("write module data: %w", err)
 	}
 	return written, err
 }
@@ -225,7 +228,11 @@ func BatchModuleData(ctx context.Context, pool sqlstore.Pool, moduleID string, m
 		if len(value.IndexData) == 0 {
 			value.IndexData = json.RawMessage(`{}`)
 		}
-		if _, err := putModuleData(ctx, tx, moduleID, mutation.Key, value, mutation.ExpectedRevision); err != nil {
+		expected, ok := mutation.ExpectedRevision.Persistent()
+		if !ok {
+			return ErrModuleDataInvalid
+		}
+		if _, err := putModuleData(ctx, tx, moduleID, mutation.Key, value, expected); err != nil {
 			return fmt.Errorf("module data batch CAS: %w", err)
 		}
 	}
@@ -240,14 +247,14 @@ func validateModuleDataBatchKeys(moduleID string, mutations []ModuleDataMutation
 	seen := make(map[ModuleDataKey]struct{}, len(mutations))
 	for _, mutation := range mutations {
 		key := mutation.Key
-		if !validModuleDataKey(moduleID, key) || mutation.ExpectedRevision < 0 || key.Namespace != first.Namespace {
+		if !validModuleDataKey(moduleID, key) || !mutation.ExpectedRevision.Valid() || key.Namespace != first.Namespace {
 			return errors.New("module data batch must use one valid namespace")
 		}
 		if _, exists := seen[key]; exists {
 			return errors.New("module data batch contains duplicate scoped keys")
 		}
 		seen[key] = struct{}{}
-		if mutation.Value == nil && mutation.ExpectedRevision <= 0 {
+		if mutation.Value == nil && mutation.ExpectedRevision == "" {
 			return errors.New("module data delete requires an expected revision")
 		}
 	}
@@ -292,7 +299,7 @@ func listModuleData(ctx context.Context, pool sqlstore.Pool, moduleID, namespace
 		return nil, nil, "", errors.New("invalid module data list")
 	}
 	query := `SELECT record_key,payload,payload_version,index_data,revision,expires_at,created_at,updated_at FROM engine_data.records
-		WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key>$5`
+		WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key COLLATE "C">$5`
 	args := []any{moduleID, namespace, scopeType, scopeID, after}
 	if expiredOnly {
 		query += ` AND expires_at IS NOT NULL AND expires_at<=now()`
@@ -317,7 +324,7 @@ func listModuleData(ctx context.Context, pool sqlstore.Pool, moduleID, namespace
 		}
 	}
 	args = append(args, limit+1)
-	query += fmt.Sprintf(` ORDER BY record_key ASC LIMIT $%d`, len(args))
+	query += fmt.Sprintf(` ORDER BY record_key COLLATE "C" ASC LIMIT $%d`, len(args))
 	rows, err := pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, nil, "", err

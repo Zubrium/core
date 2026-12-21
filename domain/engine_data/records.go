@@ -34,7 +34,7 @@ type Record struct {
 	Payload        json.RawMessage
 	PayloadVersion int
 	IndexData      json.RawMessage
-	Revision       int64
+	Revision       Revision
 	ExpiresAt      *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -42,7 +42,7 @@ type Record struct {
 
 type Mutation struct {
 	Key              Key
-	ExpectedRevision int64
+	ExpectedRevision Revision
 	Value            *Value
 }
 
@@ -53,8 +53,8 @@ type ContainmentSelector struct{ Alternatives []json.RawMessage }
 type Repository interface {
 	Get(context.Context, string, Key) (Record, error)
 	GetExpired(context.Context, string, Key) (Record, error)
-	Put(context.Context, string, Key, Value, int64, int, int) (Record, error)
-	Delete(context.Context, string, Key, int64) error
+	Put(context.Context, string, Key, Value, Revision, int, int) (Record, error)
+	Delete(context.Context, string, Key, Revision) error
 	Batch(context.Context, string, []Mutation, int, int, int, int) error
 	List(context.Context, string, string, string, string, string, []ContainmentSelector, int) ([]Key, []Record, string, error)
 	ListExpired(context.Context, string, string, string, string, string, int) ([]Key, []Record, string, error)

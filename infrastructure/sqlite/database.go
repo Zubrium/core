@@ -22,13 +22,15 @@ type Config struct {
 }
 
 type Database struct {
-	SQL      *sql.DB
-	path     string
-	lock     *localstorage.Lock
-	mu       sync.Mutex
-	closed   bool
-	advisory advisoryLocks
-	bus      invalidationBus
+	SQL         *sql.DB
+	path        string
+	busyTimeout time.Duration
+	writerGate  chan struct{}
+	lock        *localstorage.Lock
+	mu          sync.Mutex
+	closed      bool
+	advisory    advisoryLocks
+	bus         invalidationBus
 }
 
 func Open(ctx context.Context, cfg Config) (*Database, error) {
@@ -116,7 +118,7 @@ func open(ctx context.Context, cfg Config, allowCreate bool) (*Database, error) 
 		return nil, err
 	}
 	closeLock = false
-	return &Database{SQL: db, path: cfg.Path, lock: lock, bus: invalidationBus{subscribers: make(map[uint64]chan string)}}, nil
+	return &Database{SQL: db, path: cfg.Path, busyTimeout: cfg.BusyTimeout, writerGate: make(chan struct{}, 1), lock: lock, bus: invalidationBus{subscribers: make(map[uint64]chan string)}}, nil
 }
 
 func sqliteDSN(path string, busyTimeout time.Duration) string {

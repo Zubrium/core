@@ -20,12 +20,20 @@ func (r EngineDataRepository) GetExpired(ctx context.Context, engineID string, k
 	return GetExpiredModuleData(ctx, r.Pool, engineID, key)
 }
 
-func (r EngineDataRepository) Put(ctx context.Context, engineID string, key engine_data.Key, value engine_data.Value, expected int64, maxPayload, maxIndex int) (engine_data.Record, error) {
-	return PutModuleData(ctx, r.Pool, engineID, key, value, expected, maxPayload, maxIndex)
+func (r EngineDataRepository) Put(ctx context.Context, engineID string, key engine_data.Key, value engine_data.Value, expected engine_data.Revision, maxPayload, maxIndex int) (engine_data.Record, error) {
+	n, ok := expected.Persistent()
+	if !ok {
+		return engine_data.Record{}, engine_data.ErrInvalid
+	}
+	return PutModuleData(ctx, r.Pool, engineID, key, value, n, maxPayload, maxIndex)
 }
 
-func (r EngineDataRepository) Delete(ctx context.Context, engineID string, key engine_data.Key, expected int64) error {
-	return DeleteModuleData(ctx, r.Pool, engineID, key, expected)
+func (r EngineDataRepository) Delete(ctx context.Context, engineID string, key engine_data.Key, expected engine_data.Revision) error {
+	n, ok := expected.Persistent()
+	if !ok || n == 0 {
+		return engine_data.ErrInvalid
+	}
+	return DeleteModuleData(ctx, r.Pool, engineID, key, n)
 }
 
 func (r EngineDataRepository) Batch(ctx context.Context, engineID string, mutations []engine_data.Mutation, maxOperations, maxBatchBytes, maxPayload, maxIndex int) error {

@@ -246,7 +246,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, _, err := first.AuthenticateSession(ctx, linkedSession.Token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("session remained usable after its credential was revoked: %v", err)
 	}
-	moduleData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{
+	moduleData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
@@ -255,13 +255,13 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := first.Registry.Register("media-contract-test"); err != nil {
 		t.Fatalf("register second module-data consumer: %v", err)
 	}
-	mediaData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{
+	mediaData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "media", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
 		t.Fatalf("register second scoped module-data capability: %v", err)
 	}
-	if _, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{
+	if _, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"},
 	}}}); err == nil {
 		t.Fatal("Core issued the same module-data capability twice")
@@ -290,16 +290,16 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		return ModuleDataValue{Payload: []byte(`{"state":"` + state + `"}`), PayloadVersion: 1,
 			IndexData: []byte(`{"state":"` + state + `"}`), TTL: ttl}
 	}
-	if _, err := moduleData.Put(ctx, ownerKey, moduleValue("owner-a", 0), 0); err != nil {
+	if _, err := moduleData.Put(ctx, ownerKey, moduleValue("owner-a", 0), ""); err != nil {
 		t.Fatalf("create module-data record owned by first capability: %v", err)
 	}
 	if _, err := mediaData.Get(ctx, ownerKey); !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("second capability read a guessed record in another module namespace: %v", err)
 	}
-	if _, err := mediaData.Put(ctx, ownerKey, moduleValue("forbidden", 0), 0); !errors.Is(err, ErrModuleDataInvalid) {
+	if _, err := mediaData.Put(ctx, ownerKey, moduleValue("forbidden", 0), ""); !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("second capability wrote into another module namespace: %v", err)
 	}
-	if err := mediaData.Delete(ctx, ownerKey, 1); !errors.Is(err, ErrModuleDataInvalid) {
+	if err := mediaData.Delete(ctx, ownerKey, "p:1"); !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("second capability deleted a guessed record in another module namespace: %v", err)
 	}
 	foreignSelector := []ModuleDataSelector{{Field: "state", Operator: SelectorEqual, Values: []any{"owner-a"}}}
@@ -314,16 +314,16 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || decodeOwnerErr != nil || ownerPayload.State != "owner-a" {
 		t.Fatalf("foreign capability changed owner record: payload=%s err=%v decodeErr=%v", ownedRecord.Payload, err, decodeOwnerErr)
 	}
-	staleRecord, err := moduleData.Put(ctx, abaKey, moduleValue("before-delete", 0), 0)
+	staleRecord, err := moduleData.Put(ctx, abaKey, moduleValue("before-delete", 0), "")
 	if err != nil {
 		t.Fatalf("create ABA fixture: %v", err)
 	}
 	if err := moduleData.Delete(ctx, abaKey, staleRecord.Revision); err != nil {
 		t.Fatalf("delete ABA fixture: %v", err)
 	}
-	recreatedRecord, err := moduleData.Put(ctx, abaKey, moduleValue("after-recreate", 0), 0)
-	if err != nil || recreatedRecord.Revision <= staleRecord.Revision {
-		t.Fatalf("recreate did not receive a fresh revision: old=%d new=%d err=%v", staleRecord.Revision, recreatedRecord.Revision, err)
+	recreatedRecord, err := moduleData.Put(ctx, abaKey, moduleValue("after-recreate", 0), "")
+	if err != nil || recreatedRecord.Revision == staleRecord.Revision {
+		t.Fatalf("recreate did not receive a fresh revision: old=%s new=%s err=%v", staleRecord.Revision, recreatedRecord.Revision, err)
 	}
 	if _, err := moduleData.Put(ctx, abaKey, moduleValue("stale-write", 0), staleRecord.Revision); !errors.Is(err, ErrModuleDataConflict) {
 		t.Fatalf("stale CAS write after delete/recreate returned %v", err)
@@ -339,12 +339,12 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || decodeABAErr != nil || currentABARecord.Revision != recreatedRecord.Revision || currentABAPayload.State != "after-recreate" {
 		t.Fatalf("stale ABA operation changed recreated record: record=%+v err=%v decodeErr=%v", currentABARecord, err, decodeABAErr)
 	}
-	createdModuleRecord, err := moduleData.Put(ctx, moduleKey, moduleValue("pending", time.Second), 0)
+	createdModuleRecord, err := moduleData.Put(ctx, moduleKey, moduleValue("pending", time.Second), "")
 	if err != nil {
 		t.Fatalf("create module-data record: %v", err)
 	}
 	for _, key := range pageKeys {
-		if _, err := moduleData.Put(ctx, key, moduleValue("pending", 0), 0); err != nil {
+		if _, err := moduleData.Put(ctx, key, moduleValue("pending", 0), ""); err != nil {
 			t.Fatalf("create module-data pagination fixture: %v", err)
 		}
 	}
@@ -393,18 +393,18 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || expiredCursor != "" || len(expiredKeys) != 1 || expiredKeys[0] != moduleKey || expiredRecords[0].Revision != createdModuleRecord.Revision {
 		t.Fatalf("expired module-data list did not return the bounded cleanup record: keys=%v records=%v cursor=%q err=%v", expiredKeys, expiredRecords, expiredCursor, err)
 	}
-	if _, err := moduleData.Put(ctx, moduleKey, moduleValue("ready", 0), 0); err != nil {
+	if _, err := moduleData.Put(ctx, moduleKey, moduleValue("ready", 0), ""); err != nil {
 		t.Fatalf("expired row was not safely replaceable: %v", err)
 	}
 	currentModuleRecord, err := moduleData.Get(ctx, moduleKey)
-	if err != nil || currentModuleRecord.Revision <= createdModuleRecord.Revision {
-		t.Fatalf("module-data revision did not advance after expiry: created=%d current=%d err=%v", createdModuleRecord.Revision, currentModuleRecord.Revision, err)
+	if err != nil || currentModuleRecord.Revision == createdModuleRecord.Revision {
+		t.Fatalf("module-data revision did not advance after expiry: created=%s current=%s err=%v", createdModuleRecord.Revision, currentModuleRecord.Revision, err)
 	}
 	rollbackValue := moduleValue("should-rollback", 0)
 	changedValue := moduleValue("changed", 0)
 	if err := moduleData.Batch(ctx, []ModuleDataMutation{
 		{Key: moduleKey, ExpectedRevision: currentModuleRecord.Revision, Value: &changedValue},
-		{Key: rollbackKey, ExpectedRevision: 9, Value: &rollbackValue},
+		{Key: rollbackKey, ExpectedRevision: "p:9", Value: &rollbackValue},
 	}); !errors.Is(err, ErrModuleDataConflict) {
 		t.Fatalf("stale module-data batch did not conflict atomically: %v", err)
 	}
@@ -422,7 +422,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := first.Registry.Register(gapsModuleID); err != nil {
 		t.Fatalf("register engine-data gap module: %v", err)
 	}
-	gapsData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{
+	gapsData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "records", ScopeTypes: []string{"global"},
 		Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}},
 	}}})
@@ -461,17 +461,17 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 			}
 		}
 	})
-	unknownCapability := ModuleDataDescriptor{ModuleID: "unknown-engine-data", Namespaces: []ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}}
+	unknownCapability := ModuleDataDescriptor{ModuleID: "unknown-engine-data", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
 	if issued, capErr := first.RegisterDataModule(unknownCapability); !errors.Is(capErr, ErrModuleDataInvalid) || issued != nil {
 		t.Fatalf("unknown engine-data capability was issued: store=%v err=%v", issued, capErr)
 	}
 	oversizedIndex := ModuleDataValue{Payload: []byte(`{"state":"large"}`), PayloadVersion: 1,
 		IndexData: []byte(`{"state":"` + strings.Repeat("x", 1<<16+1) + `"}`)}
-	if _, putErr := gapsData.Put(ctx, gapsKeys[0], oversizedIndex, 0); !errors.Is(putErr, ErrModuleDataLimitExceeded) {
+	if _, putErr := gapsData.Put(ctx, gapsKeys[0], oversizedIndex, ""); !errors.Is(putErr, ErrModuleDataLimitExceeded) {
 		t.Fatalf("oversized index projection was accepted: %v", putErr)
 	}
 	undeclaredIndex := ModuleDataValue{Payload: []byte(`{"state":"x"}`), PayloadVersion: 1, IndexData: []byte(`{"secret":"leak"}`)}
-	if _, putErr := gapsData.Put(ctx, gapsKeys[0], undeclaredIndex, 0); !errors.Is(putErr, ErrModuleDataInvalid) {
+	if _, putErr := gapsData.Put(ctx, gapsKeys[0], undeclaredIndex, ""); !errors.Is(putErr, ErrModuleDataInvalid) {
 		t.Fatalf("undeclared index field was accepted: %v", putErr)
 	}
 	if _, getErr := gapsData.Get(ctx, gapsKeys[0]); !errors.Is(getErr, ErrModuleDataNotFound) {
@@ -499,7 +499,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		}
 	}
 	for _, key := range gapsKeys[6:9] {
-		if _, putErr := gapsData.Put(ctx, key, gapsValue("cursor", 0), 0); putErr != nil {
+		if _, putErr := gapsData.Put(ctx, key, gapsValue("cursor", 0), ""); putErr != nil {
 			t.Fatalf("create cursor stability fixture: %v", putErr)
 		}
 	}
@@ -507,7 +507,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if listErr != nil || len(firstPageKeys) != 1 || len(firstPageRecords) != 1 || cursorAfterFirst == "" || cursorAfterFirst != firstPageKeys[0].RecordKey {
 		t.Fatalf("first keyset page did not return one bounded row: keys=%v records=%d cursor=%q err=%v", firstPageKeys, len(firstPageRecords), cursorAfterFirst, listErr)
 	}
-	if _, putErr := gapsData.Put(ctx, gapsKeys[9], gapsValue("cursor", 0), 0); putErr != nil {
+	if _, putErr := gapsData.Put(ctx, gapsKeys[9], gapsValue("cursor", 0), ""); putErr != nil {
 		t.Fatalf("insert a record before the active cursor: %v", putErr)
 	}
 	seenCursorKeys := map[string]bool{firstPageKeys[0].RecordKey: true}
@@ -524,10 +524,10 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if len(seenCursorKeys) != 3 {
 		t.Fatalf("keyset pagination lost stable rows: seen=%v", seenCursorKeys)
 	}
-	if _, putErr := gapsData.Put(ctx, gapsKeys[1], gapsValue("expired", 50*time.Millisecond), 0); putErr != nil {
+	if _, putErr := gapsData.Put(ctx, gapsKeys[1], gapsValue("expired", 50*time.Millisecond), ""); putErr != nil {
 		t.Fatalf("create TTL cleanup fixture: %v", putErr)
 	}
-	if _, putErr := gapsData.Put(ctx, gapsKeys[2], gapsValue("active", 0), 0); putErr != nil {
+	if _, putErr := gapsData.Put(ctx, gapsKeys[2], gapsValue("active", 0), ""); putErr != nil {
 		t.Fatalf("create active TTL neighbor: %v", putErr)
 	}
 	time.Sleep(80 * time.Millisecond)
@@ -563,7 +563,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, getErr := gapsData.Get(ctx, gapsKeys[2]); getErr != nil {
 		t.Fatalf("TTL cleanup removed a live engine record: %v", getErr)
 	}
-	casGapRecord, putErr := gapsData.Put(ctx, gapsKeys[3], gapsValue("cas-1", 0), 0)
+	casGapRecord, putErr := gapsData.Put(ctx, gapsKeys[3], gapsValue("cas-1", 0), "")
 	if putErr != nil {
 		t.Fatalf("create CAS revision fixture: %v", putErr)
 	}
@@ -588,8 +588,9 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatalf("rolled-back revision was reused: before=%d after=%d err=%v", sequenceBefore, sequenceAfter, err)
 	}
 	casUpdated, putErr := gapsData.Put(ctx, gapsKeys[3], gapsValue("cas-2", 0), casGapRecord.Revision)
-	if putErr != nil || casUpdated.Revision <= sequenceAfter {
-		t.Fatalf("next successful CAS did not advance past the rolled-back revision: revision=%d sequence=%d err=%v", casUpdated.Revision, sequenceAfter, putErr)
+	revisionAfter, validRevision := casUpdated.Revision.Persistent()
+	if putErr != nil || !validRevision || revisionAfter <= sequenceAfter {
+		t.Fatalf("next successful CAS did not advance past the rolled-back revision: revision=%d sequence=%d err=%v", revisionAfter, sequenceAfter, putErr)
 	}
 	if _, putErr := gapsData.Put(ctx, gapsKeys[3], gapsValue("stale", 0), casGapRecord.Revision); !errors.Is(putErr, ErrModuleDataConflict) {
 		t.Fatalf("stale CAS update after rollback returned %v", putErr)
@@ -597,14 +598,14 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if deleteErr := gapsData.Delete(ctx, gapsKeys[3], casGapRecord.Revision); !errors.Is(deleteErr, ErrModuleDataConflict) {
 		t.Fatalf("stale CAS delete after rollback returned %v", deleteErr)
 	}
-	batchGapRecord, putErr := gapsData.Put(ctx, gapsKeys[4], gapsValue("before", 0), 0)
+	batchGapRecord, putErr := gapsData.Put(ctx, gapsKeys[4], gapsValue("before", 0), "")
 	if putErr != nil {
 		t.Fatalf("create batch atomicity fixture: %v", putErr)
 	}
 	batchChanged := gapsValue("after", 0)
 	if batchErr := gapsData.Batch(ctx, []ModuleDataMutation{
 		{Key: gapsKeys[4], ExpectedRevision: batchGapRecord.Revision, Value: &batchChanged},
-		{Key: gapsKeys[5], ExpectedRevision: 9, Value: &batchChanged},
+		{Key: gapsKeys[5], ExpectedRevision: "p:9", Value: &batchChanged},
 	}); !errors.Is(batchErr, ErrModuleDataConflict) {
 		t.Fatalf("stale batch mutation did not conflict atomically: %v", batchErr)
 	}
@@ -614,7 +615,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	batchDecodeErr := json.Unmarshal(batchCurrent.Payload, &batchPayload)
 	if getErr != nil || batchDecodeErr != nil || batchPayload.State != "before" || batchCurrent.Revision != batchGapRecord.Revision {
-		t.Fatalf("failed batch leaked a partial update: payload=%s revision=%d err=%v decodeErr=%v", batchCurrent.Payload, batchCurrent.Revision, getErr, batchDecodeErr)
+		t.Fatalf("failed batch leaked a partial update: payload=%s revision=%s err=%v decodeErr=%v", batchCurrent.Payload, batchCurrent.Revision, getErr, batchDecodeErr)
 	}
 	if batchErr := gapsData.Batch(ctx, []ModuleDataMutation{
 		{Key: gapsKeys[4], ExpectedRevision: batchCurrent.Revision, Value: &batchChanged},
@@ -1651,7 +1652,7 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 		"EphemeralSessionCapacity": 1024,
 		"SessionIdleTTL":           8 * time.Hour,
 		"SessionAbsoluteTTL":       7 * 24 * time.Hour,
-		"ModuleData":               ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
+		"ModuleData":               ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}
 	for name, data := range values {
 		setRuntimeConfigField(t, &cfg, name, data)

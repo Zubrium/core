@@ -77,7 +77,7 @@ func TestRuntimeRejectsPoolTooSmallForStagedStreaming(t *testing.T) {
 		MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Minute, MaintenanceTimeout: time.Second,
 		PendingTTL: time.Hour, MaintenanceBatchSize: 10,
-		ModuleData: ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20,
+		ModuleData: ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20,
 			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}
 	if err := validateRuntimeConfig(cfg); err == nil {

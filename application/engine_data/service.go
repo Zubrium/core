@@ -48,7 +48,15 @@ type SelectorField struct {
 	MaxValues int
 }
 
+type StorageMode string
+
+const (
+	StoragePersistent StorageMode = "persistent"
+	StorageEphemeral  StorageMode = "ephemeral"
+)
+
 type ModuleDataNamespace struct {
+	Mode       StorageMode
 	Name       string
 	ScopeTypes []string
 	Fields     map[string]SelectorField
@@ -60,14 +68,16 @@ type ModuleDataDescriptor struct {
 }
 
 type ModuleDataLimits struct {
-	MaxPayloadBytes    int
-	MaxIndexBytes      int
-	MaxBatchBytes      int
-	MaxPageBytes       int
-	MaxSelectors       int
-	MaxSelectorValues  int
-	MaxPageSize        int
-	MaxBatchOperations int
+	MaxEphemeralRecords int
+	MaxEphemeralBytes   int64
+	MaxPayloadBytes     int
+	MaxIndexBytes       int
+	MaxBatchBytes       int
+	MaxPageBytes        int
+	MaxSelectors        int
+	MaxSelectorValues   int
+	MaxPageSize         int
+	MaxBatchOperations  int
 }
 
 type ModuleDataKey = domainengine.Key
@@ -87,6 +97,7 @@ type ModuleDataSelector struct {
 type moduleDataNamespace struct {
 	scopes map[string]struct{}
 	fields map[string]SelectorField
+	mode   StorageMode
 }
 
 // Store is a capability bound to one registered owner ID and its
@@ -95,20 +106,21 @@ type Store struct {
 	moduleID   string
 	namespaces map[string]moduleDataNamespace
 	repository domainengine.Repository
+	ephemeral  domainengine.Repository
 	limits     ModuleDataLimits
 }
 
 // NewStore creates one owner-scoped capability after its contract has been
 // registered by the Core composition root.
-func NewStore(repository domainengine.Repository, descriptor ModuleDataDescriptor, limits ModuleDataLimits) (*Store, error) {
-	if repository == nil {
+func NewStore(repository, ephemeral domainengine.Repository, descriptor ModuleDataDescriptor, limits ModuleDataLimits) (*Store, error) {
+	if repository == nil || ephemeral == nil {
 		return nil, ErrModuleDataUnavailable
 	}
 	namespaces, err := validateModuleDataDescriptor(descriptor, limits)
 	if err != nil {
 		return nil, err
 	}
-	return &Store{moduleID: descriptor.ModuleID, namespaces: namespaces, repository: repository, limits: limits}, nil
+	return &Store{moduleID: descriptor.ModuleID, namespaces: namespaces, repository: repository, ephemeral: ephemeral, limits: limits}, nil
 }
 
 func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits ModuleDataLimits) (map[string]moduleDataNamespace, error) {
@@ -117,7 +129,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 	}
 	result := make(map[string]moduleDataNamespace, len(descriptor.Namespaces))
 	for _, namespace := range descriptor.Namespaces {
-		if len(namespace.Name) > 255 || !moduleNamespacePattern.MatchString(namespace.Name) || len(namespace.ScopeTypes) == 0 {
+		if namespace.Mode != StoragePersistent && namespace.Mode != StorageEphemeral || len(namespace.Name) > 255 || !moduleNamespacePattern.MatchString(namespace.Name) || len(namespace.ScopeTypes) == 0 {
 			return nil, ErrModuleDataInvalid
 		}
 		if _, exists := result[namespace.Name]; exists {
@@ -140,13 +152,13 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			fields[name] = field
 		}
-		result[namespace.Name] = moduleDataNamespace{scopes: scopes, fields: fields}
+		result[namespace.Name] = moduleDataNamespace{scopes: scopes, fields: fields, mode: namespace.Mode}
 	}
 	return result, nil
 }
 
 func validModuleDataLimits(limits ModuleDataLimits) bool {
-	return limits.MaxPayloadBytes > 0 && limits.MaxPayloadBytes <= 16<<20 &&
+	return limits.MaxEphemeralRecords > 0 && limits.MaxEphemeralRecords <= 1000000 && limits.MaxEphemeralBytes > 0 && limits.MaxEphemeralBytes <= 1<<40 && limits.MaxPayloadBytes > 0 && limits.MaxPayloadBytes <= 16<<20 &&
 		limits.MaxIndexBytes > 0 && limits.MaxIndexBytes <= 1<<20 &&
 		limits.MaxBatchBytes >= limits.MaxPayloadBytes+limits.MaxIndexBytes && limits.MaxBatchBytes <= 256<<20 &&
 		limits.MaxPageBytes >= moduleDataRecordMemoryBound(limits) && limits.MaxPageBytes <= 64<<20 &&
@@ -201,6 +213,17 @@ func validSelectorField(field SelectorField, maxValues int) bool {
 		return field.MaxValues > 0 && field.MaxValues <= maxValues
 	default:
 		return false
+	}
+}
+
+func (s *Store) repo(namespace string) domainengine.Repository {
+	switch s.namespaces[namespace].mode {
+	case StorageEphemeral:
+		return s.ephemeral
+	case StoragePersistent:
+		return s.repository
+	default:
+		return nil
 	}
 }
 
@@ -262,7 +285,7 @@ func (s *Store) Get(ctx context.Context, key ModuleDataKey) (ModuleDataRecord, e
 	if !s.validateKey(key) {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
-	record, err := s.repository.Get(ctx, s.moduleID, domainengine.Key(key))
+	record, err := s.repo(key.Namespace).Get(ctx, s.moduleID, domainengine.Key(key))
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
 
@@ -272,25 +295,25 @@ func (s *Store) GetExpired(ctx context.Context, key ModuleDataKey) (ModuleDataRe
 	if !s.validateKey(key) {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
-	record, err := s.repository.GetExpired(ctx, s.moduleID, domainengine.Key(key))
+	record, err := s.repo(key.Namespace).GetExpired(ctx, s.moduleID, domainengine.Key(key))
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
 
-func (s *Store) Put(ctx context.Context, key ModuleDataKey, value ModuleDataValue, expectedRevision int64) (ModuleDataRecord, error) {
-	if !s.validateKey(key) || expectedRevision < 0 {
+func (s *Store) Put(ctx context.Context, key ModuleDataKey, value ModuleDataValue, expectedRevision domainengine.Revision) (ModuleDataRecord, error) {
+	if !s.validateKey(key) || !expectedRevision.Valid() {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
 	converted, _, err := s.validateValue(key, value)
 	if err != nil {
 		return ModuleDataRecord{}, err
 	}
-	row, err := s.repository.Put(ctx, s.moduleID, domainengine.Key(key), converted,
+	row, err := s.repo(key.Namespace).Put(ctx, s.moduleID, domainengine.Key(key), converted,
 		expectedRevision, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes)
 	return ModuleDataRecord(row), moduleDataStoreError(err)
 }
 
 func (s *Store) validateValue(key ModuleDataKey, value ModuleDataValue) (domainengine.Value, int, error) {
-	if value.TTL < 0 || value.PayloadVersion <= 0 || value.PayloadVersion > 1<<31-1 || len(value.Payload) == 0 {
+	if value.TTL < 0 || (s.namespaces[key.Namespace].mode == StorageEphemeral && value.TTL <= 0) || value.PayloadVersion <= 0 || value.PayloadVersion > 1<<31-1 || len(value.Payload) == 0 {
 		return domainengine.Value{}, 0, ErrModuleDataInvalid
 	}
 	if len(value.Payload) > s.limits.MaxPayloadBytes || len(value.IndexData) > s.limits.MaxIndexBytes {
@@ -313,11 +336,11 @@ func (s *Store) validateValue(key ModuleDataKey, value ModuleDataValue) (domaine
 	}, payloadBytes + indexBytes, nil
 }
 
-func (s *Store) Delete(ctx context.Context, key ModuleDataKey, expectedRevision int64) error {
-	if !s.validateKey(key) || expectedRevision <= 0 {
+func (s *Store) Delete(ctx context.Context, key ModuleDataKey, expectedRevision domainengine.Revision) error {
+	if !s.validateKey(key) || expectedRevision == "" || !expectedRevision.Valid() {
 		return ErrModuleDataInvalid
 	}
-	return moduleDataStoreError(s.repository.Delete(ctx, s.moduleID, domainengine.Key(key), expectedRevision))
+	return moduleDataStoreError(s.repo(key.Namespace).Delete(ctx, s.moduleID, domainengine.Key(key), expectedRevision))
 }
 
 func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error {
@@ -333,7 +356,7 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 	converted := make([]domainengine.Mutation, 0, len(mutations))
 	batchBytes := 0
 	for _, mutation := range mutations {
-		if !s.validateKey(mutation.Key) || mutation.ExpectedRevision < 0 {
+		if !s.validateKey(mutation.Key) || !mutation.ExpectedRevision.Valid() {
 			return ErrModuleDataInvalid
 		}
 		var value *domainengine.Value
@@ -350,7 +373,7 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 		}
 		converted = append(converted, domainengine.Mutation{Key: domainengine.Key(mutation.Key), ExpectedRevision: mutation.ExpectedRevision, Value: value})
 	}
-	return moduleDataStoreError(s.repository.Batch(ctx, s.moduleID, converted, s.limits.MaxBatchOperations,
+	return moduleDataStoreError(s.repo(mutations[0].Key.Namespace).Batch(ctx, s.moduleID, converted, s.limits.MaxBatchOperations,
 		s.limits.MaxBatchBytes, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes))
 }
 
@@ -366,10 +389,10 @@ func validateModuleDataBatch(mutations []ModuleDataMutation) error {
 	seen := make(map[ModuleDataKey]struct{}, len(mutations))
 	for _, mutation := range mutations {
 		key := mutation.Key
-		if key.Namespace != first.Namespace || mutation.ExpectedRevision < 0 {
+		if key.Namespace != first.Namespace || !mutation.ExpectedRevision.Valid() {
 			return ErrModuleDataInvalid
 		}
-		if mutation.Value == nil && mutation.ExpectedRevision == 0 {
+		if mutation.Value == nil && mutation.ExpectedRevision == "" {
 			return ErrModuleDataInvalid
 		}
 		if _, duplicate := seen[key]; duplicate {
@@ -399,7 +422,7 @@ func (s *Store) List(ctx context.Context, namespaceName, scopeType, scopeID, aft
 	if boundedLimit < 1 {
 		return nil, nil, "", ErrModuleDataInvalid
 	}
-	keys, rows, next, err := s.repository.List(ctx, s.moduleID, namespaceName, scopeType, scopeID, after, containment, boundedLimit)
+	keys, rows, next, err := s.repo(namespaceName).List(ctx, s.moduleID, namespaceName, scopeType, scopeID, after, containment, boundedLimit)
 	if err != nil {
 		return nil, nil, "", moduleDataStoreError(err)
 	}
@@ -424,7 +447,7 @@ func (s *Store) ListExpired(ctx context.Context, namespaceName, scopeType, scope
 	if boundedLimit < 1 {
 		return nil, nil, "", ErrModuleDataInvalid
 	}
-	keys, rows, next, err := s.repository.ListExpired(ctx, s.moduleID, namespaceName, scopeType, scopeID, after, boundedLimit)
+	keys, rows, next, err := s.repo(namespaceName).ListExpired(ctx, s.moduleID, namespaceName, scopeType, scopeID, after, boundedLimit)
 	if err != nil {
 		return nil, nil, "", moduleDataStoreError(err)
 	}

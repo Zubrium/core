@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	appengine "github.com/Zubrium/core/application/engine_data"
+	"github.com/Zubrium/core/domain/engine_data"
 )
 
 var (
@@ -33,6 +34,19 @@ const (
 )
 
 type SelectorField = appengine.SelectorField
+type ModuleDataStorageMode = appengine.StorageMode
+
+const (
+	ModuleDataPersistent = appengine.StoragePersistent
+	ModuleDataEphemeral  = appengine.StorageEphemeral
+)
+
+type ModuleDataRevision = engine_data.Revision
+
+func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
+	return engine_data.PersistentRevision(n)
+}
+
 type ModuleDataNamespace = appengine.ModuleDataNamespace
 type ModuleDataDescriptor = appengine.ModuleDataDescriptor
 type ModuleDataLimits = appengine.ModuleDataLimits
@@ -72,7 +86,7 @@ func (r *Runtime) RegisterDataModule(descriptor ModuleDataDescriptor) (*ModuleDa
 	if _, exists := r.moduleData[descriptor.ModuleID]; exists {
 		return nil, ErrModuleDataCapabilityIssued
 	}
-	store, err := appengine.NewStore(r.engineDataRepository, descriptor, r.moduleDataLimits)
+	store, err := appengine.NewStore(r.engineDataRepository, r.engineDataMemory, descriptor, r.moduleDataLimits)
 	if err != nil {
 		return nil, err
 	}

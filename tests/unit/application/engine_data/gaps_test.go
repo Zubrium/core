@@ -13,9 +13,9 @@ import (
 )
 
 func newGapsStore(repository domainengine.Repository) *Store {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	store, err := NewStore(repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{
+	store, err := NewStore(repository, repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent,
 		Name: "records", ScopeTypes: []string{"global"},
 		Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}},
 	}}}, limits)
@@ -63,15 +63,15 @@ func (r *countingGapsRepository) Get(context.Context, string, domainengine.Key) 
 
 func (r *countingGapsRepository) GetExpired(context.Context, string, domainengine.Key) (domainengine.Record, error) {
 	r.expiredCalls++
-	return domainengine.Record{Revision: 77, Payload: json.RawMessage(`{"state":"expired"}`)}, nil
+	return domainengine.Record{Revision: "p:77", Payload: json.RawMessage(`{"state":"expired"}`)}, nil
 }
 
-func (r *countingGapsRepository) Put(context.Context, string, domainengine.Key, domainengine.Value, int64, int, int) (domainengine.Record, error) {
+func (r *countingGapsRepository) Put(context.Context, string, domainengine.Key, domainengine.Value, domainengine.Revision, int, int) (domainengine.Record, error) {
 	r.putCalls++
-	return domainengine.Record{Revision: 42}, nil
+	return domainengine.Record{Revision: "p:42"}, nil
 }
 
-func (r *countingGapsRepository) Delete(context.Context, string, domainengine.Key, int64) error {
+func (r *countingGapsRepository) Delete(context.Context, string, domainengine.Key, domainengine.Revision) error {
 	r.deleteCalls++
 	return nil
 }
@@ -91,7 +91,7 @@ func (r *countingGapsRepository) ListExpired(_ context.Context, _, namespace, sc
 	r.expiredCalls++
 	r.listNamespace, r.listScopeType, r.listScopeID, r.listAfter, r.listLimit = namespace, scopeType, scopeID, after, limit
 	return []domainengine.Key{{Namespace: namespace, ScopeType: scopeType, ScopeID: scopeID, RecordKey: "expired"}},
-		[]domainengine.Record{{Revision: 77}}, "", nil
+		[]domainengine.Record{{Revision: "p:77"}}, "", nil
 }
 
 func gapsKey(record string) ModuleDataKey {
@@ -131,17 +131,17 @@ func TestStoreListFailsClosedOnMalformedRepositoryPage(t *testing.T) {
 func TestStoreCASAndDeleteValidateRevisionBeforeRepository(t *testing.T) {
 	repository := &countingGapsRepository{}
 	store := newGapsStore(repository)
-	if _, err := store.Put(context.Background(), gapsKey("a"), ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1}, -1); !errors.Is(err, ErrModuleDataInvalid) {
+	if _, err := store.Put(context.Background(), gapsKey("a"), ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1}, "invalid"); !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("negative CAS revision returned %v", err)
 	}
 	if repository.putCalls != 0 {
 		t.Fatalf("negative CAS revision reached the repository %d times", repository.putCalls)
 	}
-	created, err := store.Put(context.Background(), gapsKey("a"), ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1}, 0)
-	if err != nil || created.Revision != 42 || repository.putCalls != 1 {
+	created, err := store.Put(context.Background(), gapsKey("a"), ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1}, "")
+	if err != nil || created.Revision != "p:42" || repository.putCalls != 1 {
 		t.Fatalf("create CAS did not pass through repository revision: record=%+v err=%v writes=%d", created, err, repository.putCalls)
 	}
-	if err := store.Delete(context.Background(), gapsKey("a"), 0); !errors.Is(err, ErrModuleDataInvalid) {
+	if err := store.Delete(context.Background(), gapsKey("a"), ""); !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("delete without a positive revision returned %v", err)
 	}
 	if repository.deleteCalls != 0 {
@@ -175,8 +175,8 @@ func TestStoreBatchRejectsDuplicatesAndInvalidDeletesBeforeRepository(t *testing
 	store := newGapsStore(repository)
 	value := ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1}
 	if err := store.Batch(context.Background(), []ModuleDataMutation{
-		{Key: gapsKey("a"), ExpectedRevision: 1, Value: &value},
-		{Key: gapsKey("a"), ExpectedRevision: 2, Value: &value},
+		{Key: gapsKey("a"), ExpectedRevision: "p:1", Value: &value},
+		{Key: gapsKey("a"), ExpectedRevision: "p:2", Value: &value},
 	}); !errors.Is(err, ErrModuleDataInvalid) || repository.batchCalls != 0 {
 		t.Fatalf("duplicate batch keys reached the repository: calls=%d err=%v", repository.batchCalls, err)
 	}
@@ -184,8 +184,8 @@ func TestStoreBatchRejectsDuplicatesAndInvalidDeletesBeforeRepository(t *testing
 		t.Fatalf("delete without a revision reached the repository: calls=%d err=%v", repository.batchCalls, err)
 	}
 	if err := store.Batch(context.Background(), []ModuleDataMutation{
-		{Key: gapsKey("a"), ExpectedRevision: 1, Value: &value},
-		{Key: gapsKey("b"), ExpectedRevision: 9},
+		{Key: gapsKey("a"), ExpectedRevision: "p:1", Value: &value},
+		{Key: gapsKey("b"), ExpectedRevision: "p:9"},
 	}); !errors.Is(err, ErrModuleDataConflict) || repository.batchCalls != 1 {
 		t.Fatalf("stale batch mutation did not propagate as a conflict: calls=%d err=%v", repository.batchCalls, err)
 	}
@@ -198,7 +198,7 @@ func TestStoreTTLUsesSeparateCleanupPaths(t *testing.T) {
 		t.Fatalf("normal read did not conceal the expired record: get=%d expired=%d err=%v", repository.getCalls, repository.expiredCalls, err)
 	}
 	expired, err := store.GetExpired(context.Background(), gapsKey("expired"))
-	if err != nil || expired.Revision != 77 || repository.expiredCalls != 1 {
+	if err != nil || expired.Revision != "p:77" || repository.expiredCalls != 1 {
 		t.Fatalf("cleanup read could not inspect the expired record: record=%+v err=%v reads=%d", expired, err, repository.expiredCalls)
 	}
 	if err := store.Delete(context.Background(), gapsKey("expired"), expired.Revision); err != nil || repository.deleteCalls != 1 {
@@ -209,13 +209,13 @@ func TestStoreTTLUsesSeparateCleanupPaths(t *testing.T) {
 		t.Fatalf("normal list exposed an expired record: keys=%v records=%v err=%v", keys, records, err)
 	}
 	expiredKeys, expiredRecords, _, err := store.ListExpired(context.Background(), "records", "global", "global", "", 10)
-	if err != nil || len(expiredKeys) != 1 || len(expiredRecords) != 1 || expiredKeys[0].RecordKey != "expired" || expiredRecords[0].Revision != 77 {
+	if err != nil || len(expiredKeys) != 1 || len(expiredRecords) != 1 || expiredKeys[0].RecordKey != "expired" || expiredRecords[0].Revision != "p:77" {
 		t.Fatalf("cleanup list did not return the expired revision: keys=%v records=%v err=%v", expiredKeys, expiredRecords, err)
 	}
 }
 
 func TestStoreRegistrationAndErrorsDoNotLeakIdentityOrPayload(t *testing.T) {
-	if _, err := NewStore(nil, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}}, ModuleDataLimits{
+	if _, err := NewStore(nil, nil, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: "records", ScopeTypes: []string{"global"}}}}, ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20,
 		MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10,
 	}); !errors.Is(err, ErrModuleDataUnavailable) {

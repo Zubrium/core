@@ -19,7 +19,7 @@ type recordingEngineDataRepository struct {
 	batchCalls int
 }
 
-func (r *recordingEngineDataRepository) Put(_ context.Context, _ string, _ domainengine.Key, _ domainengine.Value, _ int64, _, _ int) (domainengine.Record, error) {
+func (r *recordingEngineDataRepository) Put(_ context.Context, _ string, _ domainengine.Key, _ domainengine.Value, _ domainengine.Revision, _, _ int) (domainengine.Record, error) {
 	r.putCalls++
 	return domainengine.Record{}, nil
 }
@@ -30,15 +30,15 @@ func (r *recordingEngineDataRepository) Batch(context.Context, string, []domaine
 }
 
 func TestStoreRejectsNonObjectPayloadBeforeRepositoryWrite(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	repository := &recordingEngineDataRepository{}
-	store, err := NewStore(repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}}, limits)
+	store, err := NewStore(repository, repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: "records", ScopeTypes: []string{"global"}}}}, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = store.Put(context.Background(), ModuleDataKey{Namespace: "records", ScopeType: "global", ScopeID: "all", RecordKey: "session"},
-		ModuleDataValue{Payload: json.RawMessage(`[]`), PayloadVersion: 1}, 0)
+		ModuleDataValue{Payload: json.RawMessage(`[]`), PayloadVersion: 1}, "")
 	if !errors.Is(err, ErrModuleDataInvalid) {
 		t.Fatalf("non-object engine payload returned %v", err)
 	}
@@ -46,18 +46,18 @@ func TestStoreRejectsNonObjectPayloadBeforeRepositoryWrite(t *testing.T) {
 		t.Fatalf("invalid payload reached repository %d times", repository.putCalls)
 	}
 	_, err = store.Put(context.Background(), ModuleDataKey{Namespace: "records", ScopeType: "global", ScopeID: "all", RecordKey: "version"},
-		ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1 << 31}, 0)
+		ModuleDataValue{Payload: json.RawMessage(`{}`), PayloadVersion: 1 << 31}, "")
 	if !errors.Is(err, ErrModuleDataInvalid) || repository.putCalls != 0 {
 		t.Fatalf("unrepresentable payload version reached the repository: error=%v writes=%d", err, repository.putCalls)
 	}
 }
 
 func TestStoreAcceptsDottedEngineIdentifiers(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	store, err := NewStore(&recordingEngineDataRepository{}, ModuleDataDescriptor{
+	store, err := NewStore(&recordingEngineDataRepository{}, &recordingEngineDataRepository{}, ModuleDataDescriptor{
 		ModuleID:   "engine.example",
-		Namespaces: []ModuleDataNamespace{{Name: "uploads/sessions", ScopeTypes: []string{"principal"}}},
+		Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: "uploads/sessions", ScopeTypes: []string{"principal"}}},
 	}, limits)
 	if err != nil || store == nil || store.moduleID != "engine.example" {
 		t.Fatalf("valid dotted engine identifier was rejected: store=%+v err=%v", store, err)
@@ -65,10 +65,10 @@ func TestStoreAcceptsDottedEngineIdentifiers(t *testing.T) {
 }
 
 func TestStoreRejectsBatchAboveNormalizedByteBudgetBeforeRepositoryWrite(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 64, MaxIndexBytes: 64, MaxBatchBytes: 128, MaxPageBytes: 1152,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 64, MaxIndexBytes: 64, MaxBatchBytes: 128, MaxPageBytes: 1152,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	repository := &recordingEngineDataRepository{}
-	store, err := NewStore(repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}}, limits)
+	store, err := NewStore(repository, repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: "records", ScopeTypes: []string{"global"}}}}, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func TestStoreRejectsBatchAboveNormalizedByteBudgetBeforeRepositoryWrite(t *test
 }
 
 func TestModuleDataRegistrationRejectsDuplicateAndUnboundedDescriptors(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{
-		{Name: "uploads/sessions", ScopeTypes: []string{"principal"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}}},
-		{Name: "uploads/sessions", ScopeTypes: []string{"principal"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}}},
+		{Mode: StoragePersistent, Name: "uploads/sessions", ScopeTypes: []string{"principal"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}}},
+		{Mode: StoragePersistent, Name: "uploads/sessions", ScopeTypes: []string{"principal"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}}},
 	}}
 	if _, err := validateModuleDataDescriptor(descriptor, limits); err == nil {
 		t.Fatal("duplicate module namespace was accepted")
@@ -102,15 +102,15 @@ func TestModuleDataRegistrationRejectsDuplicateAndUnboundedDescriptors(t *testin
 }
 
 func TestModuleDataNamespaceSegmentsAreWellFormed(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	for _, name := range []string{"uploads/sessions", "feature-files/v1"} {
-		descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: name, ScopeTypes: []string{"global"}}}}
+		descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: name, ScopeTypes: []string{"global"}}}}
 		if _, err := validateModuleDataDescriptor(descriptor, limits); err != nil {
 			t.Errorf("valid namespace %q rejected: %v", name, err)
 		}
 	}
 	for _, name := range []string{"uploads/", "uploads//sessions", "uploads/_private", "uploads/Session", "/uploads", strings.Repeat("a", 256)} {
-		descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Name: name, ScopeTypes: []string{"global"}}}}
+		descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: name, ScopeTypes: []string{"global"}}}}
 		if _, err := validateModuleDataDescriptor(descriptor, limits); err == nil {
 			t.Errorf("malformed namespace %q accepted", name)
 		}
@@ -118,7 +118,7 @@ func TestModuleDataNamespaceSegmentsAreWellFormed(t *testing.T) {
 }
 
 func TestModuleDataPageLimitBoundsPayloadAndIndexMemory(t *testing.T) {
-	limits := ModuleDataLimits{
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20,
 		MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 3 << 20, MaxPageBytes: 5 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 100, MaxBatchOperations: 10,
 	}
@@ -136,7 +136,7 @@ func TestModuleDataPageLimitBoundsPayloadAndIndexMemory(t *testing.T) {
 }
 
 func TestModuleDataLimitAccessorsAndSelectorNumberNormalization(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	store := &Store{limits: limits}
 	if store.MaxPageSize() != limits.MaxPageSize || store.MaxBatchSize() != limits.MaxBatchOperations ||
@@ -170,7 +170,7 @@ func TestModuleDataLimitAccessorsAndSelectorNumberNormalization(t *testing.T) {
 }
 
 func TestModuleDataLimitsRequireCapacityForOneMaximumRecord(t *testing.T) {
-	limits := ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 5119,
+	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 5119,
 		MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	if validModuleDataLimits(limits) {
 		t.Fatal("batch limit smaller than one maximum payload and index was accepted")
@@ -261,23 +261,23 @@ func TestModuleDataSelectorsShareOneAggregateSizeBudget(t *testing.T) {
 func TestModuleDataBatchMaySpanScopesWithinOneNamespace(t *testing.T) {
 	base := ModuleDataKey{Namespace: "engine.example", ScopeType: "global", ScopeID: "global", RecordKey: "session:a"}
 	valid := []ModuleDataMutation{
-		{Key: base, ExpectedRevision: 1},
-		{Key: ModuleDataKey{Namespace: "engine.example", ScopeType: "global", ScopeID: "global", RecordKey: "session:b"}, ExpectedRevision: 2},
+		{Key: base, ExpectedRevision: "p:1"},
+		{Key: ModuleDataKey{Namespace: "engine.example", ScopeType: "global", ScopeID: "global", RecordKey: "session:b"}, ExpectedRevision: "p:2"},
 	}
 	if err := validateModuleDataBatch(valid); err != nil {
 		t.Fatalf("same-scope batch rejected: %v", err)
 	}
 	multiScope := []ModuleDataMutation{
-		{Key: base, ExpectedRevision: 0, Value: &ModuleDataValue{}},
-		{Key: ModuleDataKey{Namespace: "engine.example", ScopeType: "page_snapshot", ScopeID: "snapshot-1", RecordKey: "page-selections/en-US"}, ExpectedRevision: 0, Value: &ModuleDataValue{}},
+		{Key: base, ExpectedRevision: "", Value: &ModuleDataValue{}},
+		{Key: ModuleDataKey{Namespace: "engine.example", ScopeType: "page_snapshot", ScopeID: "snapshot-1", RecordKey: "page-selections/en-US"}, ExpectedRevision: "", Value: &ModuleDataValue{}},
 	}
 	if err := validateModuleDataBatch(multiScope); err != nil {
 		t.Fatalf("same-namespace multi-scope batch rejected: %v", err)
 	}
 	invalid := [][]ModuleDataMutation{
-		{valid[0], {Key: ModuleDataKey{Namespace: "other", ScopeType: "global", ScopeID: "global", RecordKey: "x"}, ExpectedRevision: 0}},
+		{valid[0], {Key: ModuleDataKey{Namespace: "other", ScopeType: "global", ScopeID: "global", RecordKey: "x"}, ExpectedRevision: ""}},
 		{valid[0], valid[0]},
-		{{Key: base, ExpectedRevision: 0}},
+		{{Key: base, ExpectedRevision: ""}},
 	}
 	for i, batch := range invalid {
 		if err := validateModuleDataBatch(batch); err == nil {

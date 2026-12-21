@@ -123,11 +123,11 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 		_, _ = pool.Exec(cleanup, `DELETE FROM engine_data.records WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key LIKE $5`,
 			moduleID, namespace, scopeType, scopeID, "qa-%")
 	})
-	limits := appengine.ModuleDataLimits{MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192,
+	limits := appengine.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192,
 		MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	store, err := appengine.NewStore(EngineDataRepository{Pool: relational}, appengine.ModuleDataDescriptor{
+	store, err := appengine.NewStore(EngineDataRepository{Pool: relational}, EngineDataRepository{Pool: relational}, appengine.ModuleDataDescriptor{
 		ModuleID: moduleID,
-		Namespaces: []appengine.ModuleDataNamespace{{
+		Namespaces: []appengine.ModuleDataNamespace{{Mode: appengine.StoragePersistent,
 			Name: namespace, ScopeTypes: []string{scopeType},
 			Fields: map[string]appengine.SelectorField{"state": {Type: appengine.SelectorString}, "tags": {Type: appengine.SelectorStringArray, MaxValues: 4}},
 		}},
@@ -143,13 +143,13 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 			IndexData: []byte(`{"state":"` + state + `","tags":["alpha"]}`), TTL: ttl}
 	}
 
-	created, err := store.Put(ctx, qaKey("cas"), qaValue("one", 0), 0)
-	if err != nil || created.Revision <= 0 {
+	created, err := store.Put(ctx, qaKey("cas"), qaValue("one", 0), "")
+	if err != nil || created.Revision == "" {
 		t.Fatalf("persisted create failed: record=%+v err=%v", created, err)
 	}
 	updated, err := store.Put(ctx, qaKey("cas"), qaValue("two", 0), created.Revision)
-	if err != nil || updated.Revision <= created.Revision {
-		t.Fatalf("persisted CAS update did not advance the revision: old=%d new=%d err=%v", created.Revision, updated.Revision, err)
+	if err != nil || updated.Revision == created.Revision {
+		t.Fatalf("persisted CAS update did not advance the revision: old=%s new=%s err=%v", created.Revision, updated.Revision, err)
 	}
 	if _, err := store.Put(ctx, qaKey("cas"), qaValue("stale", 0), created.Revision); !errors.Is(err, appengine.ErrModuleDataConflict) {
 		t.Fatalf("persisted stale CAS update returned %v", err)
@@ -157,9 +157,9 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	if err := store.Delete(ctx, qaKey("cas"), updated.Revision); err != nil {
 		t.Fatalf("persisted CAS delete failed: %v", err)
 	}
-	recreated, err := store.Put(ctx, qaKey("cas"), qaValue("three", 0), 0)
-	if err != nil || recreated.Revision <= updated.Revision {
-		t.Fatalf("persisted recreate reused an old revision: old=%d new=%d err=%v", updated.Revision, recreated.Revision, err)
+	recreated, err := store.Put(ctx, qaKey("cas"), qaValue("three", 0), "")
+	if err != nil || recreated.Revision == updated.Revision {
+		t.Fatalf("persisted recreate reused an old revision: old=%s new=%s err=%v", updated.Revision, recreated.Revision, err)
 	}
 	if _, err := store.Put(ctx, qaKey("cas"), qaValue("stale-recreate", 0), created.Revision); !errors.Is(err, appengine.ErrModuleDataConflict) {
 		t.Fatalf("persisted ABA update after recreate returned %v", err)
@@ -170,10 +170,10 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 
 	expiredKey := qaKey("ttl-expired")
 	activeKey := qaKey("ttl-active")
-	if _, err := store.Put(ctx, expiredKey, qaValue("expired", time.Second), 0); err != nil {
+	if _, err := store.Put(ctx, expiredKey, qaValue("expired", time.Second), ""); err != nil {
 		t.Fatalf("create persisted TTL fixture: %v", err)
 	}
-	if _, err := store.Put(ctx, activeKey, qaValue("active", 0), 0); err != nil {
+	if _, err := store.Put(ctx, activeKey, qaValue("active", 0), ""); err != nil {
 		t.Fatalf("create persisted TTL neighbor: %v", err)
 	}
 	if _, err := store.Get(ctx, expiredKey); err != nil {
@@ -214,14 +214,14 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	}
 
 	batchKey := qaKey("batch")
-	batchCreated, err := store.Put(ctx, batchKey, qaValue("before", 0), 0)
+	batchCreated, err := store.Put(ctx, batchKey, qaValue("before", 0), "")
 	if err != nil {
 		t.Fatalf("create persisted batch fixture: %v", err)
 	}
 	batchChanged := qaValue("after", 0)
 	if err := store.Batch(ctx, []appengine.ModuleDataMutation{
 		{Key: batchKey, ExpectedRevision: batchCreated.Revision, Value: &batchChanged},
-		{Key: qaKey("batch-missing"), ExpectedRevision: 9, Value: &batchChanged},
+		{Key: qaKey("batch-missing"), ExpectedRevision: "p:9", Value: &batchChanged},
 	}); !errors.Is(err, appengine.ErrModuleDataConflict) {
 		t.Fatalf("persisted stale batch did not conflict: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	}
 
 	for _, key := range []appengine.ModuleDataKey{qaKey("page:a"), qaKey("page:b"), qaKey("page:c")} {
-		if _, err := store.Put(ctx, key, qaValue("page", 0), 0); err != nil {
+		if _, err := store.Put(ctx, key, qaValue("page", 0), ""); err != nil {
 			t.Fatalf("create persisted pagination fixture: %v", err)
 		}
 	}
@@ -250,7 +250,7 @@ func TestDisposablePostgresEngineDataPersistenceVariants(t *testing.T) {
 	if err != nil || len(pageKeys) != 1 || cursor != pageKeys[0].RecordKey {
 		t.Fatalf("persisted first keyset page was not bounded: keys=%v cursor=%q err=%v", pageKeys, cursor, err)
 	}
-	if _, err := store.Put(ctx, qaKey("page:0"), qaValue("page", 0), 0); err != nil {
+	if _, err := store.Put(ctx, qaKey("page:0"), qaValue("page", 0), ""); err != nil {
 		t.Fatalf("insert before the persisted cursor: %v", err)
 	}
 	seen := map[string]bool{pageKeys[0].RecordKey: true}

@@ -138,7 +138,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 16 << 20, MaxCachedObjectBytes: 1 << 16,
 		MaintenanceInterval: time.Minute, MaintenanceTimeout: 10 * time.Second, PendingTTL: time.Hour,
 		MaintenanceBatchSize: 100, EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
-		ModuleData: core.ModuleDataLimits{MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
+		ModuleData: core.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16,
 			MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20, MaxSelectors: 16, MaxSelectorValues: 64,
 			MaxPageSize: 100, MaxBatchOperations: 64},
 	}
@@ -269,7 +269,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		}
 	}
 	f.store, err = rt.RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
-		Namespaces: []core.ModuleDataNamespace{{Name: "records", ScopeTypes: []string{"global"}}}})
+		Namespaces: []core.ModuleDataNamespace{{Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}})
 	if err != nil {
 		return err
 	}
