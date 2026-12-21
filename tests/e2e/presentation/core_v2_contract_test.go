@@ -929,10 +929,17 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	var uncertainState string
 	if err := first.database.QueryRow(ctx, `SELECT o.state FROM uploads.requests r JOIN files.objects o ON o.id=r.object_id
-		WHERE r.user_id=$1 AND r.request_key=$2`, managerActor.ID, uncertainKey).Scan(&uncertainState); err != nil || uncertainState != "failed" {
-		t.Fatalf("canceled upload reservation was not marked failed with a cleanup context: state=%q err=%v", uncertainState, err)
+		WHERE r.user_id=$1 AND r.request_key=$2`, managerActor.ID, uncertainKey).Scan(&uncertainState); err != nil || uncertainState != "pending" {
+		t.Fatalf("canceled upload with uncertain storage outcome: state=%q err=%v", uncertainState, err)
 	}
 	cancelWrite()
+	// A canceled response cannot establish whether the object was stored.
+	// Retrying the same key reconciles the pending reservation under its lock.
+	uncertainID, err := (db.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, uncertainKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
+	if err != nil {
+		t.Fatalf("retry canceled upload: %v", err)
+	}
+	fileIDs = append(fileIDs, uncertainID)
 	retriedID, err := (db.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
 	if err != nil {
 		t.Fatalf("retry failed upload with the same idempotency key: %v", err)
@@ -1699,7 +1706,19 @@ func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runt
 	t.Cleanup(adminPool.Close)
 
 	listenerPID := waitForCacheListener(t, ctx, adminPool, "core-v2-primary", 0)
-	probeKey := "listener-reconnect-probe"
+	// LISTEN becomes visible to PostgreSQL before the reconnect callback
+	// finishes. A round-trip notification establishes that the listener has
+	// completed that callback before testing the next disconnect.
+	listenerBarrier := func() {
+		key := uuid.NewString()
+		runtime.byteCache.Put(key, []byte("barrier"), time.Minute)
+		if _, err := adminPool.Exec(ctx, `SELECT pg_notify('core_cache_invalidation', $1)`, key); err != nil {
+			t.Fatalf("publish listener barrier: %v", err)
+		}
+		waitForCacheProbe(t, ctx, runtime, key, true)
+	}
+	listenerBarrier()
+	probeKey := uuid.NewString()
 	runtime.byteCache.Put(probeKey, []byte("cached"), time.Minute)
 	var terminated bool
 	if err := adminPool.QueryRow(ctx, `SELECT pg_terminate_backend($1)`, listenerPID).Scan(&terminated); err != nil || !terminated {
@@ -1708,6 +1727,7 @@ func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runt
 	waitForCacheProbe(t, ctx, runtime, probeKey, true)
 	t.Log("reconnect callback cleared the local cache")
 	waitForCacheListener(t, ctx, adminPool, "core-v2-primary", listenerPID)
+	listenerBarrier()
 
 	runtime.byteCache.Put(probeKey, []byte("cached after reconnect"), time.Minute)
 	if _, err := adminPool.Exec(ctx, `SELECT pg_notify('core_cache_invalidation', $1)`, probeKey); err != nil {
