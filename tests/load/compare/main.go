@@ -5,8 +5,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
+
 	"github.com/Zubrium/core/tests/load/fixture"
+	"github.com/Zubrium/core/tests/load/telemetry"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"runtime"
 	"sort"
@@ -36,10 +41,50 @@ func main() {
 			panic(e)
 		}
 	}
+	seconds, err := strconv.Atoi(os.Getenv("CORE_COMPARE_SECONDS"))
+	if err != nil || seconds < 1 || seconds > 3600 || os.Getenv("CORE_COMPARE_INSTRUMENTED") != "1" {
+		panic("use compare-instrumented.py with an explicit duration")
+	}
+	// PostgreSQL lock waits are sampled from a separate connection. Short
+	// waits can fall between samples, so this is a lower-resolution estimate.
+	var stop, stopped chan struct{}
+	var pgSamples, pgWaitSamples, pgWaitBackends, pgSampleErrors int64
+	if strings.HasPrefix(backend, "postgres-") {
+		observer, err := pgx.Connect(context.Background(), os.Getenv("CORE_LOAD_DATABASE_URL"))
+		if err != nil {
+			panic(err)
+		}
+		defer observer.Close(context.Background())
+		stop, stopped = make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+					var n int64
+					err := observer.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid() AND wait_event_type='Lock'`).Scan(&n)
+					if err != nil {
+						pgSampleErrors++
+						continue
+					}
+					pgSamples++
+					if n > 0 {
+						pgWaitSamples++
+						pgWaitBackends += n
+					}
+				}
+			}
+		}()
+	}
+	telemetry.Reset()
 	var before, after syscall.Rusage
 	syscall.Getrusage(syscall.RUSAGE_SELF, &before)
 	start := time.Now()
-	end := start.Add(5 * time.Second)
+	end := start.Add(time.Duration(seconds) * time.Second)
 	type result struct {
 		lat    []int64
 		errors int
@@ -50,7 +95,7 @@ func main() {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			for n := i; time.Now().Before(end); n += 2 {
+			for n := i; time.Now().Before(end); n++ {
 				then := time.Now()
 				err := f.Execute(context.Background(), ops[n%len(ops)])
 				results[i].lat = append(results[i].lat, time.Since(then).Microseconds())
@@ -62,6 +107,10 @@ func main() {
 	}
 	wg.Wait()
 	elapsed := time.Since(start).Seconds()
+	if stop != nil {
+		close(stop)
+		<-stopped
+	}
 	syscall.Getrusage(syscall.RUSAGE_SELF, &after)
 	lat := append(results[0].lat, results[1].lat...)
 	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
@@ -71,5 +120,16 @@ func main() {
 	}
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
-	json.NewEncoder(os.Stdout).Encode(map[string]any{"backend": backend, "workers": 2, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": results[0].errors + results[1].errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql_reads_writes": "not instrumented", "lock_waits": "not instrumented"})
+	report := map[string]any{"backend": backend, "workers": 2, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": results[0].errors + results[1].errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql": telemetry.Snapshot()}
+	report["os"] = runtime.GOOS
+	report["max_rss_unit"] = "KiB"
+	if runtime.GOOS == "darwin" {
+		report["max_rss_unit"] = "bytes"
+	}
+	if stop != nil {
+		report["postgres_lock_sampling"] = map[string]int64{"interval_ms": 10, "samples": pgSamples, "samples_with_wait": pgWaitSamples, "waiting_backend_samples": pgWaitBackends, "errors": pgSampleErrors}
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+		panic(fmt.Errorf("encode report: %w", err))
+	}
 }

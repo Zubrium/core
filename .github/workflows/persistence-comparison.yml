@@ -1,0 +1,75 @@
+name: Persistence comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: disposable-compare-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Install pinned Atlas
+        run: |
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/compare-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/compare-atlas"
+          "$RUNNER_TEMP/compare-atlas" version
+      - name: Compare disposable SQLite and PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          old="old${GITHUB_RUN_ID}"
+          new="new${GITHUB_RUN_ID}"
+          [[ "$old" =~ ^[a-z0-9]{8,24}$ && "$new" =~ ^[a-z0-9]{8,24}$ ]]
+          root=$(mktemp -d "$RUNNER_TEMP/core-compare.XXXXXX")
+          chmod 700 "$root"
+          printf 'run=%s workspace=%s databases=zubrium_core_load_%s,zubrium_core_load_%s postgres=127.0.0.1:5432\n' "$GITHUB_RUN_ID" "$root" "$old" "$new"
+          trap 'rm -rf -- "$root"' EXIT
+          export PGPASSWORD=disposable-compare-only
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'runtime-compare-only';
+          GRANT zubrium_core_runtime TO core_runtime;
+          SQL
+          createdb -h 127.0.0.1 -U qa "zubrium_core_load_$old"
+          createdb -h 127.0.0.1 -U qa "zubrium_core_load_$new"
+          export CORE_LOAD_ATLAS="$RUNNER_TEMP/compare-atlas"
+          python3 tests/load/compare-instrumented.py --workspace "$root" --backend sqlite-fs --seconds 30 | tee "$RUNNER_TEMP/sqlite-compare.jsonl"
+          export CORE_COMPARE_OLD_ID="$old" CORE_COMPARE_NEW_ID="$new"
+          export CORE_COMPARE_OLD_DATABASE_URL="postgres://core_runtime:runtime-compare-only@127.0.0.1:5432/zubrium_core_load_$old?sslmode=disable"
+          export CORE_COMPARE_NEW_DATABASE_URL="postgres://core_runtime:runtime-compare-only@127.0.0.1:5432/zubrium_core_load_$new?sslmode=disable"
+          export CORE_COMPARE_OLD_MIGRATION_URL="postgres://qa:disposable-compare-only@127.0.0.1:5432/zubrium_core_load_$old?sslmode=disable"
+          export CORE_COMPARE_NEW_MIGRATION_URL="postgres://qa:disposable-compare-only@127.0.0.1:5432/zubrium_core_load_$new?sslmode=disable"
+          python3 tests/load/compare-instrumented.py --workspace "$root" --backend postgres-fs --seconds 30 | tee "$RUNNER_TEMP/postgres-compare.jsonl"
+      - name: Upload measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: persistence-comparison-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/sqlite-compare.jsonl
+            ${{ runner.temp }}/postgres-compare.jsonl
+          retention-days: 7
+          if-no-files-found: error

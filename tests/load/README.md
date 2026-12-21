@@ -139,3 +139,26 @@ python3 tests/load/remote.py --target qa-host --checkout /srv/core -- \
 Reports remain on the remote host. Do not run against production storage.
 GitHub Actions runs short profiles on disposable runners. Use the dedicated
 host for multi-hour soak tests.
+
+## Instrumented persistence comparison
+
+Run `python3 tests/load/compare-instrumented.py --workspace /private/empty-dir
+--backend sqlite-fs --seconds 30` from the checkout. The workspace must
+already exist with private permissions. The script builds the tagged baseline
+and current checkout using temporary Go overlays. It does not modify either
+source tree. Use an empty disposable workspace with sufficient build space.
+
+The report counts executed SQL by leading keyword, including transaction
+boundaries in `sql_other`. SQLite reports contended local writer-gate
+acquisitions and their elapsed wait time. PostgreSQL samples server lock waits
+every 10 ms from a separate connection. Short waits can be missed, and sampled
+backend counts are not exact wait durations. SQL instrumentation and sampling
+add overhead to both versions. Compare throughput, latency, CPU and peak RSS
+on the same host and inspect errors before interpreting results.
+
+For PostgreSQL provide two fresh, separate databases named
+`zubrium_core_load_<id>` with distinct run IDs, runtime and migration URLs
+through the documented `CORE_COMPARE_{OLD,NEW}_{ID,DATABASE_URL,MIGRATION_URL}`
+variables and `CORE_LOAD_ATLAS`. The script never creates or drops databases.
+The manual GitHub Actions workflow **Persistence comparison** provisions these
+resources in its own hosted PostgreSQL service and retains JSONL results.
