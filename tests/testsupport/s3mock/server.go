@@ -51,6 +51,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Query().Has("policyStatus"):
 		_, _ = fmt.Fprintf(w, `<PolicyStatus xmlns=%q><IsPublic>false</IsPublic></PolicyStatus>`, namespace)
 		return
+	case r.Method == http.MethodGet && r.URL.Query().Has("policy"):
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprint(w, `<Error><Code>NoSuchBucketPolicy</Code></Error>`)
+		return
 	}
 
 	path := strings.TrimPrefix(r.URL.Path, "/")

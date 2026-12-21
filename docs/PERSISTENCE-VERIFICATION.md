@@ -1,5 +1,24 @@
 # Persistence verification
 
+## Release candidate 2 privacy correction
+
+The real MinIO privacy test exposed an anonymous-read policy accepted by
+`GetBucketPolicyStatus` alone. Core now reads and validates the policy document
+as well. The disposable test verifies anonymous HTTP 200 before asserting that
+Core rejects the bucket, then removes its probe and bucket. FS public-mode
+and symlink rejection are also checked. The Core identity needs
+`s3:GetBucketPolicy` permission. Explicit AWS identities are accepted and
+wildcard or ambiguous Allow statements are rejected.
+
+`python3 tests/run.py unit` passed 208 entries, lint passed, and
+`python3 tests/run.py e2e` passed 74 entries with configured real backends.
+`go test ./...`, `go vet ./...` and `go build ./...` passed. The focused
+privacy race test passed on FS and real MinIO. The six-backend runtime matrix
+passed 6/6 under `go test -race -count=1 -tags=core_test_sources` with the
+test overlay. All 208 unit entries also passed under the race detector.
+Other external tests may skip without their dedicated inputs.
+The short performance samples below precede the privacy correction.
+
 ## Scope
 
 Run `3xnrwugr` used disposable PostgreSQL 17, MariaDB 11.4, SQLite,

@@ -47,6 +47,11 @@ writes; reject unsupported servers. Do not emulate atomic creation with
 HEAD followed by PUT. Bound multipart size and concurrency explicitly, abort
 failed uploads and reconcile uncertain completion. Avoid exposing provider
 errors or credentials. Verify privacy at startup; never make objects public.
+Read and validate the bucket policy in addition to the provider's public
+status and ACL. S3-compatible servers may report a private status for an
+anonymous Allow. Accept Allow statements only for explicit AWS account or IAM
+identity principals. Reject wildcard, NotPrincipal, ambiguous or unreadable
+policies. Grant the Core identity `s3:GetBucketPolicy` for this check.
 
 ## Selection and transfer
 

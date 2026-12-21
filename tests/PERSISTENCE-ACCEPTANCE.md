@@ -107,7 +107,7 @@ A partial result does not count as a pass for the entire row.
 | OBJ-01 through OBJ-07 | 14/14 | FS and real MinIO |
 | OBJ-08 | 2/2 | Mid-stream cancellation and absence of visible objects on FS and MinIO |
 | OBJ-09 | 2/2 | Lost response reconciled using FS and real MinIO; upload and staging use the same helper |
-| OBJ-10 | 0/2 | Private startup checked; unsafe real-backend rejection matrix remains |
+| OBJ-10 | 2/2 | FS rejects unsafe permissions and symlinks; real MinIO anonymous GET succeeds before Core rejects the public policy |
 | COM-01, COM-02, COM-06 | 18/18 | Six real combinations |
 | COM-03, COM-04 | 0/12 | Staged and Coordinator restart checked separately; interrupted staging and pending workflow restart not covered on every combination |
 | COM-05 | 0/6 | Database outage during file commit remains |

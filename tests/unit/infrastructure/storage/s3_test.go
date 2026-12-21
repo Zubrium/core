@@ -139,6 +139,9 @@ func TestRequirePrivateRejectsVersionedBucketPublicACLPolicyAndUnverifiablePolic
 				return
 			}
 			_, _ = fmt.Fprintf(w, `<PolicyStatus xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsPublic>%t</IsPublic></PolicyStatus>`, publicPolicy.Load())
+		case r.URL.Query().Has("policy"):
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprint(w, `<Error><Code>NoSuchBucketPolicy</Code></Error>`)
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 		}
@@ -174,5 +177,26 @@ func TestRequirePrivateRejectsVersionedBucketPublicACLPolicyAndUnverifiablePolic
 	unavailablePolicy.Store(true)
 	if err := client.CheckPrivacy(context.Background()); err == nil {
 		t.Fatal("bucket access passed when policy could not be verified")
+	}
+}
+
+func TestPrivateBucketPolicyRequiresExplicitIdentities(t *testing.T) {
+	cases := []struct {
+		policy  string
+		private bool
+	}{
+		{`{"Statement":{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:role/core"}}}`, true},
+		{`{"Statement":[{"Effect":"Allow","Principal":{"AWS":["123456789012"]}},{"Effect":"Deny","Principal":"*"}]}`, true},
+		{`{"Statement":[{"Effect":"Allow","Principal":"*"}]}`, false},
+		{`{"Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::*:root"}}]}`, false},
+		{`{"Statement":[{"Effect":"Allow","NotPrincipal":{"AWS":"123456789012"}}]}`, false},
+		{`{"Statement":[{"Effect":"Allow","Principal":"*","Principal":{"AWS":"123456789012"}}]}`, false},
+		{`{"Statement":[]}`, false},
+		{`not json`, false},
+	}
+	for _, c := range cases {
+		if got := privateBucketPolicy(c.policy); got != c.private {
+			t.Errorf("policy %s private=%v, want %v", c.policy, got, c.private)
+		}
 	}
 }

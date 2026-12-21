@@ -4,11 +4,13 @@ package storage
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -290,15 +292,143 @@ func (s *S3) CheckPrivacy(ctx context.Context) error {
 	policy, err := s.client.GetBucketPolicyStatus(ctx, &s3.GetBucketPolicyStatusInput{Bucket: aws.String(s.bucket)})
 	if err != nil {
 		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || (apiErr.ErrorCode() != "NoSuchBucketPolicy" && apiErr.ErrorCode() != "NoSuchPolicy") {
+			return errors.New("check bucket policy status failed")
+		}
+	} else if policy.PolicyStatus == nil || policy.PolicyStatus.IsPublic == nil || aws.ToBool(policy.PolicyStatus.IsPublic) {
+		return errors.New("bucket policy is public or cannot be verified")
+	}
+	// Some S3-compatible servers report IsPublic=false for an anonymous Allow.
+	// Inspect the policy itself as well, accepting only explicit AWS identities.
+	document, err := s.client.GetBucketPolicy(ctx, &s3.GetBucketPolicyInput{Bucket: aws.String(s.bucket)})
+	if err != nil {
+		var apiErr smithy.APIError
 		if errors.As(err, &apiErr) && (apiErr.ErrorCode() == "NoSuchBucketPolicy" || apiErr.ErrorCode() == "NoSuchPolicy") {
 			return nil
 		}
-		return errors.New("check bucket policy failed")
+		return errors.New("read bucket policy failed")
 	}
-	if policy.PolicyStatus == nil || policy.PolicyStatus.IsPublic == nil || aws.ToBool(policy.PolicyStatus.IsPublic) {
-		return errors.New("bucket policy is public or cannot be verified")
+	if document.Policy == nil || !privateBucketPolicy(*document.Policy) {
+		return errors.New("bucket policy permits public access or cannot be verified")
 	}
 	return nil
+}
+
+var privateAWSPrincipal = regexp.MustCompile(`^([0-9]{12}|arn:[a-z0-9-]+:iam::[0-9]{12}:(root|(user|role)/[A-Za-z0-9+=,.@_/-]+))$`)
+
+// Accept explicit AWS identities only. Conditions and NotPrincipal do not
+// establish privacy for a wildcard Allow on arbitrary S3-compatible servers.
+func privateBucketPolicy(policy string) bool {
+	if len(policy) == 0 || len(policy) > 65536 || !uniquePolicyJSON(policy) {
+		return false
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal([]byte(policy), &document) != nil {
+		return false
+	}
+	raw := document["Statement"]
+	var statements []map[string]json.RawMessage
+	if len(raw) > 0 && raw[0] == '{' {
+		var statement map[string]json.RawMessage
+		if json.Unmarshal(raw, &statement) != nil {
+			return false
+		}
+		statements = append(statements, statement)
+	} else if json.Unmarshal(raw, &statements) != nil || len(statements) == 0 {
+		return false
+	}
+	for _, statement := range statements {
+		var effect string
+		if json.Unmarshal(statement["Effect"], &effect) != nil {
+			return false
+		}
+		if effect == "Deny" {
+			continue
+		}
+		if effect != "Allow" || statement["NotPrincipal"] != nil {
+			return false
+		}
+		rawPrincipal := statement["Principal"]
+		var principal string
+		if json.Unmarshal(rawPrincipal, &principal) == nil {
+			if !privateAWSPrincipal.MatchString(principal) {
+				return false
+			}
+			continue
+		}
+		var identities map[string]json.RawMessage
+		if json.Unmarshal(rawPrincipal, &identities) != nil || len(identities) != 1 {
+			return false
+		}
+		value, ok := identities["AWS"]
+		if !ok {
+			return false
+		}
+		var values []string
+		if json.Unmarshal(value, &principal) == nil {
+			values = []string{principal}
+		} else if json.Unmarshal(value, &values) != nil {
+			return false
+		}
+		if len(values) == 0 {
+			return false
+		}
+		for _, identity := range values {
+			if !privateAWSPrincipal.MatchString(identity) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Duplicate JSON keys are ambiguous across policy parsers and must fail closed.
+func uniquePolicyJSON(policy string) bool {
+	decoder := json.NewDecoder(strings.NewReader(policy))
+	var value func(int) bool
+	value = func(depth int) bool {
+		if depth > 32 {
+			return false
+		}
+		token, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		delim, compound := token.(json.Delim)
+		if !compound {
+			return true
+		}
+		switch delim {
+		case '{':
+			seen := make(map[string]bool)
+			for decoder.More() {
+				key, err := decoder.Token()
+				name, ok := key.(string)
+				if err != nil || !ok || seen[name] {
+					return false
+				}
+				seen[name] = true
+				if !value(depth + 1) {
+					return false
+				}
+			}
+		case '[':
+			for decoder.More() {
+				if !value(depth + 1) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+		_, err = decoder.Token()
+		return err == nil
+	}
+	if !value(0) {
+		return false
+	}
+	_, err := decoder.Token()
+	return errors.Is(err, io.EOF)
 }
 
 // Probe the actual endpoint with a fresh, private key. Conditional completion
