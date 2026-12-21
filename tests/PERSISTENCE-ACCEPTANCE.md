@@ -109,6 +109,6 @@ A partial result does not count as a pass for the entire row.
 | OBJ-09 | 2/2 | Lost response reconciled using FS and real MinIO; upload and staging use the same helper |
 | OBJ-10 | 2/2 | FS rejects unsafe permissions and symlinks; real MinIO anonymous GET succeeds before Core rejects the public policy |
 | COM-01, COM-02, COM-06 | 18/18 | Six real combinations |
-| COM-03, COM-04 | 0/12 | Staged and Coordinator restart checked separately; interrupted staging and pending workflow restart not covered on every combination |
-| COM-05 | 0/6 | Database outage during file commit remains |
+| COM-03, COM-04 | 12/12 | Interrupted stream and staging publication, and pending-task restart with fencing on all six combinations |
+| COM-05 | 6/6 | Injected database unavailability at file commit; pending bytes remain inaccessible and retry succeeds |
 | CDN-01 through CDN-05 | Pending | See the CDN report for checks against the published candidate |

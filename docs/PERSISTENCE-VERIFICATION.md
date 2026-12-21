@@ -23,7 +23,8 @@ and symlink rejection are also checked. The Core identity needs
 wildcard or ambiguous Allow statements are rejected.
 
 `python3 tests/run.py unit` passed 208 entries, lint passed, and
-`python3 tests/run.py e2e` passed 74 entries with configured real backends.
+`python3 tests/run.py e2e` passed with 75 registered entries; external cases
+require dedicated inputs and may skip.
 `go test ./...`, `go vet ./...` and `go build ./...` passed. The focused
 privacy race test passed on FS and real MinIO. The six-backend runtime matrix
 passed 6/6 under `go test -race -count=1 -tags=core_test_sources` with the
@@ -46,7 +47,7 @@ v1.3.1 (commit 2cc40b2).
 | --- | --- |
 | `python3 tests/run.py unit` | PASS, 208 entries |
 | `python3 tests/run.py lint` | PASS |
-| `python3 tests/run.py e2e` | PASS, 76 entries; external cases require explicit environment and can skip |
+| `python3 tests/run.py e2e` | PASS, 75 registered entries; external cases require explicit environment and can skip |
 | `go test ./...` | PASS |
 | `go vet ./...` | PASS |
 | `go build ./...` | PASS |
