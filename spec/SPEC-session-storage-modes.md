@@ -2,7 +2,8 @@
 
 ## Status and scope
 
-Implemented contract. Core owns credential-bound sessions.
+Core owns credential-bound sessions. The MariaDB backend is a target of
+[SPEC-database.md](SPEC-database.md) and requires acceptance evidence.
 The host chooses a storage mode explicitly when creating a session. Existing CDN
 user sessions remain persistent. HTTP cookies, CSRF and Origin policy remain
 the responsibility of Presentation.
@@ -11,7 +12,7 @@ the responsibility of Presentation.
 
 | Property | persistent | ephemeral |
 | --- | --- | --- |
-| Storage | Core PostgreSQL or SQLite | Core process memory |
+| Storage | Core PostgreSQL, SQLite or MariaDB | Core process memory |
 | Restart | Survives if still valid | Lost |
 | Replicas | Shared database | Only the issuing process |
 | Credential and principal checks | Every use | Every use |
@@ -73,7 +74,7 @@ Test both modes against the same behavioral suite where applicable.
 - Ephemeral capacity, cleanup, process restart and another process's cache miss.
 - Database outage fails closed for both modes. Ephemeral creation and use do
   not insert session rows.
-- PostgreSQL and SQLite persistent regression tests, memory-store race tests,
+- PostgreSQL, SQLite and MariaDB persistent regression tests, memory-store race tests,
   and CDN integration tests with an explicit persistent mode.
 
 ## CDN integration

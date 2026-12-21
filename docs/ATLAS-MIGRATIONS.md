@@ -1,56 +1,46 @@
 # Core Atlas migrations
 
-The desired schema is native Atlas HCL in `migrations/schema/<group>/`.
-Each group has separate PostgreSQL (`.pg.hcl`), SQLite (`.lt.hcl`) and
-MariaDB (`.ma.hcl`) definitions where applicable. These dialects have
-different types, namespaces and constraints. `migrations/atlas.hcl` collects
-the files with Atlas `hcl_schema` and `fileset`. There are no Go or Python
-programs in `migrations/`.
+The target layout and transition rules are specified in
+[SPEC-database.md](../spec/SPEC-database.md). Keep logical HCL grouped under
+`migrations/schema/<group>/`, including `schema/data/`. The generator outside
+`migrations/` supplies native dialect projections to Atlas. Atlas writes SQL
+directly to `migrations/history/<dialect>/` and maintains `atlas.sum`.
+There is no persistent generated-schema directory. If native HCL files are
+needed, use a run-owned temporary directory outside the repository.
 
-Each `history/<dialect>/` contains SQL migrations and `atlas.sum`.
-PostgreSQL and SQLite are runtime backends. MariaDB is a schema baseline only.
-SQLite and MariaDB use a singleton revision counter. MariaDB uses full indexes
-where PostgreSQL uses partial indexes and has no PostgreSQL GIN equivalent.
+## Projection
 
-## Verify
+Each group contains a logical `schema.hcl`. Column properties are native
+expressions encoded as strings, with explicit dialect overrides where needed.
+Dialect blocks contain the corresponding constraints and indexes.
+`tools/schema-projector` validates and emits Atlas HCL into a new directory
+outside `migrations/`. Remove that run-owned directory after use.
 
-Use Atlas Community v1.3.0. Run from `migrations/`.
+Run `go run ./tools/schema-projector -dialect postgres -out "$TEMP_DIR/schema"`
+from the repository root, using a new path under a private temporary directory.
+Set `ZUBRIUM_CORE_ATLAS_SCHEMA_URL` to its file URL and
+`ZUBRIUM_CORE_ATLAS_DEV_URL` to a disposable database URL for the server
+dialects. Select `schema_postgres`, `schema_sqlite` or `schema_mariadb`
+in Atlas. Never point the development URL at a live database.
 
-```sh
-for dialect in postgres sqlite mariadb; do
-  atlas migrate validate --dir "file://$PWD/history/$dialect"
-done
-```
+## Authoring
 
-CI validates the native HCL by calculating Atlas migration diffs against
-disposable databases. Supply `ZUBRIUM_CORE_ATLAS_DEV_URL` for each server
-dialect as shown in the workflow.
+Edit the logical schema, regenerate the native views, and review the diff.
+Use the pinned Atlas version to produce a migration for each dialect.
+Review SQL and add explicit data transformations where required. Check
+that applying each history from empty and upgrading from the preceding
+supported revision reproduce the desired schema. Validate checksums and
+check for drift on disposable databases.
 
-CI applies the histories twice and checks schema drift using Atlas.
-PostgreSQL sequence and grant management remains in SQL history because
-native sequence support requires Atlas Pro. The PostgreSQL HCL omits the
-`records.revision` default, which references that sequence. CI expects exactly
-that default removal in the Atlas diff and separately verifies the sequence,
-default and privileges in `tests/migrations/postgres-sequence.sql`.
+Atlas does not infer safe data transformations. Sequences, grants and
+other features not represented by the selected Atlas edition require
+reviewed SQL and separate verification. Never edit a published migration
+or its checksum. The initial clean baseline is a new installation boundary.
+Existing installations require an explicit transfer procedure.
 
-## Author changes
+## Runtime
 
-Edit the relevant native HCL files, then use `atlas migrate diff <name>` with
-`--env schema_sqlite`, `--env schema_mariadb` or `--env schema_postgres` from
-`migrations/`. Supply `ZUBRIUM_CORE_ATLAS_DEV_URL` for the server dialects.
-Review generated SQL before applying it. For PostgreSQL, remove any generated
-revision-default drop and explicitly include required sequence or grant changes.
-Use `atlas migrate new <name> --dir file://history/postgres` for SQL-only changes,
-then `atlas migrate hash --dir file://history/postgres`. Never edit an applied
-migration or its checksum.
-
-## Runtime and existing databases
-
-PostgreSQL applies the embedded Atlas history using the pinned CLI and a
-separate migration identity. SQLite runs the embedded history with the Atlas
-Go executor in one transaction. Revision history and physical fingerprint
-are checked on startup and during offline restore. `OpenExisting` never applies
-pending migrations. Neither runtime adopts, resets or converts an old database.
-Previous histories are intentionally incompatible with this clean baseline.
-Keep existing databases and backups intact and provision a new database when
-using the new baseline.
+Select only the configured dialect history. Use least-privilege runtime
+credentials and a separate migration identity where applicable. Reject
+unknown history or schema drift before making changes. Never reset,
+adopt or migrate data between backends at startup.

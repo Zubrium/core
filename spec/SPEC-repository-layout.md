@@ -7,14 +7,14 @@ in `domain/`, use cases in `application/`, adapters in `infrastructure/`, and
 the host-facing lifecycle and capabilities in `presentation/`. Consumers
 continue to import `github.com/Zubrium/core/presentation`.
 
-All persisted schema assets live in `migrations/`. Native Atlas HCL files
-are organized by table group in `schema/<group>/` and by dialect using
-`.pg.hcl`, `.lt.hcl` and `.ma.hcl` suffixes. The project configuration
-`atlas.hcl` combines these files. SQL histories and checksums live in
-`history/<dialect>/`. No Go or Python source belongs in `migrations/`.
-Core embeds the Atlas configuration and histories from the module root.
-MariaDB is a schema baseline only. See `docs/ATLAS-MIGRATIONS.md` for
-verification and deployment.
+All persisted schema assets live in `migrations/`. The target logical HCL
+source remains grouped under `schema/<group>/`, including `schema/data/`.
+The generator outside `migrations/` supplies dialect projections to Atlas.
+Only SQL histories and checksums are persisted in `history/<dialect>/`.
+Any native HCL needed by Atlas is temporary and run-owned. See
+[SPEC-database.md](SPEC-database.md) and [SPEC-object-storage.md](SPEC-object-storage.md)
+for the target contracts. These are implementation targets until acceptance
+passes. No Go or Python programs belong in `migrations/`.
 
 ## Tests
 
@@ -32,11 +32,10 @@ formatting and vets the overlaid packages, and e2e runs the end-to-end entries.
 Both test modes include shared test fixtures for compilation. External database
 and object-store tests require explicitly provisioned disposable resources;
 without them their existing skip conditions remain in effect. CI provisions
-PostgreSQL and runs both suites. Real S3 is an explicit manual CI job.
+the selected disposable databases and runs both suites. Real S3 requires an explicit disposable environment.
 
 ## Release
 
-The next release is `v0.1.0` as requested for the new layout. Existing tags
-remain immutable. The CDN pins the new published module and checks its
-composition and full build. The earlier tags remain available to existing
-consumers.
+Published tags and their migration files remain immutable. Release a verified
+Core module, pin it in the CDN and verify the full composition against that
+published version. Preserve existing user files and unrelated changes.
