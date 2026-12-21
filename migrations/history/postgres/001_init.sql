@@ -6,7 +6,7 @@ CREATE SCHEMA uploads;
 
 CREATE SCHEMA file_index;
 
-CREATE SCHEMA engine_data;
+CREATE SCHEMA data;
 
 CREATE SCHEMA coordination;
 
@@ -117,9 +117,9 @@ CREATE TABLE file_index.members (
   PRIMARY KEY (set_id, object_id)
 );
 
-CREATE SEQUENCE engine_data.revision_seq AS bigint;
+CREATE SEQUENCE data.revision_seq AS bigint;
 
-CREATE TABLE engine_data.records (
+CREATE TABLE data.records (
   engine_id text NOT NULL CHECK (engine_id ~ '^[a-z][a-z0-9.-]{0,63}$'),
   namespace text NOT NULL CHECK (length(namespace) <= 255 AND namespace ~ '^[a-z][a-z0-9_-]{0,63}(/[a-z][a-z0-9_-]{0,63})*$'),
   scope_type text NOT NULL CHECK (scope_type ~ '^[a-z][a-z0-9_-]{0,31}$'),
@@ -128,7 +128,7 @@ CREATE TABLE engine_data.records (
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
   payload_version integer NOT NULL CHECK (payload_version > 0),
   index_data jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(index_data) = 'object'),
-  revision bigint NOT NULL DEFAULT nextval('engine_data.revision_seq') CHECK (revision > 0),
+  revision bigint NOT NULL DEFAULT nextval('data.revision_seq') CHECK (revision > 0),
   expires_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
@@ -222,10 +222,10 @@ CREATE INDEX objects_pending_idx ON files.objects (updated_at, id) WHERE state I
 
 CREATE INDEX objects_ready_cursor_idx ON files.objects (id) WHERE state = 'ready';
 
-CREATE INDEX records_expiry_idx ON engine_data.records (engine_id, namespace, scope_type, scope_id, expires_at, record_key)
+CREATE INDEX records_expiry_idx ON data.records (engine_id, namespace, scope_type, scope_id, expires_at, record_key)
   WHERE expires_at IS NOT NULL;
 
-CREATE INDEX records_indexes_gin_idx ON engine_data.records USING gin (index_data jsonb_path_ops);
+CREATE INDEX records_indexes_gin_idx ON data.records USING gin (index_data jsonb_path_ops);
 
 CREATE INDEX requests_cleanup_idx ON uploads.requests (state, updated_at)
   WHERE state IN ('pending', 'failed');
@@ -253,7 +253,7 @@ CREATE INDEX workflows_expiry_idx ON coordination.workflows (expires_at) WHERE e
 
 CREATE INDEX workflows_state_idx ON coordination.workflows (state, updated_at);
 
-GRANT USAGE ON SCHEMA access, files, uploads, file_index, engine_data, coordination TO zubrium_core_runtime;
+GRANT USAGE ON SCHEMA access, files, uploads, file_index, data, coordination TO zubrium_core_runtime;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
   access.users,
@@ -268,7 +268,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   uploads.staged,
   file_index.sets,
   file_index.members,
-  engine_data.records,
+  data.records,
   coordination.runtime,
   coordination.instances,
   coordination.workflows,
@@ -276,4 +276,17 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   coordination.dependencies
 TO zubrium_core_runtime;
 
-GRANT USAGE, SELECT ON SEQUENCE engine_data.revision_seq TO zubrium_core_runtime;
+GRANT USAGE, SELECT ON SEQUENCE data.revision_seq TO zubrium_core_runtime;
+
+CREATE TABLE coordination.transfer_state (
+  singleton boolean PRIMARY KEY CONSTRAINT transfer_state_singleton CHECK (singleton)
+);
+
+GRANT SELECT ON coordination.transfer_state TO zubrium_core_runtime;
+
+CREATE TABLE coordination.schema_state (
+  singleton boolean PRIMARY KEY CONSTRAINT schema_state_singleton CHECK (singleton),
+  fingerprint text NOT NULL CONSTRAINT schema_state_fingerprint CHECK (fingerprint ~ '^[a-f0-9]{64}$')
+);
+
+GRANT SELECT ON coordination.schema_state TO zubrium_core_runtime;

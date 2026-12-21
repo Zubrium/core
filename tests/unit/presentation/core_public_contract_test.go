@@ -215,6 +215,7 @@ func moduleRequirePaths(moduleFile []byte) []string {
 
 func coreLayerImportAllowed(from, to string) bool {
 	allowed := map[string]map[string]bool{
+		"cmd":            {"presentation": true},
 		"domain":         {"domain": true},
 		"application":    {"domain": true, "application": true},
 		"infrastructure": {"domain": true, "application": true, "infrastructure": true, "migrations": true},

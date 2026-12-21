@@ -34,8 +34,8 @@ CREATE TABLE `coordination_runtime` (
   CONSTRAINT `coordination_runtime_ck_03` CHECK (`fingerprint` regexp '^[a-f0-9]{64}$'),
   CONSTRAINT `coordination_runtime_ck_04` CHECK (`singleton`)
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
--- Create "engine_data_records" table
-CREATE TABLE `engine_data_records` (
+-- Create "data_records" table
+CREATE TABLE `data_records` (
   `engine_id` varchar(64) CHARSET ascii NOT NULL COLLATE ascii_bin,
   `namespace` varchar(255) CHARSET ascii NOT NULL COLLATE ascii_bin,
   `scope_type` varchar(32) CHARSET ascii NOT NULL COLLATE ascii_bin,
@@ -50,23 +50,23 @@ CREATE TABLE `engine_data_records` (
   `updated_at` datetime(6) NOT NULL DEFAULT (current_timestamp(6)),
   PRIMARY KEY (`engine_id`, `namespace`, `scope_type`, `scope_id`, `record_key`),
   INDEX `records_expiry_idx` (`engine_id`, `namespace`, `scope_type`, `scope_id`, `expires_at`, `record_key`),
-  CONSTRAINT `engine_data_records_ck_01` CHECK (`engine_id` regexp '^[a-z][a-z0-9.-]{0,63}$'),
-  CONSTRAINT `engine_data_records_ck_02` CHECK (json_type(`index_data`) = 'OBJECT'),
-  CONSTRAINT `engine_data_records_ck_03` CHECK (octet_length(`namespace`) <= 255 and `namespace` regexp '^[a-z][a-z0-9_-]{0,63}(/[a-z][a-z0-9_-]{0,63})*$'),
-  CONSTRAINT `engine_data_records_ck_04` CHECK (json_type(`payload`) = 'OBJECT'),
-  CONSTRAINT `engine_data_records_ck_05` CHECK (`payload_version` > 0),
-  CONSTRAINT `engine_data_records_ck_06` CHECK (octet_length(`record_key`) between 1 and 256),
-  CONSTRAINT `engine_data_records_ck_07` CHECK (`revision` > 0),
-  CONSTRAINT `engine_data_records_ck_08` CHECK (octet_length(`scope_id`) between 1 and 256),
-  CONSTRAINT `engine_data_records_ck_09` CHECK (`scope_type` regexp '^[a-z][a-z0-9_-]{0,31}$')
+  CONSTRAINT `data_records_ck_01` CHECK (`engine_id` regexp '^[a-z][a-z0-9.-]{0,63}$'),
+  CONSTRAINT `data_records_ck_02` CHECK (json_type(`index_data`) = 'OBJECT'),
+  CONSTRAINT `data_records_ck_03` CHECK (octet_length(`namespace`) <= 255 and `namespace` regexp '^[a-z][a-z0-9_-]{0,63}(/[a-z][a-z0-9_-]{0,63})*$'),
+  CONSTRAINT `data_records_ck_04` CHECK (json_type(`payload`) = 'OBJECT'),
+  CONSTRAINT `data_records_ck_05` CHECK (`payload_version` > 0),
+  CONSTRAINT `data_records_ck_06` CHECK (octet_length(`record_key`) between 1 and 256),
+  CONSTRAINT `data_records_ck_07` CHECK (`revision` > 0),
+  CONSTRAINT `data_records_ck_08` CHECK (octet_length(`scope_id`) between 1 and 256),
+  CONSTRAINT `data_records_ck_09` CHECK (`scope_type` regexp '^[a-z][a-z0-9_-]{0,31}$')
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
--- Create "engine_data_revision_seq" table
-CREATE TABLE `engine_data_revision_seq` (
+-- Create "data_revision_seq" table
+CREATE TABLE `data_revision_seq` (
   `singleton` int NOT NULL,
   `value` bigint NOT NULL,
   PRIMARY KEY (`singleton`),
-  CONSTRAINT `engine_data_revision_seq_ck_01` CHECK (`singleton` = 1),
-  CONSTRAINT `engine_data_revision_seq_ck_02` CHECK (`value` >= 0)
+  CONSTRAINT `data_revision_seq_ck_01` CHECK (`singleton` = 1),
+  CONSTRAINT `data_revision_seq_ck_02` CHECK (`value` >= 0)
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
 -- Create "access_bootstrap" table
 CREATE TABLE `access_bootstrap` (
@@ -325,4 +325,19 @@ CREATE TABLE `uploads_staged` (
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
 
 -- Initialize the global revision counter.
-INSERT INTO engine_data_revision_seq(singleton, value) VALUES (1, 0);
+INSERT INTO data_revision_seq(singleton, value) VALUES (1, 0);
+
+-- Record the verified physical schema after Atlas completes. Runtime has read
+-- access only, so unexpected DDL cannot update its own baseline.
+CREATE TABLE `core_schema_state` (
+  `singleton` int NOT NULL,
+  `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`singleton`),
+  CONSTRAINT `core_schema_state_singleton` CHECK (`singleton` = 1)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE `coordination_transfer_state` (
+  `singleton` bool NOT NULL,
+  PRIMARY KEY (`singleton`),
+  CONSTRAINT `transfer_state_singleton` CHECK (`singleton` = 1)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;

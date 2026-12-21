@@ -87,15 +87,15 @@ func (b *fakeBytes) Read(context.Context, string) (io.ReadCloser, error) {
 	}
 	return io.NopCloser(strings.NewReader(b.data)), nil
 }
-func (b *fakeBytes) ReadRange(_ context.Context, _ string, start, end int64) (io.ReadCloser, error) {
+func (b *fakeBytes) ReadRange(_ context.Context, _ string, start, length int64) (io.ReadCloser, error) {
 	b.rangeReads++
 	if b.rangeErr != nil {
 		return nil, b.rangeErr
 	}
-	if start < 0 || end < start || end >= int64(len(b.data)) {
+	if start < 0 || length <= 0 || start >= int64(len(b.data)) || length > int64(len(b.data))-start {
 		return nil, errors.New("bad range")
 	}
-	return io.NopCloser(strings.NewReader(b.data[start : end+1])), nil
+	return io.NopCloser(strings.NewReader(b.data[start : start+length])), nil
 }
 
 type fakeCreator struct {

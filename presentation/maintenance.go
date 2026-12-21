@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/infrastructure/db"
 	"time"
-
-	"github.com/Zubrium/core/infrastructure/postgres"
 )
 
 func (r *Runtime) Errors() <-chan error { return r.errors }
@@ -52,8 +51,23 @@ func (r *Runtime) listenInvalidations(ctx context.Context, batchSize int, batchW
 			}
 		}
 		if r.pgDatabase != nil {
-			postgres.WatchCacheInvalidations(ctx, r.pgDatabase, r.files.InvalidateAll, deliver, r.report)
+			db.WatchCacheInvalidations(ctx, r.pgDatabase, r.files.InvalidateAll, deliver, r.report)
 			return
+		}
+		if r.mariaDatabase != nil {
+			// MariaDB has no PostgreSQL notification channel. Authoritative cache
+			// epochs are checked on access, and this bounds stale local entries.
+			r.files.InvalidateAll()
+			ticker := time.NewTicker(batchWindow)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					r.files.InvalidateAll()
+				}
+			}
 		}
 		if r.sqliteDatabase == nil {
 			r.report(errors.New("Core cache invalidation source is unavailable"))

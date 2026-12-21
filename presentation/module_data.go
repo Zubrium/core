@@ -3,8 +3,8 @@ package presentation
 import (
 	"errors"
 
-	appengine "github.com/Zubrium/core/application/engine_data"
-	"github.com/Zubrium/core/domain/engine_data"
+	appengine "github.com/Zubrium/core/application/data"
+	"github.com/Zubrium/core/domain/data"
 )
 
 var (
@@ -13,7 +13,7 @@ var (
 	ErrModuleDataInvalid          = appengine.ErrModuleDataInvalid
 	ErrModuleDataLimitExceeded    = appengine.ErrModuleDataLimitExceeded
 	ErrModuleDataUnavailable      = appengine.ErrModuleDataUnavailable
-	ErrModuleDataCapabilityIssued = errors.New("core engine data capability already issued")
+	ErrModuleDataCapabilityIssued = errors.New("core module data capability already issued")
 )
 
 type SelectorType = appengine.SelectorType
@@ -41,10 +41,10 @@ const (
 	ModuleDataEphemeral  = appengine.StorageEphemeral
 )
 
-type ModuleDataRevision = engine_data.Revision
+type ModuleDataRevision = data.Revision
 
 func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
-	return engine_data.PersistentRevision(n)
+	return data.PersistentRevision(n)
 }
 
 type ModuleDataNamespace = appengine.ModuleDataNamespace
@@ -74,7 +74,7 @@ func (r *Runtime) RegisterDataModule(descriptor ModuleDataDescriptor) (*ModuleDa
 	if r.Registry == nil {
 		return nil, ErrModuleDataInvalid
 	}
-	if r.engineDataRepository == nil {
+	if r.moduleDataRepository == nil {
 		return nil, ErrModuleDataUnavailable
 	}
 	if err := r.Registry.Lookup(descriptor.ModuleID); err != nil {
@@ -86,7 +86,7 @@ func (r *Runtime) RegisterDataModule(descriptor ModuleDataDescriptor) (*ModuleDa
 	if _, exists := r.moduleData[descriptor.ModuleID]; exists {
 		return nil, ErrModuleDataCapabilityIssued
 	}
-	store, err := appengine.NewStore(r.engineDataRepository, r.engineDataMemory, descriptor, r.moduleDataLimits)
+	store, err := appengine.NewStore(r.moduleDataRepository, r.moduleDataMemory, descriptor, r.moduleDataLimits)
 	if err != nil {
 		return nil, err
 	}

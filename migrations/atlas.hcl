@@ -11,27 +11,19 @@ env "mariadb" {
   migration { dir = "file://history/mariadb" }
 }
 
-data "hcl_schema" "postgres" {
-  paths = fileset("schema/*/*.pg.hcl")
-}
-data "hcl_schema" "sqlite" {
-  paths = fileset("schema/*/*.lt.hcl")
-}
-data "hcl_schema" "mariadb" {
-  paths = fileset("schema/*/*.ma.hcl")
-}
+# The schema URL points to a temporary output of tools/schema-projector.
 env "schema_postgres" {
-  src = data.hcl_schema.postgres.url
+  src = getenv("ZUBRIUM_CORE_ATLAS_SCHEMA_URL")
   dev = getenv("ZUBRIUM_CORE_ATLAS_DEV_URL")
   migration { dir = "file://history/postgres" }
 }
 env "schema_sqlite" {
-  src = data.hcl_schema.sqlite.url
+  src = getenv("ZUBRIUM_CORE_ATLAS_SCHEMA_URL")
   dev = "sqlite://dev?mode=memory"
   migration { dir = "file://history/sqlite" }
 }
 env "schema_mariadb" {
-  src = data.hcl_schema.mariadb.url
+  src = getenv("ZUBRIUM_CORE_ATLAS_SCHEMA_URL")
   dev = getenv("ZUBRIUM_CORE_ATLAS_DEV_URL")
   migration { dir = "file://history/mariadb" }
 }

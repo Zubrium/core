@@ -3,11 +3,11 @@ package presentation
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/core/infrastructure/db"
 	"time"
 
 	appcoord "github.com/Zubrium/core/application/coordination"
 	corecoord "github.com/Zubrium/core/domain/coordination"
-	"github.com/Zubrium/core/infrastructure/postgres"
 )
 
 var (
@@ -71,7 +71,7 @@ func (r *Runtime) StartCoordinator(ctx context.Context, cfg CoordinatorRuntimeCo
 	r.coordinatorStarting = true
 	r.coordinatorMu.Unlock()
 
-	store := postgres.CoordinatorStore{Pool: r.database}
+	store := db.CoordinatorStore{Pool: r.database}
 	service, err := appcoord.NewService(appcoord.ServiceConfig{
 		Store: store, Fingerprint: cfg.Fingerprint,
 		InstanceLease: cfg.InstanceLease, HeartbeatInterval: cfg.HeartbeatInterval,

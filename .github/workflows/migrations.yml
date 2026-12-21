@@ -36,6 +36,9 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - name: Install pinned Atlas
         run: |
           curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/atlas" --no-install
@@ -72,21 +75,29 @@ jobs:
             "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "$MARIA_URL"
           done
           psql -h 127.0.0.1 -U qa -d zubrium_atlas_qa -v ON_ERROR_STOP=1 -f tests/migrations/postgres-sequence.sql
-      - name: Check native schemas against histories
-        working-directory: migrations
+      - name: Check logical schema projections against histories
         env:
           PG_DEV_URL: postgres://qa:atlas-ci-only@127.0.0.1:5432/zubrium_atlas_dev?sslmode=disable
-          MARIA_DEV_URL: mariadb://qa:atlas-ci-only@127.0.0.1:3306/zubrium_atlas_dev
+          MARIA_DEV_URL: mysql://qa:atlas-ci-only@127.0.0.1:3306/zubrium_atlas_dev
         run: |
           set -eu
-          cp -R history/postgres "$RUNNER_TEMP/pg-history"
-          cp -R history/sqlite "$RUNNER_TEMP/sqlite-history"
-          cp -R history/mariadb "$RUNNER_TEMP/mariadb-history"
-          ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" "$ATLAS" migrate diff verify --env schema_postgres --dir "file://$RUNNER_TEMP/pg-history"
-          # The sequence default is maintained in SQL because Atlas sequences require Pro.
-          printf '%s\n' '-- Modify "records" table' 'ALTER TABLE "engine_data"."records" ALTER COLUMN "revision" DROP DEFAULT;' > "$RUNNER_TEMP/expected-pg-diff.sql"
-          diff -u "$RUNNER_TEMP/expected-pg-diff.sql" "$(find "$RUNNER_TEMP/pg-history" -name '*_verify.sql')"
-          "$ATLAS" migrate diff verify --env schema_sqlite --dir "file://$RUNNER_TEMP/sqlite-history"
-          ZUBRIUM_CORE_ATLAS_DEV_URL="$MARIA_DEV_URL" "$ATLAS" migrate diff verify --env schema_mariadb --dir "file://$RUNNER_TEMP/mariadb-history"
-          test "$(find "$RUNNER_TEMP/sqlite-history" -name '*.sql' | wc -l | tr -d ' ')" = "$(find history/sqlite -name '*.sql' | wc -l | tr -d ' ')"
-          test "$(find "$RUNNER_TEMP/mariadb-history" -name '*.sql' | wc -l | tr -d ' ')" = "$(find history/mariadb -name '*.sql' | wc -l | tr -d ' ')"
+          projection_root="$(mktemp -d "$RUNNER_TEMP/core-schema-XXXXXX")"
+          trap 'rm -rf -- "$projection_root"' EXIT
+          for dialect in postgres sqlite mariadb; do
+            go run ./tools/schema-projector -dialect "$dialect" -out "$projection_root/$dialect"
+            cp -R "migrations/history/$dialect" "$projection_root/history-$dialect"
+            export ZUBRIUM_CORE_ATLAS_SCHEMA_URL="file://$projection_root/$dialect"
+            case "$dialect" in
+              postgres) export ZUBRIUM_CORE_ATLAS_DEV_URL="$PG_DEV_URL" ;;
+              mariadb) export ZUBRIUM_CORE_ATLAS_DEV_URL="$MARIA_DEV_URL" ;;
+            esac
+            "$ATLAS" migrate diff verify --config "file://$PWD/migrations/atlas.hcl" \
+              --env "schema_$dialect" --dir "file://$projection_root/history-$dialect"
+            if [ "$dialect" = postgres ]; then
+              # Atlas Community cannot represent the sequence default.
+              printf '%s\n' '-- Modify "records" table' 'ALTER TABLE "data"."records" ALTER COLUMN "revision" DROP DEFAULT;' > "$projection_root/expected.sql"
+              diff -u "$projection_root/expected.sql" "$(find "$projection_root/history-$dialect" -name '*_verify.sql')"
+            else
+              test "$(find "$projection_root/history-$dialect" -name '*.sql' | wc -l | tr -d ' ')" = "$(find "migrations/history/$dialect" -name '*.sql' | wc -l | tr -d ' ')"
+            fi
+          done

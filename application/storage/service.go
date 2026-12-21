@@ -208,7 +208,7 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 			return io.NopCloser(bytes.NewReader(body[start : end+1])), object, nil
 		}
 	}
-	reader, err := s.bytes.ReadRange(ctx, object.Key, start, end)
+	reader, err := s.bytes.ReadRange(ctx, object.Key, start, end-start+1)
 	if err != nil {
 		return nil, Object{}, err
 	}

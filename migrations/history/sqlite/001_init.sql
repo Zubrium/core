@@ -106,11 +106,11 @@ CREATE TABLE file_index_members (
   PRIMARY KEY(set_id,object_id)
 );
 
-CREATE TABLE engine_data_revision_seq (singleton INTEGER PRIMARY KEY CHECK(singleton=1), value INTEGER NOT NULL CHECK(value>=0));
+CREATE TABLE data_revision_seq (singleton INTEGER PRIMARY KEY CHECK(singleton=1), value INTEGER NOT NULL CHECK(value>=0));
 
-INSERT INTO engine_data_revision_seq(singleton,value) VALUES(1,0);
+INSERT INTO data_revision_seq(singleton,value) VALUES(1,0);
 
-CREATE TABLE engine_data_records (
+CREATE TABLE data_records (
   engine_id TEXT NOT NULL CHECK(length(engine_id) BETWEEN 1 AND 64 AND substr(engine_id,1,1) GLOB '[a-z]' AND engine_id NOT GLOB '*[^a-z0-9.-]*'),
   namespace TEXT NOT NULL CHECK(length(namespace) BETWEEN 1 AND 255 AND substr(namespace,1,1) GLOB '[a-z]' AND namespace NOT GLOB '*[^a-z0-9_/-]*' AND namespace NOT GLOB '*/[^a-z]*' AND namespace NOT GLOB '*/' AND namespace NOT GLOB '//*'),
   scope_type TEXT NOT NULL CHECK(length(scope_type) BETWEEN 1 AND 32 AND substr(scope_type,1,1) GLOB '[a-z]' AND scope_type NOT GLOB '*[^a-z0-9_-]*'),
@@ -206,7 +206,7 @@ CREATE INDEX objects_pending_idx ON files_objects(updated_at,id) WHERE state IN 
 
 CREATE INDEX objects_ready_cursor_idx ON files_objects(id) WHERE state='ready';
 
-CREATE INDEX records_expiry_idx ON engine_data_records(engine_id,namespace,scope_type,scope_id,expires_at,record_key) WHERE expires_at IS NOT NULL;
+CREATE INDEX records_expiry_idx ON data_records(engine_id,namespace,scope_type,scope_id,expires_at,record_key) WHERE expires_at IS NOT NULL;
 
 CREATE INDEX requests_cleanup_idx ON uploads_requests(state,updated_at) WHERE state IN ('pending','failed');
 
@@ -245,3 +245,9 @@ CREATE UNIQUE INDEX file_index_sets_namespace_name ON file_index_sets(namespace,
 CREATE UNIQUE INDEX coordination_workflows_owner_class_id_idempotency_key ON coordination_workflows(owner_class_id,idempotency_key);
 
 CREATE UNIQUE INDEX coordination_tasks_workflow_id_task_id ON coordination_tasks(workflow_id,task_id);
+
+CREATE TABLE coordination_transfer_state (
+  singleton integer NOT NULL,
+  PRIMARY KEY (singleton),
+  CONSTRAINT transfer_state_singleton CHECK (singleton = 1)
+);

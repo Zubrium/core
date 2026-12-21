@@ -168,7 +168,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	t.Cleanup(server.Close)
 	config := localStorageRuntimeConfig(filepath.Join(databaseDir, "core.db"), ObjectStoreConfig{
 		Type: "s3",
-		S3:   S3Config{Endpoint: server.URL(), Region: "us-east-1", Bucket: "zubrium-core-qa-sqlite-s3", AccessKey: "test-access", SecretKey: "test-secret", PathStyle: true, AllowInsecureHTTP: true},
+		S3:   S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000, Endpoint: server.URL(), Region: "us-east-1", Bucket: "zubrium-core-qa-sqlite-s3", AccessKey: "test-access", SecretKey: "test-secret", PathStyle: true, AllowInsecureHTTP: true},
 	})
 	ctx := context.Background()
 	runtime, bootstrapSecret, err := Start(ctx, config)
@@ -329,7 +329,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		t.Fatalf("refusing disposable PostgreSQL database with other sessions: count=%d err=%v", sessions, err)
 	}
 	var initialized bool
-	if err := probe.QueryRow(ctx, `SELECT to_regclass('public.atlas_schema_revisions') IS NOT NULL OR to_regclass('access.users') IS NOT NULL OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname IN ('access','files','uploads','file_index','engine_data','coordination'))`).Scan(&initialized); err != nil {
+	if err := probe.QueryRow(ctx, `SELECT to_regclass('public.atlas_schema_revisions') IS NOT NULL OR to_regclass('access.users') IS NOT NULL OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname IN ('access','files','uploads','file_index','data','coordination'))`).Scan(&initialized); err != nil {
 		probe.Close()
 		t.Fatal(err)
 	}

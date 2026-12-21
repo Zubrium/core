@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/Zubrium/core/infrastructure/db"
 	"io"
 	"net"
 	"net/url"
@@ -21,7 +22,6 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/infrastructure/postgres"
 	"github.com/Zubrium/core/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -568,14 +568,14 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatalf("create CAS revision fixture: %v", putErr)
 	}
 	var sequenceBefore, sequenceAfter int64
-	if err := first.database.QueryRow(ctx, `SELECT last_value FROM engine_data.revision_seq`).Scan(&sequenceBefore); err != nil {
+	if err := first.database.QueryRow(ctx, `SELECT last_value FROM data.revision_seq`).Scan(&sequenceBefore); err != nil {
 		t.Fatal(err)
 	}
 	rolledBackTx, txErr := first.database.Begin(ctx)
 	if txErr != nil {
 		t.Fatal(txErr)
 	}
-	if _, execErr := rolledBackTx.Exec(ctx, `UPDATE engine_data.records SET revision=nextval('engine_data.revision_seq')
+	if _, execErr := rolledBackTx.Exec(ctx, `UPDATE data.records SET revision=nextval('data.revision_seq')
 		WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5 AND revision=$6`,
 		gapsModuleID, "records", "global", "global", gapsKeys[3].RecordKey, casGapRecord.Revision); execErr != nil {
 		_ = rolledBackTx.Rollback(ctx)
@@ -584,7 +584,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if rollbackErr := rolledBackTx.Rollback(ctx); rollbackErr != nil {
 		t.Fatal(rollbackErr)
 	}
-	if err := first.database.QueryRow(ctx, `SELECT last_value FROM engine_data.revision_seq`).Scan(&sequenceAfter); err != nil || sequenceAfter <= sequenceBefore {
+	if err := first.database.QueryRow(ctx, `SELECT last_value FROM data.revision_seq`).Scan(&sequenceAfter); err != nil || sequenceAfter <= sequenceBefore {
 		t.Fatalf("rolled-back revision was reused: before=%d after=%d err=%v", sequenceBefore, sequenceAfter, err)
 	}
 	casUpdated, putErr := gapsData.Put(ctx, gapsKeys[3], gapsValue("cas-2", 0), casGapRecord.Revision)
@@ -623,7 +623,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}); !errors.Is(batchErr, ErrModuleDataInvalid) {
 		t.Fatalf("duplicate batch keys were accepted: %v", batchErr)
 	}
-	managerActor, err := postgres.Authenticate(ctx, first.database, managerSecret)
+	managerActor, err := db.Authenticate(ctx, first.database, managerSecret)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +739,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE uploads.staged SET updated_at=now()-interval '24 hours' WHERE id=$1`, stageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("recover old pending Core objects: %v", err)
 	}
 	stagedReader, _, _, err = core.ReadStagedObject(ctx, manager, stageID)
@@ -767,7 +767,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	stageWriter := &controlledObjectWriter{ObjectWriter: first.objects, putStarted: stageStarted, releasePut: releaseStage}
 	stagePutResult := make(chan error, 1)
 	go func() {
-		stagePutResult <- postgres.PutStagedObject(ctx, first.database, stageWriter, managerActor, concurrentStageID,
+		stagePutResult <- db.PutStagedObject(ctx, first.database, stageWriter, managerActor, concurrentStageID,
 			[]string{"content"}, cfg.MaxObjectBytes, int64(len(stageBytes)), hex.EncodeToString(stageDigest[:]), bytes.NewReader(stageBytes))
 	}()
 	select {
@@ -778,7 +778,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE uploads.staged SET updated_at=now()-interval '2 hours' WHERE id=$1`, concurrentStageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("run cleanup while staging upload is active: %v", err)
 	}
 	var concurrentStageState string
@@ -857,7 +857,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	releaseUploadPut := func() { releaseUploadOnce.Do(func() { close(releaseUpload) }) }
 	defer releaseUploadPut()
 	activeUploadWriter := &controlledObjectWriter{ObjectWriter: first.objects, putStarted: uploadStarted, releasePut: releaseUpload}
-	activeUploadCreator := postgres.Creator{Pool: first.database, Store: activeUploadWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	activeUploadCreator := db.Creator{Pool: first.database, Store: activeUploadWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
 	activeUploadResult := make(chan struct {
 		id  string
 		err error
@@ -884,7 +884,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE files.objects SET updated_at=now()-interval '2 hours' WHERE id=$1`, activeUploadID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("run cleanup while file upload is active: %v", err)
 	}
 	var activeUploadState string
@@ -910,7 +910,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	retryKey := newRequestKey(t)
 	retryMetadata := map[string]string{"name": "retry-after-storage-error.txt"}
 	failedWriter := &controlledObjectWriter{ObjectWriter: first.objects, putFailure: errors.New("simulated S3 outage")}
-	failedCreator := postgres.Creator{Pool: first.database, Store: failedWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	failedCreator := db.Creator{Pool: first.database, Store: failedWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
 	if _, err := failedCreator.Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry")); err == nil {
 		t.Fatal("Core reported success after the object store rejected a write")
 	}
@@ -922,7 +922,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	uncertainKey := newRequestKey(t)
 	writeCtx, cancelWrite := context.WithCancel(ctx)
 	uncertainWriter := &controlledObjectWriter{ObjectWriter: first.objects, putFailure: errors.New("simulated canceled S3 request"), cancelOnPutFailure: cancelWrite}
-	uncertainCreator := postgres.Creator{Pool: first.database, Store: uncertainWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	uncertainCreator := db.Creator{Pool: first.database, Store: uncertainWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
 	if _, err := uncertainCreator.Create(writeCtx, managerActor, uncertainKey, []string{"assets"}, retryMetadata,
 		"text/plain", 5, strings.NewReader("retry")); err == nil {
 		t.Fatal("Core reported success after the request was canceled")
@@ -933,7 +933,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatalf("canceled upload reservation was not marked failed with a cleanup context: state=%q err=%v", uncertainState, err)
 	}
 	cancelWrite()
-	retriedID, err := (postgres.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
+	retriedID, err := (db.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
 	if err != nil {
 		t.Fatalf("retry failed upload with the same idempotency key: %v", err)
 	}
@@ -944,7 +944,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE files.objects SET updated_at=now()-interval '2 hours' WHERE state='failed'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("clean up failed upload reservation: %v", err)
 	}
 
@@ -955,7 +955,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	deleteFailureWriter := &controlledObjectWriter{ObjectWriter: first.objects, deleteFailure: errors.New("simulated S3 delete outage")}
-	deleteFailureCreator := postgres.Creator{Pool: first.database, Store: deleteFailureWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	deleteFailureCreator := db.Creator{Pool: first.database, Store: deleteFailureWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
 	if err := deleteFailureCreator.Delete(ctx, managerActor, retriedID, retriedFile.Revision); err == nil {
 		t.Fatal("Core reported success after the object store rejected deletion")
 	}
@@ -965,7 +965,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE files.objects SET updated_at=now()-interval '2 hours' WHERE id=$1`, retriedID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("retry failed S3 deletion: %v", err)
 	}
 	var objectRemains bool
@@ -986,7 +986,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	deleteCtx, cancelDelete := context.WithCancel(ctx)
 	databaseFailureWriter := &controlledObjectWriter{ObjectWriter: first.objects, afterSuccessfulDelete: cancelDelete}
-	databaseFailureCreator := postgres.Creator{Pool: first.database, Store: databaseFailureWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
+	databaseFailureCreator := db.Creator{Pool: first.database, Store: databaseFailureWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
 	deleteErr := databaseFailureCreator.Delete(deleteCtx, managerActor, databaseFailureID, databaseFailureFile.Revision)
 	cancelDelete()
 	if deleteErr == nil {
@@ -998,7 +998,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, err := first.database.Exec(ctx, `UPDATE files.objects SET updated_at=now()-interval '2 hours' WHERE id=$1`, databaseFailureID); err != nil {
 		t.Fatal(err)
 	}
-	if err := postgres.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
+	if err := db.RecoverPending(ctx, first.database, first.objects, time.Now().Add(-time.Hour), 100); err != nil {
 		t.Fatalf("recover failed PostgreSQL finalization after S3 deletion: %v", err)
 	}
 	if err := first.database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM files.objects WHERE id=$1)`, databaseFailureID).Scan(&objectRemains); err != nil || objectRemains {
@@ -1630,7 +1630,7 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 	cfg := RuntimeConfig{
 		Database:             DatabaseConfig{Type: DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: migrationDSN,
-		ObjectStore:          ObjectStoreConfig{Type: "s3", S3: S3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: true, AllowInsecureHTTP: true}},
+		ObjectStore:          ObjectStoreConfig{Type: "s3", S3: S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000, Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: true, AllowInsecureHTTP: true}},
 		AtlasBinary:          os.Getenv("TEST_ATLAS_BINARY"), MigrationLockTimeout: 30 * time.Second,
 	}
 	if cfg.AtlasBinary == "" {
@@ -1795,7 +1795,7 @@ func newRequestKey(t *testing.T) string {
 }
 
 type controlledObjectWriter struct {
-	postgres.ObjectWriter
+	db.ObjectWriter
 	putFailure            error
 	cancelOnPutFailure    context.CancelFunc
 	deleteFailure         error

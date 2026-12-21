@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Zubrium/core/infrastructure/db"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,8 +20,7 @@ import (
 	"testing"
 	"time"
 
-	d "github.com/Zubrium/core/domain/engine_data"
-	"github.com/Zubrium/core/infrastructure/postgres"
+	d "github.com/Zubrium/core/domain/data"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -60,7 +60,7 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 		defer observer.Close()
 		var initialized bool
 		var others int
-		if err = observer.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='engine_data'),(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid())`).Scan(&initialized, &others); err != nil || initialized || others != 0 {
+		if err = observer.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='data'),(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid())`).Scan(&initialized, &others); err != nil || initialized || others != 0 {
 			t.Fatalf("database must be empty and unused: %v %d %v", initialized, others, err)
 		}
 		cfg.Database = DatabaseConfig{Type: DatabaseTypePostgres, URL: withApplicationName(t, dsn, "module-data-bench"), MinConnections: 1, MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
@@ -76,8 +76,8 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	counts := &countedRepository{Repository: postgres.EngineDataRepository{Pool: rt.database}}
-	rt.engineDataRepository = counts
+	counts := &countedRepository{Repository: db.ModuleDataRepository{Pool: rt.database}}
+	rt.moduleDataRepository = counts
 	desc := ModuleDataDescriptor{ModuleID: "engine.benchmark", Namespaces: []ModuleDataNamespace{
 		{Name: "persistent", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}},
 		{Name: "ephemeral", Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}},
@@ -115,7 +115,7 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := tx.NextEngineDataRevision(ctx); err != nil {
+		if _, err := tx.NextModuleDataRevision(ctx); err != nil {
 			t.Fatal(err)
 		}
 		started, result := make(chan struct{}), make(chan error, 1)
@@ -219,7 +219,7 @@ func profileNanos(profile string, sqliteWriter bool) int64 {
 		match := false
 		for {
 			f, more := frames.Next()
-			if (sqliteWriter && strings.Contains(f.Function, "infrastructure/sqlite.(*Database).acquireWriter")) || (!sqliteWriter && strings.Contains(f.Function, "infrastructure/memory.")) {
+			if (sqliteWriter && strings.Contains(f.Function, "infrastructure/db.(*SQLiteDatabase).acquireWriter")) || (!sqliteWriter && strings.Contains(f.Function, "infrastructure/memory.")) {
 				match = true
 			}
 			if !more {

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/infrastructure/db"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	corecoord "github.com/Zubrium/core/domain/coordination"
-	"github.com/Zubrium/core/infrastructure/sqlstore"
 	"github.com/google/uuid"
 )
 
@@ -179,7 +179,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 func retryTestStorageBusy[T any](ctx context.Context, call func() (T, error)) (T, error) {
 	for {
 		value, err := call()
-		if !errors.Is(err, sqlstore.ErrBusy) && !errors.Is(err, corecoord.ErrStoreBusy) {
+		if !errors.Is(err, db.ErrBusy) && !errors.Is(err, corecoord.ErrStoreBusy) {
 			return value, err
 		}
 		select {

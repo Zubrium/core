@@ -38,7 +38,7 @@ jobs:
       TEST_CORE_GROUPS_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_groups_ci?sslmode=disable
       TEST_CORE_SCHEMA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_schema_ci?sslmode=disable
       TEST_CORE_DIRTY_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_dirty_ci?sslmode=disable
-      TEST_CORE_ENGINE_DATA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_engine_data_ci?sslmode=disable
+      TEST_CORE_DATA_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_data_ci?sslmode=disable
       TEST_CORE_PLATFORM_DATABASE_URL: postgres://core_runtime:runtime-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable
       TEST_CORE_PLATFORM_ADMIN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_platform_ci?sslmode=disable

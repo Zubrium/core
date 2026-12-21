@@ -52,7 +52,7 @@ func TestModuleDataModesPostgres(t *testing.T) {
 	}
 	var others int
 	var initialized bool
-	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()), EXISTS(SELECT 1 FROM pg_namespace WHERE nspname IN ('access','engine_data','coordination'))`).Scan(&others, &initialized)
+	err = pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()), EXISTS(SELECT 1 FROM pg_namespace WHERE nspname IN ('access','data','coordination'))`).Scan(&others, &initialized)
 	pool.Close()
 	if err != nil || others != 0 || initialized {
 		t.Fatalf("database must be empty and unused: %d %v %v", others, initialized, err)
@@ -244,7 +244,7 @@ func exerciseModuleDataModes(t *testing.T, cfg RuntimeConfig) {
 	}
 	// No ephemeral rows may reach SQL, including across module scopes.
 	var rows int
-	if err := rt.database.QueryRow(ctx, `SELECT count(*) FROM engine_data.records WHERE engine_id=$1 AND namespace=$2`, descriptor.ModuleID, "temporary").Scan(&rows); err != nil || rows != 0 {
+	if err := rt.database.QueryRow(ctx, `SELECT count(*) FROM data.records WHERE engine_id=$1 AND namespace=$2`, descriptor.ModuleID, "temporary").Scan(&rows); err != nil || rows != 0 {
 		t.Fatalf("ephemeral SQL rows %d %v", rows, err)
 	}
 	tempKey := ModuleDataKey{Namespace: "temporary", ScopeType: "global", ScopeID: "all", RecordKey: "a"}

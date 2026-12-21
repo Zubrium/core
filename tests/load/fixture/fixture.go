@@ -197,7 +197,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			}
 			endpoint = f.s3Fault.url()
 		}
-		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000,
 			Endpoint: endpoint, Region: "us-east-1", Bucket: "zubrium-core-load-" + opts.RunID,
 			AccessKey: "disposable", SecretKey: "disposable", PathStyle: true, AllowInsecureHTTP: true}}
 	default:
@@ -216,7 +216,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		if err != nil || list == nil || len(list.Contents) != 0 || aws.ToBool(list.IsTruncated) {
 			return fail(errors.New("real S3 bucket must be accessible and empty"))
 		}
-		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{Endpoint: endpoint,
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000, Endpoint: endpoint,
 			Region: region, Bucket: bucket, AccessKey: key, SecretKey: secret, PathStyle: true}}
 	}
 	f.cfg = cfg

@@ -10,8 +10,6 @@ import (
 	app "github.com/Zubrium/core/application/identity"
 	"github.com/Zubrium/core/domain/access"
 	memory "github.com/Zubrium/core/infrastructure/identity"
-
-	"github.com/Zubrium/core/infrastructure/sqlstore"
 )
 
 type Repository interface {
@@ -19,7 +17,7 @@ type Repository interface {
 	access.IdentityRepository
 }
 
-func Run(t *testing.T, pool sqlstore.Pool, repo Repository) {
+func Run(t *testing.T, countSessions func(context.Context) (int, error), expireCredential func(context.Context, string) error, repo Repository) {
 	t.Helper()
 	ctx := context.Background()
 	secret, created, err := repo.Bootstrap(ctx, "", map[string]access.Level{"test": access.LevelWrite})
@@ -79,8 +77,8 @@ func Run(t *testing.T, pool sqlstore.Pool, repo Repository) {
 			ephemeral = issued
 		}
 	}
-	var rows int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM access.sessions").Scan(&rows); err != nil || rows != 1 {
+	rows, err := countSessions(ctx)
+	if err != nil || rows != 1 {
 		t.Fatalf("session rows=%d err=%v", rows, err)
 	}
 	if _, err := service.Create(ctx, credential, access.SessionEphemeral); !errors.Is(err, access.ErrSessionCapacity) {
@@ -143,7 +141,7 @@ func Run(t *testing.T, pool sqlstore.Pool, repo Repository) {
 		}
 		tokens = append(tokens, issued.Token)
 	}
-	if _, err := pool.Exec(ctx, "UPDATE access.credentials SET expires_at=$1 WHERE id=$2", time.Now().Add(-time.Second), secondCred.ID); err != nil {
+	if err := expireCredential(ctx, secondCred.ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range tokens {
