@@ -135,7 +135,12 @@ func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		from := strings.SplitN(filepath.ToSlash(relative), "/", 2)[0]
+		relative = filepath.ToSlash(relative)
+		from := strings.SplitN(relative, "/", 2)[0]
+		if strings.HasPrefix(relative, "docs/examples/") {
+			// These are consumer examples, even though their sources live in docs.
+			from = "examples"
+		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
