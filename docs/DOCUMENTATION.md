@@ -9,6 +9,7 @@
 Установите Node.js 24, Go из `go.mod` и Git с доступными тегами.
 
 ```sh
+cd docs
 npm ci
 npm run docs:dev
 npm run docs:check

@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const docs = path.join(root, 'docs')
 const site = path.join(docs, '.vitepress/site')
 const navigation = path.join(docs, '.vitepress/navigation.generated.json')
-const vitepress = path.join(root, 'node_modules/vitepress/bin/vitepress.js')
+const vitepress = path.join(docs, 'node_modules/vitepress/bin/vitepress.js')
 const mode = process.argv[2] ?? 'build'
 if (!['build', 'check', 'dev', 'preview'].includes(mode)) throw new Error('Unknown documentation command')
 const run = (command, args, cwd = root, env = process.env) => execFileSync(command, args, {

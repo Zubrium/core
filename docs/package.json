@@ -1,0 +1,18 @@
+{
+  "name": "zubrium-core-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:dev": "node ../tools/docs/build.mjs dev",
+    "docs:build": "node ../tools/docs/build.mjs build",
+    "docs:preview": "node ../tools/docs/build.mjs preview",
+    "docs:check": "node ../tools/docs/build.mjs check"
+  },
+  "devDependencies": {
+    "mermaid": "13.0.0",
+    "vitepress": "1.6.4"
+  },
+  "overrides": {
+    "vite": "6.4.6"
+  }
+}
