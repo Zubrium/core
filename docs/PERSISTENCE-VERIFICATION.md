@@ -13,6 +13,25 @@ The transfer, interruption, failure and synthetic Atlas results below were
 recorded before RC6. The RC6 PostgreSQL write change also passed the
 [dedicated PostgreSQL race test](https://github.com/Zubrium/core/actions/runs/50941045812).
 
+## RC6 individual PostgreSQL operations
+
+The same instrumented comparison was repeated for individual operations on
+hosted runners. Each row is one 30-second sample with two workers, comparing
+v1.3.1 with the RC6 implementation. All six samples reported zero errors.
+
+| Operation | Baseline RPS | RC6 RPS | Change | CPU seconds baseline → RC6 | p99 ms baseline → RC6 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Module read](https://github.com/Zubrium/core/actions/runs/50947672693) | 9,978.9 | 8,981.7 | -10.0% | 18.01 → 22.63 | 0.325 → 0.384 |
+| [File read](https://github.com/Zubrium/core/actions/runs/50947677542) | 3,543.0 | 3,174.7 | -10.4% | 18.83 → 22.57 | 0.999 → 1.207 |
+| [Session](https://github.com/Zubrium/core/actions/runs/50947685437) | 635.6 | 697.0 | +9.7% | 9.63 → 17.31 | 20.027 → 3.885 |
+
+Module and file reads show higher process CPU time per request in these
+samples. No PostgreSQL lock waits were sampled. A single sample per operation
+cannot establish the cause of the mixed-workload regression or a sustained
+capacity limit. Raw data is available for [module reads](../tests/evidence/persistence-profile-rc6-module-read.jsonl),
+[file reads](../tests/evidence/persistence-profile-rc6-file-read.jsonl) and
+[sessions](../tests/evidence/persistence-profile-rc6-session.jsonl).
+
 ## PostgreSQL connection outage
 
 The [integration run](https://github.com/Zubrium/core/actions/runs/50922680990)
