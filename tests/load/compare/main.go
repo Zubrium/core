@@ -36,10 +36,29 @@ func main() {
 	}
 	defer f.Close()
 	ops := []string{"module-read", "module-cas", "file-read", "session"}
+	operation := os.Getenv("CORE_COMPARE_OPERATION")
+	if operation == "" {
+		operation = "mixed"
+	}
+	if operation != "mixed" {
+		valid := false
+		for _, op := range ops {
+			if operation == op {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			panic("unknown comparison operation")
+		}
+	}
 	for _, op := range ops {
 		if e = f.Execute(context.Background(), op); e != nil {
 			panic(e)
 		}
+	}
+	if operation != "mixed" {
+		ops = []string{operation}
 	}
 	seconds, err := strconv.Atoi(os.Getenv("CORE_COMPARE_SECONDS"))
 	if err != nil || seconds < 1 || seconds > 3600 || os.Getenv("CORE_COMPARE_INSTRUMENTED") != "1" {
@@ -122,6 +141,7 @@ func main() {
 	runtime.ReadMemStats(&m)
 	report := map[string]any{"backend": backend, "workers": 2, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": results[0].errors + results[1].errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql": telemetry.Snapshot()}
 	report["os"] = runtime.GOOS
+	report["operation"] = operation
 	report["max_rss_unit"] = "KiB"
 	if runtime.GOOS == "darwin" {
 		report["max_rss_unit"] = "bytes"

@@ -2,6 +2,11 @@ name: Persistence comparison
 
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        default: mixed
+        options: [mixed, module-read, module-cas, file-read, session]
 
 permissions:
   contents: read
@@ -38,6 +43,8 @@ jobs:
           "$RUNNER_TEMP/compare-atlas" version
       - name: Compare disposable SQLite and PostgreSQL
         shell: bash
+        env:
+          CORE_COMPARE_OPERATION: ${{ inputs.operation }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -57,7 +64,10 @@ jobs:
           createdb -h 127.0.0.1 -U qa "zubrium_core_load_$old"
           createdb -h 127.0.0.1 -U qa "zubrium_core_load_$new"
           export CORE_LOAD_ATLAS="$RUNNER_TEMP/compare-atlas"
-          python3 tests/load/compare-instrumented.py --workspace "$root" --backend sqlite-fs --seconds 30 | tee "$RUNNER_TEMP/sqlite-compare.jsonl"
+          case "$CORE_COMPARE_OPERATION" in mixed|module-read|module-cas|file-read|session) ;; *) exit 1 ;; esac
+          if [ "$CORE_COMPARE_OPERATION" = mixed ]; then
+            python3 tests/load/compare-instrumented.py --workspace "$root" --backend sqlite-fs --seconds 30 | tee "$RUNNER_TEMP/sqlite-compare.jsonl"
+          fi
           export CORE_COMPARE_OLD_ID="$old" CORE_COMPARE_NEW_ID="$new"
           export CORE_COMPARE_OLD_DATABASE_URL="postgres://core_runtime:runtime-compare-only@127.0.0.1:5432/zubrium_core_load_$old?sslmode=disable"
           export CORE_COMPARE_NEW_DATABASE_URL="postgres://core_runtime:runtime-compare-only@127.0.0.1:5432/zubrium_core_load_$new?sslmode=disable"
