@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// ErrMetadataCacheMiss means the paired metadata was evicted or invalidated
+// before bytes could be cached. Callers must revalidate before serving bytes.
+var ErrMetadataCacheMiss = errors.New("verified metadata is not cached")
+
 // EpochSource is the internal Core port used to verify that a cached entry is
 // still backed by the authoritative database state.
 type EpochSource interface {
@@ -324,7 +328,10 @@ func (s *Store) PutBytes(ctx context.Context, fileID string, revision int64, dat
 		return errors.New("object exceeds byte cache limit")
 	}
 	metadata, ok := s.GetMetadata(ctx, fileID)
-	if !ok || metadata.Revision != revision || metadata.Size != len(data) {
+	if !ok {
+		return ErrMetadataCacheMiss
+	}
+	if metadata.Revision != revision || metadata.Size != len(data) {
 		return errors.New("bytes do not match verified metadata")
 	}
 	s.bytes.Put(fileID, data, s.cfg.BytesTTL)

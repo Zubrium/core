@@ -149,7 +149,21 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 			return nil, Object{}, errors.New("stored file size does not match metadata")
 		}
 		if err := s.cacheStore.PutBytes(ctx, object.ID, object.Revision, body); err != nil {
-			return nil, Object{}, err
+			if !errors.Is(err, appcache.ErrMetadataCacheMiss) {
+				return nil, Object{}, err
+			}
+			// Invalidation may clear metadata while the object is being read.
+			// Recheck authorization and the exact object before returning the
+			// already-read bytes without caching them.
+			current, checkErr := s.Stat(ctx, actor, id)
+			if checkErr != nil {
+				return nil, Object{}, checkErr
+			}
+			if current.ID != object.ID || current.Key != object.Key || current.Revision != object.Revision ||
+				current.Size != object.Size || current.SHA256 != object.SHA256 {
+				return nil, Object{}, errors.New("file metadata changed during read")
+			}
+			object = current
 		}
 		return io.NopCloser(bytes.NewReader(body)), object, nil
 	}
