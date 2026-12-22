@@ -140,9 +140,29 @@ func putModuleData(ctx context.Context, db Tx, moduleID string, key ModuleDataKe
 	if err != nil {
 		return ModuleDataRecord{}, err
 	}
-	var tag CommandTag
+	// PostgreSQL can return the written row directly. Other dialects use the
+	// same transaction to read it after the write.
+	write := func(query string, args ...any) (int64, error) {
+		if !db.SupportsModuleDataReturning() {
+			tag, err := db.Exec(ctx, query, args...)
+			if err != nil {
+				return 0, err
+			}
+			return tag.RowsAffected(), nil
+		}
+		err := db.QueryRow(ctx, query+` RETURNING payload,payload_version,index_data,revision,expires_at,created_at,updated_at`, args...).
+			Scan(&written.Payload, &written.PayloadVersion, &written.IndexData, &written.Revision, &written.ExpiresAt, &written.CreatedAt, &written.UpdatedAt)
+		if errors.Is(err, ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		return 1, nil
+	}
+	var affected int64
 	if expectedRevision == 0 {
-		tag, err = db.Exec(ctx, `INSERT INTO data.records(engine_id,namespace,scope_type,scope_id,record_key,payload,payload_version,index_data,revision,expires_at)
+		affected, err = write(`INSERT INTO data.records(engine_id,namespace,scope_type,scope_id,record_key,payload,payload_version,index_data,revision,expires_at)
 			VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb,$10,
 				CASE WHEN $9::bigint=0 THEN NULL ELSE now()+make_interval(secs => $9::double precision/1000000000.0) END)
 			ON CONFLICT(engine_id,namespace,scope_type,scope_id,record_key) DO NOTHING`, moduleID, key.Namespace, key.ScopeType,
@@ -150,8 +170,8 @@ func putModuleData(ctx context.Context, db Tx, moduleID string, key ModuleDataKe
 		if err != nil {
 			return ModuleDataRecord{}, fmt.Errorf("insert module data: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
-			tag, err = db.Exec(ctx, `UPDATE data.records SET payload=$6::jsonb,payload_version=$7,index_data=$8::jsonb,
+		if affected == 0 {
+			affected, err = write(`UPDATE data.records SET payload=$6::jsonb,payload_version=$7,index_data=$8::jsonb,
 				revision=$10,expires_at=CASE WHEN $9::bigint=0 THEN NULL
 				ELSE now()+make_interval(secs => $9::double precision/1000000000.0) END,updated_at=now(),created_at=now()
 				WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5
@@ -159,7 +179,7 @@ func putModuleData(ctx context.Context, db Tx, moduleID string, key ModuleDataKe
 				key.ScopeID, key.RecordKey, []byte(value.Payload), value.PayloadVersion, []byte(value.IndexData), int64(value.TTL), revision)
 		}
 	} else {
-		tag, err = db.Exec(ctx, `UPDATE data.records SET payload=$6::jsonb,payload_version=$7,index_data=$8::jsonb,
+		affected, err = write(`UPDATE data.records SET payload=$6::jsonb,payload_version=$7,index_data=$8::jsonb,
 			revision=$11,expires_at=CASE WHEN $9::bigint=0 THEN NULL
 				ELSE now()+make_interval(secs => $9::double precision/1000000000.0) END,updated_at=now()
 			WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5 AND revision=$10
@@ -169,8 +189,11 @@ func putModuleData(ctx context.Context, db Tx, moduleID string, key ModuleDataKe
 	if err != nil {
 		return ModuleDataRecord{}, fmt.Errorf("write module data: %w", err)
 	}
-	if tag.RowsAffected() != 1 {
+	if affected != 1 {
 		return ModuleDataRecord{}, ErrModuleDataConflict
+	}
+	if db.SupportsModuleDataReturning() {
+		return written, nil
 	}
 	err = db.QueryRow(ctx, `SELECT payload,payload_version,index_data,revision,expires_at,created_at,updated_at
 		FROM data.records WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5`,

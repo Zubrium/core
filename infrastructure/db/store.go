@@ -31,6 +31,7 @@ type Tx interface {
 	Exec(context.Context, string, ...any) (CommandTag, error)
 	QueryRow(context.Context, string, ...any) Row
 	Query(context.Context, string, ...any) (Rows, error)
+	SupportsModuleDataReturning() bool
 	NextModuleDataRevision(context.Context) (int64, error)
 	Commit(context.Context) error
 	Rollback(context.Context) error

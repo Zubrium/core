@@ -244,6 +244,8 @@ func (c *gormConn) Discard() {
 
 type gormTx struct{ gormExecutor }
 
+func (t *gormTx) SupportsModuleDataReturning() bool { return true }
+
 func beginGORM(ctx context.Context, e gormExecutor) (Tx, error) {
 	if e.err != nil {
 		return nil, e.err

@@ -31,6 +31,9 @@ type sqliteTx struct {
 	releaseWriter func()
 	writerOnce    sync.Once
 }
+
+func (t *sqliteTx) SupportsModuleDataReturning() bool { return false }
+
 type sqliteConn struct {
 	database *SQLiteDatabase
 	conn     *sql.Conn

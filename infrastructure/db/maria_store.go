@@ -331,6 +331,8 @@ func (t *mariaTx) Exec(ctx context.Context, q string, args ...any) (CommandTag, 
 	}
 	return t.mariaExecutor.Exec(ctx, q, args...)
 }
+func (t *mariaTx) SupportsModuleDataReturning() bool { return false }
+
 func (t *mariaTx) NextModuleDataRevision(ctx context.Context) (int64, error) {
 	tag, err := t.Exec(ctx, "UPDATE data.revision_seq SET value=value+1 WHERE singleton=1")
 	if err != nil {

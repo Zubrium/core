@@ -36,6 +36,8 @@ func (r postgresRows) Close() error { r.Rows.Close(); return nil }
 
 type postgresTx struct{ pgx.Tx }
 
+func (t postgresTx) SupportsModuleDataReturning() bool { return true }
+
 func (t postgresTx) Exec(ctx context.Context, query string, args ...any) (CommandTag, error) {
 	tag, err := t.Tx.Exec(ctx, query, args...)
 	if err != nil {
