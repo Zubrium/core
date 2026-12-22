@@ -188,3 +188,33 @@ Raw measurements include CPU, RSS, heap, SQL counters and lock samples.
 [integration](https://github.com/Zubrium/core/actions/runs/50934730305),
 [Atlas](https://github.com/Zubrium/core/actions/runs/50934730200) and
 [load](https://github.com/Zubrium/core/actions/runs/50934730344) passed.
+
+## PostgreSQL write-returning optimization
+
+Per-operation profiling at `7dd5a1c` showed module CAS using 4.07 SQL reads
+per operation versus 2.06 on v1.3.1. PostgreSQL now returns the written row
+from the insert/update statement. SQLite and MariaDB retain their tested
+transactional read after write. CAS, expired recreation and conflict cases
+have a focused regression test. The [integration CI](https://github.com/Zubrium/core/actions/runs/50939636645)
+passed, including PostgreSQL persistence tests. The dedicated race repeat
+uses a separate database in subsequent CI runs.
+
+| CI run | Operation / backend | Baseline RPS | RC6 RPS | Change | SQL reads/request baseline → RC6 | Errors baseline → RC6 |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| 50939637136 | CAS / PG | 658.3 | 613.7 | -6.8% | 2.12 → 2.13 | 0 → 0 |
+| 50940338639 | CAS / PG | 922.2 | 1038.5 | +12.6% | 2.09 → 2.08 | 0 → 0 |
+| 50940348183 | CAS / PG | 592.6 | 674.9 | +13.9% | 2.13 → 2.12 | 0 → 0 |
+| 50939645008 | Mixed / PG | 1867.5 | 1635.5 | -12.4% | 2.29 → 2.30 | 0 → 0 |
+| 50940343150 | Mixed / PG | 1331.0 | 1139.2 | -14.4% | 2.31 → 2.32 | 0 → 0 |
+| 50940353557 | Mixed / PG | 1083.4 | 960.9 | -11.3% | 2.32 → 2.33 | 0 → 0 |
+| 50939645008 | Mixed / SQLite | 689.1 | 844.5 | +22.5% | 1.86 → 2.34 | 1 → 0 |
+| 50940343150 | Mixed / SQLite | 415.2 | 502.4 | +21.0% | 1.94 → 2.41 | 0 → 0 |
+| 50940353557 | Mixed / SQLite | 520.8 | 548.6 | +5.3% | 1.90 → 2.39 | 0 → 0 |
+
+Each sample ran 30 seconds with two workers on hosted runners. The SQLite
+baseline error was not classified by the benchmark and that sample should
+be interpreted cautiously. The mixed PostgreSQL regression persists despite
+eliminating the extra CAS reads. These samples do not establish its cause or
+production capacity. Raw measurements include latency, CPU, RSS and lock
+samples. [Before](../tests/evidence/persistence-profile-returning-before.jsonl),
+[after](../tests/evidence/persistence-profile-returning-after.jsonl).
