@@ -1,5 +1,18 @@
 # Persistence verification
 
+## RC6 published-module matrix
+
+The [disposable CDN run](https://github.com/Zubrium/cdn/actions/runs/50946742839)
+copied the pinned `v1.4.0-rc.6` Go module to a private run directory and
+executed `GOFLAGS="-race -mod=readonly -v" python3 tests/run.py e2e --run
+'^TestDisposableBackendRuntimeMatrix$'` with real PostgreSQL, MariaDB,
+SQLite, private FS and MinIO. All six subtests passed. The same run passed
+the six native CDN combinations and verified cleanup. AWS S3 was not tested.
+
+The transfer, interruption, failure and synthetic Atlas results below were
+recorded before RC6. The RC6 PostgreSQL write change also passed the
+[dedicated PostgreSQL race test](https://github.com/Zubrium/core/actions/runs/50941045812).
+
 ## PostgreSQL connection outage
 
 The [integration run](https://github.com/Zubrium/core/actions/runs/50922680990)

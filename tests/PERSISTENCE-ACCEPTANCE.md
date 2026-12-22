@@ -112,3 +112,12 @@ A partial result does not count as a pass for the entire row.
 | COM-03, COM-04 | 12/12 | Interrupted stream and staging publication, and pending-task restart with fencing on all six combinations |
 | COM-05 | 6/6 | Injected database unavailability at file commit; pending bytes remain inaccessible and retry succeeds |
 | CDN-01 through CDN-05 | Pending | See the CDN report for checks against the published candidate |
+
+## RC6 published-module evidence
+
+The [isolated run](https://github.com/Zubrium/cdn/actions/runs/50946742839)
+passed the Core runtime matrix 6/6 under the race detector and the native CDN
+matrix 6/6. The earlier transfer and migration results above retain their
+original scope. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/50942993982)
+and [provider run](https://github.com/Zubrium/cdn/actions/runs/50940533792)
+cover the CDN publication and browser scenarios. AWS S3 remains unverified.
