@@ -122,7 +122,7 @@ concurrent claims, fencing, restart, outages, notifications and shutdown.
 Test each database with both object backends. Compare load, latency, CPU,
 memory, errors and recovery against the current Core on comparable hardware.
 Record actual denominators and limitations. The initial scenario plan is
-[tests/PERSISTENCE-ACCEPTANCE.md](../tests/PERSISTENCE-ACCEPTANCE.md).
+[tests/PERSISTENCE-ACCEPTANCE.md](../../tests/PERSISTENCE-ACCEPTANCE.md).
 
 Before a release, run Core checks and the CDN's full build and applicable
 integration, browser and end-to-end scenarios against the published Core

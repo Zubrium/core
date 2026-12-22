@@ -16,6 +16,15 @@ Any native HCL needed by Atlas is temporary and run-owned. See
 for the target contracts. These are implementation targets until acceptance
 passes. No Go or Python programs belong in `migrations/`.
 
+## Documentation and tools
+
+The `docs/` directory owns guides, operational documentation, specifications
+in `docs/spec/`, the VitePress configuration and theme in `docs/.vitepress/`,
+and documentation tooling. Compilable examples live in `docs/examples/`.
+The site builder lives in `docs/tools/site/`.
+The Atlas schema projector lives in `docs/tools/schema-projector/`.
+The documentation's npm manifest and lockfile live in `docs/`.
+
 ## Tests
 
 Unit and end-to-end Go test sources live in `tests/unit/` or `tests/e2e/`,

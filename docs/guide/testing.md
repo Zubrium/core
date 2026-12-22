@@ -6,7 +6,7 @@
 python3 tests/run.py unit
 python3 tests/run.py lint
 python3 tests/run.py e2e
-go test ./examples/...
+go test ./docs/examples/...
 ```
 
 Внешние базы и объектные хранилища требуют отдельных disposable ресурсов и явной конфигурации. Успешный запуск с пропущенными внешними сценариями не подтверждает их прохождение.

@@ -1,6 +1,6 @@
 # Session storage verification
 
-The storage contract is defined in [SPEC-session-storage-modes.md](../spec/SPEC-session-storage-modes.md).
+The storage contract is defined in [SPEC-session-storage-modes.md](spec/SPEC-session-storage-modes.md).
 
 | Check | Result | Scope |
 | --- | --- | --- |

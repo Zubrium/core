@@ -84,7 +84,7 @@ jobs:
           projection_root="$(mktemp -d "$RUNNER_TEMP/core-schema-XXXXXX")"
           trap 'rm -rf -- "$projection_root"' EXIT
           for dialect in postgres sqlite mariadb; do
-            go run ./tools/schema-projector -dialect "$dialect" -out "$projection_root/$dialect"
+            go run ./docs/tools/schema-projector -dialect "$dialect" -out "$projection_root/$dialect"
             cp -R "migrations/history/$dialect" "$projection_root/history-$dialect"
             export ZUBRIUM_CORE_ATLAS_SCHEMA_URL="file://$projection_root/$dialect"
             case "$dialect" in

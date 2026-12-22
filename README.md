@@ -26,10 +26,10 @@ The module requires the Go version declared in `go.mod`.
 
 [Zubrium Core documentation](https://zubrium.github.io/core/) · [Build the site locally](docs/DOCUMENTATION.md)
 
-- [Repository layout](spec/SPEC-repository-layout.md)
-- [Core architecture](spec/SPEC-core-architecture.md)
-- [Module data](spec/SPEC-module-data.md)
-- [Local storage](spec/SPEC-local-storage-target.md)
+- [Repository layout](docs/spec/SPEC-repository-layout.md)
+- [Core architecture](docs/spec/SPEC-core-architecture.md)
+- [Module data](docs/spec/SPEC-module-data.md)
+- [Local storage](docs/spec/SPEC-local-storage-target.md)
 - [Database operations](docs/CORE-OPERATIONS.md)
 - [Load testing](tests/load/README.md)
 

@@ -11,7 +11,7 @@ env "mariadb" {
   migration { dir = "file://history/mariadb" }
 }
 
-# The schema URL points to a temporary output of tools/schema-projector.
+# The schema URL points to a temporary output of docs/tools/schema-projector.
 env "schema_postgres" {
   src = getenv("ZUBRIUM_CORE_ATLAS_SCHEMA_URL")
   dev = getenv("ZUBRIUM_CORE_ATLAS_DEV_URL")

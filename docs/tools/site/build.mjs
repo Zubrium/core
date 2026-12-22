@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const docs = path.join(root, 'docs')
 const site = path.join(docs, '.vitepress/site')
 const navigation = path.join(docs, '.vitepress/navigation.generated.json')
@@ -68,7 +68,9 @@ function generate(source, ref) {
     sections[section].push({ text: label, link: '/' + target })
   }
   for (const [file, [target, title]] of Object.entries(operations)) add(file, target, title, 'operations')
-  for (const [file, [slug, title]] of Object.entries(specs)) add('spec/' + file, 'spec/' + slug, title, 'spec')
+  // Published historical tags retain their original root-level spec directory.
+  const specDirectory = existsSync(path.join(source, 'docs/spec')) ? 'docs/spec/' : 'spec/'
+  for (const [file, [slug, title]] of Object.entries(specs)) add(specDirectory + file, 'spec/' + slug, title, 'spec')
   for (const [slug, title] of Object.entries(guides)) add('docs/guide/' + slug + '.md', 'guide/' + slug, title, 'guide')
   add('README.md', 'reference/readme', 'README', 'spec')
   // Older tags contain a relative link to a CDN specification outside Core.
@@ -132,9 +134,10 @@ hero:
       apiLink + ')\n\n' + fence + 'text\n' + output + '\n' + fence)
     sections.api.push({ text: slug, link: '/reference/api/' + slug })
   }
+  const examplesDirectory = existsSync(path.join(source, 'docs/examples')) ? 'docs/examples' : 'examples'
   const examples = {
-    'examples/session/session.go': ['session', 'Сессия'],
-    'examples/module-data/module_data.go': ['module-data', 'Обновление с CAS']
+    [examplesDirectory + '/session/session.go']: ['session', 'Сессия'],
+    [examplesDirectory + '/module-data/module_data.go']: ['module-data', 'Обновление с CAS']
   }
   for (const [file, [slug, title]] of Object.entries(examples)) {
     if (!existsSync(path.join(source, file))) continue
@@ -159,8 +162,8 @@ if (mode === 'preview') {
   const temp = mkdtempSync(path.join(tmpdir(), 'zubrium-docs-'))
   const target = mode === 'check' ? path.join(temp, 'dist') : out
   try {
-    execute('go', ['test', './examples/...'])
-    execute('go', ['vet', './examples/...'])
+    execute('go', ['test', './docs/examples/...'])
+    execute('go', ['vet', './docs/examples/...'])
     build(root, 'main', '/core/', target)
     const archive = path.join(temp, 'source.tar')
     const fd = openSync(archive, 'w')

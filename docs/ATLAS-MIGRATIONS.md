@@ -1,7 +1,7 @@
 # Core Atlas migrations
 
 The target layout and transition rules are specified in
-[SPEC-database.md](../spec/SPEC-database.md). Keep logical HCL grouped under
+[SPEC-database.md](spec/SPEC-database.md). Keep logical HCL grouped under
 `migrations/schema/<group>/`, including `schema/data/`. The generator outside
 `migrations/` supplies native dialect projections to Atlas. Atlas writes SQL
 directly to `migrations/history/<dialect>/` and maintains `atlas.sum`.
@@ -13,10 +13,10 @@ needed, use a run-owned temporary directory outside the repository.
 Each group contains a logical `schema.hcl`. Column properties are native
 expressions encoded as strings, with explicit dialect overrides where needed.
 Dialect blocks contain the corresponding constraints and indexes.
-`tools/schema-projector` validates and emits Atlas HCL into a new directory
+`docs/tools/schema-projector` validates and emits Atlas HCL into a new directory
 outside `migrations/`. Remove that run-owned directory after use.
 
-Run `go run ./tools/schema-projector -dialect postgres -out "$TEMP_DIR/schema"`
+Run `go run ./docs/tools/schema-projector -dialect postgres -out "$TEMP_DIR/schema"`
 from the repository root, using a new path under a private temporary directory.
 Set `ZUBRIUM_CORE_ATLAS_SCHEMA_URL` to its file URL and
 `ZUBRIUM_CORE_ATLAS_DEV_URL` to a disposable database URL for the server
