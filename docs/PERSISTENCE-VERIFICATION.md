@@ -152,3 +152,39 @@ Raw measurements with temporary paths removed
 [PostgreSQL](../tests/evidence/persistence-comparison-20261221-github-postgres.jsonl),
 [hosted SQLite](../tests/evidence/persistence-comparison-20261221-github-sqlite.jsonl),
 [local SQLite](../tests/evidence/persistence-comparison-20261221-macos-sqlite.jsonl).
+
+## Release candidate 5 verification
+
+Core commit `a718adc` passed the Go, Atlas, integration and load CI jobs.
+A deterministic regression test covers invalidation between the verified
+metadata and byte-cache insertion. The read rechecks authorization and the
+same immutable object before returning uncached bytes. Changed, revoked or
+unavailable metadata fails closed. The original CDN 503 is consistent with
+this race, but its exact cause was not independently established.
+
+Three additional hosted comparisons ran the same two-worker, 30-second
+mixed workload against v1.3.1 and `a718adc`. Each comparison used separate
+fresh PostgreSQL databases and SQLite files. All 12 samples had zero errors.
+
+| CI run | Backend | Baseline RPS | RC5 RPS | Change | Baseline p99 ms | RC5 p99 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 50936684236 | PostgreSQL | 1182.5 | 1013.8 | -14.3% | 3.433 | 4.309 |
+| 50936689090 | PostgreSQL | 2362.1 | 1895.8 | -19.7% | 1.745 | 2.437 |
+| 50936695563 | PostgreSQL | 1925.5 | 1612.1 | -16.3% | 2.284 | 3.021 |
+| 50936684236 | SQLite | 565.3 | 590.5 | +4.5% | 23.159 | 22.931 |
+| 50936689090 | SQLite | 838.8 | 878.7 | +4.8% | 6.994 | 10.871 |
+| 50936695563 | SQLite | 835.5 | 832.5 | -0.4% | 10.906 | 10.545 |
+
+PostgreSQL showed 2.79–2.83 SQL reads per request versus 2.28–2.32 for
+v1.3.1. CPU time and peak RSS also increased in all three comparisons.
+The mixed workload does not establish which individual operation causes the
+increase. Lock sampling observed 0–1 waiting samples per 3,000, and can miss
+short waits. These short hosted runs do not establish production capacity.
+
+Raw measurements include CPU, RSS, heap, SQL counters and lock samples.
+[PostgreSQL](../tests/evidence/persistence-comparison-rc5-postgres.jsonl),
+[SQLite](../tests/evidence/persistence-comparison-rc5-sqlite.jsonl).
+[Go](https://github.com/Zubrium/core/actions/runs/50934730155),
+[integration](https://github.com/Zubrium/core/actions/runs/50934730305),
+[Atlas](https://github.com/Zubrium/core/actions/runs/50934730200) and
+[load](https://github.com/Zubrium/core/actions/runs/50934730344) passed.
