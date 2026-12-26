@@ -9,6 +9,10 @@ on:
       - '.github/workflows/real-storage.yml'
   workflow_dispatch:
     inputs:
+      backends:
+        description: JSON array of backend names to test
+        type: string
+        default: '["sqlite-fs","sqlite-minio","postgres-fs","postgres-minio","mariadb-fs","mariadb-minio"]'
       profile:
         type: choice
         default: smoke
@@ -28,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [sqlite-fs, sqlite-minio, postgres-fs, postgres-minio, mariadb-fs, mariadb-minio]
+        backend: ${{ fromJSON(inputs.backends || '["sqlite-fs","sqlite-minio","postgres-fs","postgres-minio","mariadb-fs","mariadb-minio"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e

@@ -3,6 +3,10 @@ name: Core real storage baseline comparison
 on:
   workflow_dispatch:
     inputs:
+      backends:
+        description: JSON array of backend names to test
+        type: string
+        default: '["sqlite-fs","sqlite-minio","postgres-fs","postgres-minio","mariadb-fs","mariadb-minio"]'
       targets:
         description: JSON map of comparison RPS for all six backends
         required: true
@@ -23,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [sqlite-fs, sqlite-minio, postgres-fs, postgres-minio, mariadb-fs, mariadb-minio]
+        backend: ${{ fromJSON(inputs.backends || '["sqlite-fs","sqlite-minio","postgres-fs","postgres-minio","mariadb-fs","mariadb-minio"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
