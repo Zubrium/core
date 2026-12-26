@@ -130,7 +130,9 @@ def main():
         for kind in [*names, *(["minio"] if storage == "minio" else [])]:
             while True:
                 if kind == "postgres":
-                    ready = docker("exec", names[kind], "pg_isready", "-U", "qa", check=False).returncode == 0
+                    # The image's initialization server accepts Unix sockets
+                    # before it starts the final TCP listener.
+                    ready = docker("exec", names[kind], "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "qa", check=False).returncode == 0
                 elif kind == "mariadb":
                     ready = docker("exec", names[kind], "healthcheck.sh", "--connect", "--innodb_initialized", check=False).returncode == 0
                 else:
