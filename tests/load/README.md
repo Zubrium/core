@@ -164,3 +164,24 @@ through the documented `CORE_COMPARE_{OLD,NEW}_{ID,DATABASE_URL,MIGRATION_URL}`
 variables and `CORE_LOAD_ATLAS`. The script never creates or drops databases.
 The manual GitHub Actions workflow **Persistence comparison** provisions these
 resources in its own hosted PostgreSQL service and retains JSONL results.
+
+## Release comparison and real storage
+
+`Core real storage matrix` provisions six independent PostgreSQL, SQLite and
+MariaDB × FS/MinIO combinations on GitHub-hosted runners. Capacity stages use
+the declared 100–2,000 RPS targets and record actual throughput, percentiles,
+errors and runtime metrics. A passing short stage is a candidate for the
+15-minute `release-peak` and 2-hour `release-endurance` profiles. Supply the
+per-backend confirmed target map explicitly; endurance runs at 80%.
+
+`Core real storage baseline comparison` takes a target RPS map and duration.
+It builds the `v1.4.0-rc.6` archive and checkout with test-only SQL instrumentation,
+then runs three alternating pairs against fresh resources at the same offered
+rate and deterministic mixed operation sequence. A median regression above 5%
+in throughput, p95 or p99 triggers three new pairs. A repeated regression fails
+the job. Reports contain SQL, lock, CPU and RSS observations. PostgreSQL lock
+samples can miss short waits; MariaDB counters cover its dedicated server.
+SQLite writer wait metrics measure contended local acquisitions. The Go
+comparison measures direct capabilities and includes scheduling delay, while
+JMeter measures HTTP. Results from these two harnesses are not interchangeable.
+The workflow does not promote releases automatically.

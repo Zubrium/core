@@ -1,0 +1,62 @@
+name: Core real storage baseline comparison
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: JSON map of comparison RPS for all six backends
+        required: true
+        type: string
+      seconds:
+        description: Duration of each sample in seconds
+        required: true
+        default: '60'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite-fs, sqlite-minio, postgres-fs, postgres-minio, mariadb-fs, mariadb-minio]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Install pinned tools
+        run: |
+          set -eu
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-qa-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-qa-atlas"
+          curl -fsSL --retry 3 https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z -o "$RUNNER_TEMP/core-qa-minio"
+          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/core-qa-minio" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/core-qa-minio"
+          aws --version
+      - name: Compare three interleaved pairs on isolated storage
+        env:
+          BACKEND: ${{ matrix.backend }}
+          TARGETS: ${{ inputs.targets }}
+          SECONDS_PER_SAMPLE: ${{ inputs.seconds }}
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          target=$(python3 -c 'import json,os; n=json.loads(os.environ["TARGETS"])[os.environ["BACKEND"]]; assert type(n) is int and 1 <= n <= 10000; print(n)')
+          python3 tests/load/compare-real.py --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
+            --atlas "$RUNNER_TEMP/core-qa-atlas" --jmeter /usr/bin/true --minio-binary "$RUNNER_TEMP/core-qa-minio" \
+            --report-root "$RUNNER_TEMP/core-comparison-evidence"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-comparison-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+          path: ${{ runner.temp }}/core-comparison-evidence/
+          if-no-files-found: warn
+          retention-days: 7

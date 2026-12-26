@@ -40,15 +40,25 @@ def docker(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=BACKENDS, required=True)
-    parser.add_argument("--profile", choices=("smoke", "capacity", "release-peak", "release-endurance"), required=True)
+    parser.add_argument("--profile", choices=("smoke", "capacity", "release-peak", "release-endurance", "compare"), required=True)
     parser.add_argument("--atlas", required=True)
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
     parser.add_argument("--target-rps", type=int)
     parser.add_argument("--minio-binary", type=Path)
+    parser.add_argument("--compare-binary", type=Path)
+    parser.add_argument("--compare-init", type=Path)
+    parser.add_argument("--compare-rps", type=int)
+    parser.add_argument("--compare-seconds", type=int)
     args = parser.parse_args()
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
         parser.error("release profiles require a positive confirmed --target-rps")
+    if args.profile == "compare":
+        if not (args.compare_binary and args.compare_binary.is_file() and args.compare_init and args.compare_init.is_file()
+                and args.compare_rps and 1 <= args.compare_rps <= 10000 and args.compare_seconds and 1 <= args.compare_seconds <= 3600):
+            parser.error("compare requires explicit binaries, RPS and duration")
+    elif any((args.compare_binary, args.compare_init, args.compare_rps, args.compare_seconds)):
+        parser.error("comparison options require compare profile")
     run = secrets.token_hex(8)
     dbtype, storage = args.backend.split("-", 1)
     ports = {"postgres": 15432, "mariadb": 13306, "minio": 19000}
@@ -142,7 +152,8 @@ def main():
             migration_url = f"mariadb://root:{password}@127.0.0.1:{ports[dbtype]}/{db}"
             docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)
             init_env = {**env, "CORE_QA_INIT": json.dumps({"type": "mariadb", "url": migration_url})}
-            command(["go", "run", "./cmd/core-db-init", "--destination-env", "CORE_QA_INIT", "--atlas", args.atlas,
+            init_command = [str(args.compare_init.resolve())] if args.profile == "compare" else ["go", "run", "./cmd/core-db-init"]
+            command([*init_command, "--destination-env", "CORE_QA_INIT", "--atlas", args.atlas,
                      "--timeout", "60s", "--confirm-new-offline"], env=init_env)
             sql = ""
             for table in [*TABLES, "atlas_schema_revisions"]:
@@ -160,6 +171,20 @@ def main():
                        CORE_LOAD_S3_ENDPOINT=endpoint, CORE_LOAD_S3_BUCKET=bucket,
                        CORE_LOAD_S3_KEY="qa" + run, CORE_LOAD_S3_SECRET=password, CORE_LOAD_S3_REGION="us-east-1")
             command(["aws", "--endpoint-url", endpoint, "s3api", "create-bucket", "--bucket", bucket], env=env)
+        if args.profile == "compare":
+            workspace = report / "workspace"
+            workspace.mkdir(mode=0o700)
+            env.update(CORE_LOAD_ATLAS=args.atlas, CORE_COMPARE_INSTRUMENTED="1",
+                       CORE_COMPARE_RPS=str(args.compare_rps), CORE_COMPARE_SECONDS=str(args.compare_seconds))
+            result = command([str(args.compare_binary.resolve()), str(workspace), args.backend, run], env=env)
+            measurements = json.loads(result.stdout)
+            (report / "comparison.json").write_text(json.dumps(measurements, indent=2) + "\n")
+            workspace.rmdir()  # The fixture must remove its own run directory.
+            if dbtype in ("sqlite", "postgres") and measurements["sql"]["sql_reads"] < 1:
+                raise RuntimeError("SQL instrumentation produced no reads")
+            if measurements["errors"] or measurements["missed"] or measurements["rps"] < args.compare_rps * .95:
+                raise RuntimeError("comparison failed to sustain the requested rate")
+            return
         cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
                "--max-requests", "20000000"]

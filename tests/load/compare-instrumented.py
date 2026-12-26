@@ -25,6 +25,9 @@ def replace_once(text, old, new, path):
 
 
 def overlay(source, destination):
+    # Go resolves symlinks in its working directory before matching overlays.
+    source = source.resolve()
+    destination = destination.resolve()
     destination.mkdir()
     mapping = {}
     choices = [

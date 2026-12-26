@@ -1,0 +1,232 @@
+//go:build core_load_harness && core_test_sources
+
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"github.com/go-sql-driver/mysql"
+	"net/url"
+	"strconv"
+
+	"github.com/Zubrium/core/v2/tests/load/fixture"
+	"github.com/Zubrium/core/v2/tests/load/telemetry"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+func main() {
+	if len(os.Args) != 4 {
+		panic("usage: compare <absolute-workspace> <backend> <run-id>")
+	}
+	id, backend := os.Args[3], os.Args[2]
+	if id == "random" {
+		id = strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	}
+	os.Setenv("CORE_LOAD_CONFIRM", id)
+	f, e := fixture.New(context.Background(), fixture.Options{RunID: id, Workspace: os.Args[1], Backend: backend, Atlas: os.Getenv("CORE_LOAD_ATLAS")})
+	if e != nil {
+		panic(e)
+	}
+	defer f.Close()
+	// The same deterministic operation mix is used for both revisions.
+	ops := []string{"identity", "session", "authorization", "authorization-denied", "file-read", "file-read", "file-write", "upload", "module-read", "module-read", "module-cas", "cache-read", "cache-read", "workflow"}
+	for _, op := range ops {
+		if e = f.Execute(context.Background(), op); e != nil {
+			panic(e)
+		}
+	}
+	seconds, err := strconv.Atoi(os.Getenv("CORE_COMPARE_SECONDS"))
+	if err != nil || seconds < 1 || seconds > 3600 || os.Getenv("CORE_COMPARE_INSTRUMENTED") != "1" {
+		panic("use compare-instrumented.py with an explicit duration")
+	}
+	rate, rateErr := strconv.Atoi(os.Getenv("CORE_COMPARE_RPS"))
+	if rateErr != nil || rate < 1 || rate > 10000 {
+		panic("explicit comparison RPS required")
+	}
+	var mariaBefore map[string]int64
+	var maria *sql.DB
+	if strings.HasPrefix(backend, "mariadb-") {
+		u, err := url.Parse(os.Getenv("CORE_LOAD_DATABASE_URL"))
+		if err != nil || u.User == nil {
+			panic("invalid MariaDB observer URL")
+		}
+		password, _ := u.User.Password()
+		cfg := mysql.NewConfig()
+		cfg.User, cfg.Passwd, cfg.Net, cfg.Addr, cfg.DBName = u.User.Username(), password, "tcp", u.Host, strings.TrimPrefix(u.Path, "/")
+		connector, err := mysql.NewConnector(cfg)
+		if err != nil {
+			panic(err)
+		}
+		maria = sql.OpenDB(connector)
+		defer maria.Close()
+		mariaBefore = mariaStatus(maria)
+	}
+	// PostgreSQL lock waits are sampled from a separate connection. Short
+	// waits can fall between samples, so this is a lower-resolution estimate.
+	var stop, stopped chan struct{}
+	var pgSamples, pgWaitSamples, pgWaitBackends, pgSampleErrors int64
+	if strings.HasPrefix(backend, "postgres-") {
+		observer, err := pgx.Connect(context.Background(), os.Getenv("CORE_LOAD_DATABASE_URL"))
+		if err != nil {
+			panic(err)
+		}
+		defer observer.Close(context.Background())
+		stop, stopped = make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(stopped)
+			ticker := time.NewTicker(10 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+					var n int64
+					err := observer.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid() AND wait_event_type='Lock'`).Scan(&n)
+					if err != nil {
+						pgSampleErrors++
+						continue
+					}
+					pgSamples++
+					if n > 0 {
+						pgWaitSamples++
+						pgWaitBackends += n
+					}
+				}
+			}
+		}()
+	}
+	telemetry.Reset()
+	var before, after syscall.Rusage
+	syscall.Getrusage(syscall.RUSAGE_SELF, &before)
+	start := time.Now()
+	end := start.Add(time.Duration(seconds) * time.Second)
+	type result struct {
+		lat    []int64
+		errors int
+	}
+	type job struct {
+		scheduled time.Time
+		operation string
+	}
+	const workers = 64
+	jobs := make(chan job, workers*2)
+	results := make([]result, workers)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := range jobs {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				err := f.Execute(ctx, j.operation)
+				cancel()
+				results[i].lat = append(results[i].lat, time.Since(j.scheduled).Microseconds())
+				if err != nil {
+					results[i].errors++
+				}
+			}
+		}(i)
+	}
+	missed := 0
+	total := seconds * rate
+	for i := 0; i < total; i++ {
+		scheduled := start.Add(time.Duration(int64(i) * int64(time.Second) / int64(rate)))
+		if delay := time.Until(scheduled); delay > 0 {
+			time.Sleep(delay)
+		}
+		select {
+		case jobs <- job{scheduled, ops[i%len(ops)]}:
+		default:
+			missed++
+		}
+	}
+	if delay := time.Until(end); delay > 0 {
+		time.Sleep(delay)
+	}
+	close(jobs)
+	wg.Wait()
+	elapsed := time.Since(start).Seconds()
+
+	if stop != nil {
+		close(stop)
+		<-stopped
+	}
+	syscall.Getrusage(syscall.RUSAGE_SELF, &after)
+	var lat []int64
+	errors := 0
+	for _, result := range results {
+		lat = append(lat, result.lat...)
+		errors += result.errors
+	}
+	if len(lat) == 0 {
+		panic("no completed samples")
+	}
+	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
+	pct := func(p float64) float64 { return float64(lat[int(float64(len(lat)-1)*p)]) / 1000 }
+	cpu := func(r syscall.Rusage) float64 {
+		return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	report := map[string]any{"backend": backend, "workers": workers, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql": telemetry.Snapshot()}
+	report["target_rps"] = rate
+	report["scheduled"] = total
+	report["missed"] = missed
+	report["duration_seconds"] = seconds
+	if maria != nil {
+		after := mariaStatus(maria)
+		for k, v := range mariaBefore {
+			after[k] -= v
+		}
+		report["mariadb_server_status_delta"] = after
+	}
+	report["os"] = runtime.GOOS
+	report["operation"] = "mixed"
+	report["max_rss_unit"] = "KiB"
+	if runtime.GOOS == "darwin" {
+		report["max_rss_unit"] = "bytes"
+	}
+	if stop != nil {
+		report["postgres_lock_sampling"] = map[string]int64{"interval_ms": 10, "samples": pgSamples, "samples_with_wait": pgWaitSamples, "waiting_backend_samples": pgWaitBackends, "errors": pgSampleErrors}
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+		panic(fmt.Errorf("encode report: %w", err))
+	}
+}
+
+// MariaDB status is measured on a dedicated disposable server. The counters
+// include all connections to that server, including Core's maintenance tasks.
+func mariaStatus(db *sql.DB) map[string]int64 {
+	rows, err := db.Query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_select','Com_insert','Com_update','Com_delete','Innodb_row_lock_waits','Innodb_row_lock_time')")
+	if err != nil {
+		panic(err)
+	}
+	defer rows.Close()
+	result := map[string]int64{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			panic(err)
+		}
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			panic(err)
+		}
+		result[key] = n
+	}
+	if err := rows.Err(); err != nil || len(result) != 6 {
+		panic("MariaDB status unavailable")
+	}
+	return result
+}
