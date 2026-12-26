@@ -456,8 +456,11 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		if body != nil {
 			_ = body.Close()
 		}
-		if !errors.Is(err, core.ErrForbidden) {
+		if err == nil || body != nil {
 			return errors.New("unauthorized file read was not denied")
+		}
+		if !errors.Is(err, core.ErrForbidden) {
+			return fmt.Errorf("verify file denial: %w", err)
 		}
 		return nil
 	case "file-read", "cache-read":
@@ -478,7 +481,10 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 			return err
 		}
 		replay, err := f.createFile(ctx, key)
-		if err != nil || replay != id {
+		if err != nil {
+			return fmt.Errorf("replay file creation: %w", err)
+		}
+		if replay != id {
 			return errors.New("file replay mismatch")
 		}
 		file, err := f.rt.Files().StatFile(ctx, f.session, id)
