@@ -5,6 +5,12 @@ table "schema_migrations" {
       type = "text"
     }
   }
+  column "format_id" {
+    sqlite {
+      null = "false"
+      type = "text"
+    }
+  }
   column "checksum" {
     sqlite {
       null = "false"
@@ -40,6 +46,14 @@ table "schema_state" {
     mariadb {
       null = "false"
       type = "int"
+    }
+  }
+  column "format_id" {
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      null = "false"
+      type = "varchar(64)"
     }
   }
   column "fingerprint" {

@@ -82,10 +82,7 @@ var transferTables = []transferTable{
 	transferDefinition("coordination.dependencies", "workflow_id:u task_id:u depends_on:u"),
 }
 
-func transferName(name, dialect string, old bool) string {
-	if old {
-		name = strings.Replace(name, "data.", "engine_data.", 1)
-	}
+func transferName(name, dialect string) string {
 	if dialect != "postgres" {
 		name = strings.Replace(name, ".", "_", 1)
 	}
@@ -180,13 +177,7 @@ func openOffline(ctx context.Context, e OfflineEndpoint, source bool) (*offlineC
 	return c, nil
 }
 
-var legacyAtlasHashes = map[string]string{
-	"postgres": "bH7VQgo54PNV7jDnzzvyZTZ8MNNUqS/bYiT2qyhAYqo=",
-	"sqlite":   "K2wDw+sViOARWQamimwvu3xvHi0ED9tAEZEoNkphPIo=",
-	"mariadb":  "iF6jivMJL0AVg6R4Xqs48LfrQL1jxNrkzHPiKonjWQ8=",
-}
-
-// TransferOffline copies a v1.3.1 database into an initialized, empty current
+// TransferOffline copies a current-format database into an initialized, empty current
 // database. The operator must stop all writers and keep the destination away
 // from runtime credentials until this operation finishes. A durable marker
 // makes an interrupted destination fail Core's schema inventory checks.
@@ -200,6 +191,9 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 		return report, err
 	}
 	defer src.close()
+	if err := verifyOfflineDestinationSeal(ctx, src.sql, source.Type); err != nil {
+		return report, err
+	}
 	dst, err := openOffline(ctx, destination, false)
 	if err != nil {
 		return report, err
@@ -210,7 +204,7 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 		return report, errors.New("start source snapshot failed")
 	}
 	defer st.Rollback()
-	if err := verifyLegacyBaseline(st, source.Type); err != nil {
+	if err := verifyCurrentBaseline(st, source.Type); err != nil {
 		return report, err
 	}
 	if err := verifyNoLiveInstances(st, source.Type); err != nil {
@@ -225,16 +219,16 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 	if err := verifyEmptyTarget(dst.orm.WithContext(ctx), destination.Type); err != nil {
 		return report, err
 	}
-	high, err := transferHighWater(st, source.Type, true)
+	high, err := transferHighWater(st, source.Type)
 	if err != nil {
 		return report, err
 	}
 	var maxRevision int64
-	if err := st.Raw("SELECT COALESCE(MAX(revision),0) FROM " + transferName("data.records", source.Type, true)).Scan(&maxRevision).Error; err != nil || high < maxRevision {
+	if err := st.Raw("SELECT COALESCE(MAX(revision),0) FROM " + transferName("data.records", source.Type)).Scan(&maxRevision).Error; err != nil || high < maxRevision {
 		return report, errors.New("source revision allocator is behind stored records")
 	}
 	if !dryRun {
-		if err := dst.orm.WithContext(ctx).Exec("INSERT INTO " + transferName("coordination.transfer_state", destination.Type, false) + " (singleton) VALUES (true)").Error; err != nil {
+		if err := dst.orm.WithContext(ctx).Exec("INSERT INTO " + transferName("coordination.transfer_state", destination.Type) + " (singleton) VALUES (true)").Error; err != nil {
 			return report, errors.New("create destination quarantine marker failed")
 		}
 	}
@@ -247,7 +241,7 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 		defer dt.Rollback()
 	}
 	for _, table := range transferTables {
-		stats, err := transferRows(st, dt, table, source.Type, destination.Type, true)
+		stats, err := transferRows(st, dt, table, source.Type, destination.Type)
 		if err != nil {
 			return report, fmt.Errorf("transfer %s failed; destination remains quarantined if copying started", table.name)
 		}
@@ -261,7 +255,7 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 			return report, errors.New("restore revision high-water mark failed; destination quarantined")
 		}
 		for i, table := range transferTables {
-			check, err := transferRows(dt, nil, table, destination.Type, destination.Type, false)
+			check, err := transferRows(dt, nil, table, destination.Type, destination.Type)
 			if err != nil || check.Rows != report.Tables[i].Rows || check.Checksum != report.Tables[i].Checksum {
 				return report, fmt.Errorf("verification failed for %s; destination quarantined", table.name)
 			}
@@ -275,7 +269,7 @@ func TransferOffline(ctx context.Context, source, destination OfflineEndpoint, d
 		if err := dt.Commit().Error; err != nil {
 			return report, errors.New("destination commit uncertain; destination quarantined")
 		}
-		if err := dst.orm.WithContext(ctx).Exec("DELETE FROM " + transferName("coordination.transfer_state", destination.Type, false) + " WHERE singleton=true").Error; err != nil {
+		if err := dst.orm.WithContext(ctx).Exec("DELETE FROM " + transferName("coordination.transfer_state", destination.Type) + " WHERE singleton=true").Error; err != nil {
 			return report, errors.New("destination activation failed; inspect quarantine marker")
 		}
 	}
@@ -302,10 +296,10 @@ func verifyOfflineDestinationSeal(ctx context.Context, db *sql.DB, dialect strin
 		return ErrDirtyDatabase
 	}
 	defer tx.Rollback()
-	var stored, actual string
+	var stored, actual, format string
 	switch dialect {
 	case "sqlite":
-		err = tx.QueryRowContext(ctx, "SELECT schema_fingerprint FROM core_schema_migrations WHERE version='001'").Scan(&stored)
+		err = tx.QueryRowContext(ctx, "SELECT format_id,schema_fingerprint FROM core_schema_migrations WHERE version='001'").Scan(&format, &stored)
 		if err == nil {
 			actual, err = physicalSchemaFingerprint(ctx, tx)
 		}
@@ -313,7 +307,7 @@ func verifyOfflineDestinationSeal(ctx context.Context, db *sql.DB, dialect strin
 		if _, err = tx.ExecContext(ctx, "SET LOCAL search_path TO pg_catalog"); err != nil {
 			return ErrDirtyDatabase
 		}
-		err = tx.QueryRowContext(ctx, "SELECT fingerprint FROM coordination.schema_state WHERE singleton=true").Scan(&stored)
+		err = tx.QueryRowContext(ctx, "SELECT format_id,fingerprint FROM coordination.schema_state WHERE singleton=true").Scan(&format, &stored)
 		if err == nil {
 			var rows *sql.Rows
 			rows, err = tx.QueryContext(ctx, postgresSchemaDefinitions)
@@ -325,29 +319,10 @@ func verifyOfflineDestinationSeal(ctx context.Context, db *sql.DB, dialect strin
 	default:
 		return ErrDirtyDatabase
 	}
-	if err != nil || stored == "" || stored != actual {
+	if err != nil || format != SchemaFormatID || stored == "" || stored != actual {
 		return ErrDirtyDatabase
 	}
 	return nil
-}
-
-func verifyLegacyBaseline(db *gorm.DB, dialect string) error {
-	table, column := "public.atlas_schema_revisions", "hash"
-	if dialect == "sqlite" {
-		table, column = "core_schema_migrations", "checksum"
-	}
-	if dialect == "mariadb" {
-		table = "atlas_schema_revisions"
-	}
-	var hash string
-	var count int64
-	if err := db.Raw("SELECT count(*) FROM " + table).Scan(&count).Error; err != nil || count != 1 {
-		return errors.New("source must have exactly the v1.3.1 Atlas baseline")
-	}
-	if err := db.Raw("SELECT " + column + " FROM " + table + " WHERE version='001'").Scan(&hash).Error; err != nil || hash != legacyAtlasHashes[dialect] {
-		return errors.New("source Atlas baseline does not match v1.3.1")
-	}
-	return verifyTransferInventory(db, dialect, true)
 }
 
 func verifyCurrentBaseline(db *gorm.DB, dialect string) error {
@@ -390,13 +365,13 @@ func verifyCurrentBaseline(db *gorm.DB, dialect string) error {
 		}
 	}
 	var transferring int64
-	if err := db.Raw("SELECT count(*) FROM " + transferName("coordination.transfer_state", dialect, false)).Scan(&transferring).Error; err != nil || transferring != 0 {
+	if err := db.Raw("SELECT count(*) FROM " + transferName("coordination.transfer_state", dialect)).Scan(&transferring).Error; err != nil || transferring != 0 {
 		return errors.New("destination is quarantined")
 	}
-	return verifyTransferInventory(db, dialect, false)
+	return verifyTransferInventory(db, dialect)
 }
 
-func verifyTransferInventory(db *gorm.DB, dialect string, old bool) error {
+func verifyTransferInventory(db *gorm.DB, dialect string) error {
 	var count int64
 	var query string
 	switch dialect {
@@ -410,18 +385,16 @@ func verifyTransferInventory(db *gorm.DB, dialect string, old bool) error {
 		return errors.New("unsupported database")
 	}
 	expected := int64(len(transferTables) + 1) // Atlas history
-	if !old {
+	expected++
+	if dialect == "postgres" {
 		expected++
-		if dialect == "postgres" {
-			expected++
-		}
-	} // transfer quarantine and PostgreSQL schema seal
+	}
 	if dialect != "postgres" {
 		expected++
-	} // revision allocator
-	if dialect == "mariadb" && !old {
+	}
+	if dialect == "mariadb" {
 		expected++
-	} // schema seal
+	}
 	if err := db.Raw(query).Scan(&count).Error; err != nil || count != expected {
 		return errors.New("database contains unknown or missing tables")
 	}
@@ -429,7 +402,7 @@ func verifyTransferInventory(db *gorm.DB, dialect string, old bool) error {
 }
 
 func verifyNoLiveInstances(db *gorm.DB, dialect string) error {
-	table := transferName("coordination.instances", dialect, true)
+	table := transferName("coordination.instances", dialect)
 	now := "CURRENT_TIMESTAMP"
 	if dialect == "postgres" {
 		now = "clock_timestamp()"
@@ -450,19 +423,19 @@ func verifyNoLiveInstances(db *gorm.DB, dialect string) error {
 func verifyEmptyTarget(db *gorm.DB, dialect string) error {
 	for _, table := range transferTables {
 		var count int64
-		if err := db.Raw("SELECT count(*) FROM " + transferName(table.name, dialect, false)).Scan(&count).Error; err != nil || count != 0 {
+		if err := db.Raw("SELECT count(*) FROM " + transferName(table.name, dialect)).Scan(&count).Error; err != nil || count != 0 {
 			return errors.New("destination must be initialized and empty")
 		}
 	}
-	high, err := transferHighWater(db, dialect, false)
+	high, err := transferHighWater(db, dialect)
 	if err != nil || high != 0 {
 		return errors.New("destination revision allocator is not empty")
 	}
 	return nil
 }
 
-func transferHighWater(db *gorm.DB, dialect string, old bool) (int64, error) {
-	name := transferName("data.revision_seq", dialect, old)
+func transferHighWater(db *gorm.DB, dialect string) (int64, error) {
+	name := transferName("data.revision_seq", dialect)
 	query := "SELECT value FROM " + name + " WHERE singleton=1"
 	if dialect == "postgres" {
 		query = "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM " + name
@@ -483,7 +456,7 @@ func setTransferHighWater(db *gorm.DB, dialect string, high int64) error {
 	return db.Exec("UPDATE data_revision_seq SET value=? WHERE singleton=1", high).Error
 }
 
-func transferSelect(table transferTable, dialect string, old bool) string {
+func transferSelect(table transferTable, dialect string) string {
 	cols := make([]string, len(table.columns))
 	for i, col := range table.columns {
 		expr := col.name
@@ -497,12 +470,12 @@ func transferSelect(table transferTable, dialect string, old bool) string {
 		}
 		cols[i] = expr
 	}
-	return "SELECT " + strings.Join(cols, ",") + " FROM " + transferName(table.name, dialect, old)
+	return "SELECT " + strings.Join(cols, ",") + " FROM " + transferName(table.name, dialect)
 }
 
-func transferRows(src, dst *gorm.DB, table transferTable, from, to string, old bool) (TransferTableResult, error) {
+func transferRows(src, dst *gorm.DB, table transferTable, from, to string) (TransferTableResult, error) {
 	result := TransferTableResult{Table: table.name}
-	rows, err := src.Raw(transferSelect(table, from, old)).Rows()
+	rows, err := src.Raw(transferSelect(table, from)).Rows()
 	if err != nil {
 		return result, err
 	}
@@ -555,7 +528,7 @@ func transferRows(src, dst *gorm.DB, table transferTable, from, to string, old b
 				bound[i] = nil
 			}
 		}
-		q := "INSERT INTO " + transferName(table.name, to, false) + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.Join(params, ",") + ")"
+		q := "INSERT INTO " + transferName(table.name, to) + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.Join(params, ",") + ")"
 		if err := dst.Exec(q, bound...).Error; err != nil {
 			return result, err
 		}
@@ -568,7 +541,7 @@ func transferRows(src, dst *gorm.DB, table transferTable, from, to string, old b
 }
 
 func restoreTaskParents(src, dst *gorm.DB, from, to string) error {
-	rows, err := src.Raw("SELECT task_id,parent_task_id,emission_key FROM " + transferName("coordination.tasks", from, true) + " WHERE parent_task_id IS NOT NULL").Rows()
+	rows, err := src.Raw("SELECT task_id,parent_task_id,emission_key FROM " + transferName("coordination.tasks", from) + " WHERE parent_task_id IS NOT NULL").Rows()
 	if err != nil {
 		return err
 	}
@@ -578,7 +551,7 @@ func restoreTaskParents(src, dst *gorm.DB, from, to string) error {
 		if err := rows.Scan(&id, &parent, &emission); err != nil {
 			return err
 		}
-		q := "UPDATE " + transferName("coordination.tasks", to, false) + " SET parent_task_id=?,emission_key=? WHERE task_id=?"
+		q := "UPDATE " + transferName("coordination.tasks", to) + " SET parent_task_id=?,emission_key=? WHERE task_id=?"
 		if err := dst.Exec(q, parent, emission, id).Error; err != nil {
 			return err
 		}
@@ -669,25 +642,24 @@ func transferValue(kind string, raw any, target string) (any, any, error) {
 
 // WalkOfflineObjects reads authoritative metadata from a consistent source
 // snapshot. Non-ready objects must be reconciled before storage is moved.
-func WalkOfflineObjects(ctx context.Context, source OfflineEndpoint, schema string, offlineConfirmed bool, visit func(storage.ObjectMetadata) error) error {
-	if ctx == nil || visit == nil || !offlineConfirmed || (schema != "v1.3.1" && schema != "current") {
-		return errors.New("explicit schema and offline confirmation are required")
+func WalkOfflineObjects(ctx context.Context, source OfflineEndpoint, offlineConfirmed bool, visit func(storage.ObjectMetadata) error) error {
+	if ctx == nil || visit == nil || !offlineConfirmed {
+		return errors.New("offline confirmation is required")
 	}
 	src, err := openOffline(ctx, source, true)
 	if err != nil {
 		return err
 	}
 	defer src.close()
+	if err := verifyOfflineDestinationSeal(ctx, src.sql, source.Type); err != nil {
+		return err
+	}
 	tx := src.orm.WithContext(ctx).Begin(&sql.TxOptions{Isolation: sql.LevelSerializable, ReadOnly: true})
 	if tx.Error != nil {
 		return errors.New("start object inventory snapshot failed")
 	}
 	defer tx.Rollback()
-	if schema == "v1.3.1" {
-		err = verifyLegacyBaseline(tx, source.Type)
-	} else {
-		err = verifyCurrentBaseline(tx, source.Type)
-	}
+	err = verifyCurrentBaseline(tx, source.Type)
 	if err != nil {
 		return err
 	}
@@ -695,7 +667,7 @@ func WalkOfflineObjects(ctx context.Context, source OfflineEndpoint, schema stri
 		return err
 	}
 	for _, table := range []string{"files.objects", "uploads.staged"} {
-		name := transferName(table, source.Type, false)
+		name := transferName(table, source.Type)
 		var count int64
 		if err := tx.Raw("SELECT count(*) FROM " + name + " WHERE state<>'ready'").Scan(&count).Error; err != nil || count != 0 {
 			return errors.New("reconcile non-ready objects before copying")

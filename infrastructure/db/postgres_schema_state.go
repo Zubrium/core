@@ -88,9 +88,12 @@ func readPostgresSchemaFingerprint(rows interface {
 }
 
 func verifyPostgresSchemaState(ctx context.Context, pool *pgxpool.Pool) error {
-	var stored string
-	if err := pool.QueryRow(ctx, "SELECT fingerprint FROM coordination.schema_state WHERE singleton=true").Scan(&stored); err != nil {
+	var stored, format string
+	if err := pool.QueryRow(ctx, "SELECT format_id,fingerprint FROM coordination.schema_state WHERE singleton=true").Scan(&format, &stored); err != nil {
 		return errors.New("Core PostgreSQL schema seal is missing")
+	}
+	if format != SchemaFormatID {
+		return ErrDirtyDatabase
 	}
 	actual, err := postgresSchemaFingerprint(ctx, pool)
 	if err != nil || actual != stored {

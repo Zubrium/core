@@ -58,14 +58,10 @@ func TestOfflineCanonicalValues(t *testing.T) {
 	}
 }
 
-func TestOfflineNamesNeverAliasNewData(t *testing.T) {
-	for _, tc := range []struct{ dialect, old, current string }{
-		{"postgres", "engine_data.records", "data.records"},
-		{"sqlite", "engine_data_records", "data_records"},
-		{"mariadb", "engine_data_records", "data_records"},
-	} {
-		if transferName("data.records", tc.dialect, true) != tc.old || transferName("data.records", tc.dialect, false) != tc.current {
-			t.Errorf("invalid mapping for %s", tc.dialect)
+func TestOfflineNamesUseCurrentFormat(t *testing.T) {
+	for dialect, want := range map[string]string{"postgres": "data.records", "sqlite": "data_records", "mariadb": "data_records"} {
+		if got := transferName("data.records", dialect); got != want {
+			t.Errorf("%s: got %s want %s", dialect, got, want)
 		}
 	}
 }

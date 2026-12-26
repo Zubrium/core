@@ -331,6 +331,7 @@ INSERT INTO data_revision_seq(singleton, value) VALUES (1, 0);
 -- access only, so unexpected DDL cannot update its own baseline.
 CREATE TABLE `core_schema_state` (
   `singleton` int NOT NULL,
+  `format_id` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `fingerprint` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   PRIMARY KEY (`singleton`),
   CONSTRAINT `core_schema_state_singleton` CHECK (`singleton` = 1)

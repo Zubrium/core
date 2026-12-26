@@ -1124,6 +1124,10 @@ table "schema_state" {
     postgres { type = "boolean" }
     null = "false"
   }
+  column "format_id" {
+    postgres { type = "text" }
+    null = "false"
+  }
   column "fingerprint" {
     postgres { type = "text" }
     null = "false"

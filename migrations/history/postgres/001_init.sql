@@ -286,6 +286,7 @@ GRANT SELECT ON coordination.transfer_state TO zubrium_core_runtime;
 
 CREATE TABLE coordination.schema_state (
   singleton boolean PRIMARY KEY CONSTRAINT schema_state_singleton CHECK (singleton),
+  format_id text NOT NULL,
   fingerprint text NOT NULL CONSTRAINT schema_state_fingerprint CHECK (fingerprint ~ '^[a-f0-9]{64}$')
 );
 

@@ -15,7 +15,7 @@ The operator supplies endpoint JSON through secret environment variables.
 Supported shapes are `{"type":"sqlite","path":"/absolute/private/core.db"}`,
 `{"type":"postgres","url":"<migration URL>"}` and
 `{"type":"mariadb","url":"<migration URL>"}`. The source must have the
-v1.3.1 baseline and the destination must use the current baseline.
+current Core format and the destination must use the same format.
 
 Initialize the destination without creating an administrator or application
 records. The SQLite destination file must not exist and its parent must be
@@ -54,13 +54,13 @@ Use distinct stores and keep the database and writers offline.
 ```sh
 go run ./cmd/core-object-copy -database-env OBJECT_DATABASE \
   -source-env OBJECT_SOURCE -destination-env OBJECT_DESTINATION \
-  -schema v1.3.1 -mode plan -timeout 30m -confirm-offline
+  -mode plan -timeout 30m -confirm-offline
 go run ./cmd/core-object-copy -database-env OBJECT_DATABASE \
   -source-env OBJECT_SOURCE -destination-env OBJECT_DESTINATION \
-  -schema v1.3.1 -mode copy -timeout 30m -confirm-offline
+  -mode copy -timeout 30m -confirm-offline
 ```
 
-Use `-schema current` for a current database. The copy verifies ready objects
+The copy verifies ready objects
 against Core metadata and SHA-256. The source remains intact. Inspect the
 report before switching storage configuration. Never include endpoint JSON
 or credentials in logs or source control.

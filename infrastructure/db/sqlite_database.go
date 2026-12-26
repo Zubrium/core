@@ -107,6 +107,13 @@ func open(ctx context.Context, cfg SQLiteConfig, allowCreate bool) (*SQLiteDatab
 	}
 	db.SetMaxOpenConns(cfg.MaxConnections)
 	db.SetMaxIdleConns(cfg.MaxConnections)
+	// Inspect an existing database read-only before changing journal settings.
+	if info, statErr := os.Stat(cfg.Path); statErr == nil && info.Size() > 0 {
+		if err := verifyExistingSQLiteFormat(ctx, cfg.Path, cfg.BusyTimeout); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("connect SQLite: %w", err)

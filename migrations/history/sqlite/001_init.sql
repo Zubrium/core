@@ -1,4 +1,4 @@
-CREATE TABLE core_schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL, schema_fingerprint TEXT NOT NULL, applied_at TEXT NOT NULL, revision TEXT NOT NULL);
+CREATE TABLE core_schema_migrations (version TEXT PRIMARY KEY, format_id TEXT NOT NULL, checksum TEXT NOT NULL, schema_fingerprint TEXT NOT NULL, applied_at TEXT NOT NULL, revision TEXT NOT NULL);
 
 CREATE TABLE access_users (
   id TEXT PRIMARY KEY CHECK(length(id)=36 AND length(replace(id,'-',''))=32 AND substr(id,9,1)='-' AND substr(id,14,1)='-' AND substr(id,19,1)='-' AND substr(id,24,1)='-' AND id NOT GLOB '*[^0-9a-f-]*'),

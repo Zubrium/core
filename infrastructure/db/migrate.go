@@ -28,6 +28,9 @@ var ErrDirtyDatabase = errors.New("refusing a database that is not a clean Core 
 const AtlasVersion = "v1.3.0"
 const baselineVersion = "001"
 
+// SchemaFormatID identifies the clean-install format shared by all dialects.
+const SchemaFormatID = "zubrium-core/1"
+
 var coreSchemas = []string{"access", "files", "uploads", "file_index", "data", "coordination"}
 
 var coreSchemaTables = []string{
@@ -88,7 +91,9 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 	}
 	var previousVersion string
 	if !fresh {
-		if err := pool.QueryRow(ctx, "SELECT version FROM public.atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&previousVersion); err != nil {
+		var hash string
+		var applied, total int
+		if err := pool.QueryRow(ctx, "SELECT version,hash,applied,total FROM public.atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&previousVersion, &hash, &applied, &total); err != nil || applied != total || total == 0 || !validAtlasRevision("postgres", previousVersion, hash) {
 			return errors.New("inspect PostgreSQL Atlas revision failed")
 		}
 		if !knownAtlasVersion("postgres", previousVersion) {
@@ -153,7 +158,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, atlasBinary string, lockTi
 		if err != nil {
 			return errors.New("compute PostgreSQL schema seal failed")
 		}
-		if _, err := pool.Exec(ctx, "INSERT INTO coordination.schema_state(singleton,fingerprint) VALUES(true,$1) ON CONFLICT(singleton) DO UPDATE SET fingerprint=excluded.fingerprint", fingerprint); err != nil {
+		if _, err := pool.Exec(ctx, "INSERT INTO coordination.schema_state(singleton,format_id,fingerprint) VALUES(true,$1,$2) ON CONFLICT(singleton) DO UPDATE SET format_id=excluded.format_id,fingerprint=excluded.fingerprint", SchemaFormatID, fingerprint); err != nil {
 			return errors.New("seal PostgreSQL schema failed")
 		}
 	}
@@ -196,6 +201,29 @@ func loadAtlasMigrationDir(directory string) (migrate.Dir, error) {
 		}
 	}
 	return dir, nil
+}
+
+// validAtlasRevision checks the recorded hash against the embedded history.
+func validAtlasRevision(dialect, version, hash string) bool {
+	dir, err := loadAtlasMigrationDir("history/" + dialect)
+	if err != nil || migrate.Validate(dir) != nil {
+		return false
+	}
+	files, err := dir.Files()
+	if err != nil {
+		return false
+	}
+	sums, err := dir.Checksum()
+	if err != nil {
+		return false
+	}
+	for _, file := range files {
+		if file.Version() == version {
+			expected, err := sums.SumByName(file.Name())
+			return err == nil && strings.TrimPrefix(hash, "h1:") == strings.TrimPrefix(expected, "h1:")
+		}
+	}
+	return false
 }
 
 func knownAtlasVersion(dialect, version string) bool {

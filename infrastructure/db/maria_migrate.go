@@ -144,7 +144,7 @@ func MigrateMariaDB(ctx context.Context, d *MariaDB, databaseURL, atlasBinary st
 		if err != nil {
 			return err
 		}
-		if _, err := conn.ExecContext(ctx, "INSERT INTO core_schema_state(singleton,fingerprint) VALUES(1,?) ON DUPLICATE KEY UPDATE fingerprint=VALUES(fingerprint)", fingerprint); err != nil {
+		if _, err := conn.ExecContext(ctx, "INSERT INTO core_schema_state(singleton,format_id,fingerprint) VALUES(1,?,?) ON DUPLICATE KEY UPDATE format_id=VALUES(format_id),fingerprint=VALUES(fingerprint)", SchemaFormatID, fingerprint); err != nil {
 			return errors.New("seal MariaDB schema failed")
 		}
 	}
@@ -198,14 +198,14 @@ func verifyMariaSchema(ctx context.Context, conn *sql.Conn, tables []string) err
 // The previous release's sealed inventory may differ from the current one.
 // Verify its seal before Atlas runs, then require the current inventory after it.
 func verifyMariaSeal(ctx context.Context, conn *sql.Conn, tables []string) error {
-	var version string
+	var version, hash string
 	var applied, total int
-	if err := conn.QueryRowContext(ctx, "SELECT version,applied,total FROM atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&version, &applied, &total); err != nil ||
-		!knownAtlasVersion("mariadb", version) || applied != total || total == 0 {
+	if err := conn.QueryRowContext(ctx, "SELECT version,hash,applied,total FROM atlas_schema_revisions ORDER BY version DESC LIMIT 1").Scan(&version, &hash, &applied, &total); err != nil ||
+		!validAtlasRevision("mariadb", version, hash) || applied != total || total == 0 {
 		return ErrDirtyDatabase
 	}
-	var stored string
-	if err := conn.QueryRowContext(ctx, "SELECT fingerprint FROM core_schema_state WHERE singleton=1").Scan(&stored); err != nil {
+	var stored, format string
+	if err := conn.QueryRowContext(ctx, "SELECT format_id,fingerprint FROM core_schema_state WHERE singleton=1").Scan(&format, &stored); err != nil || format != SchemaFormatID {
 		return ErrDirtyDatabase
 	}
 	actual, err := mariaSchemaFingerprint(ctx, conn, tables)

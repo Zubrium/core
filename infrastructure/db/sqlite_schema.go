@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"sort"
+	"time"
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
 	atlassqlite "ariga.io/atlas/sql/sqlite"
@@ -85,6 +87,53 @@ func sqliteAtlasDir() (atlasmigrate.Dir, error) {
 	return dir, nil
 }
 
+// verifyExistingSQLiteFormat never applies DDL or changes database settings.
+func verifyExistingSQLiteFormat(ctx context.Context, path string, busy time.Duration) error {
+	u, err := url.Parse(sqliteDSN(path, busy))
+	if err != nil {
+		return ErrDirtyDatabase
+	}
+	q := u.Query()
+	q.Set("mode", "ro")
+	q.Del("_txlock")
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return ErrDirtyDatabase
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ErrDirtyDatabase
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, "SELECT version,format_id,checksum,schema_fingerprint FROM core_schema_migrations ORDER BY version")
+	if err != nil {
+		return ErrDirtyDatabase
+	}
+	var fingerprint string
+	count := 0
+	for rows.Next() {
+		var version, format, checksum, seal string
+		if err := rows.Scan(&version, &format, &checksum, &seal); err != nil || format != SchemaFormatID || !validAtlasRevision("sqlite", version, checksum) || (count > 0 && seal != fingerprint) {
+			_ = rows.Close()
+			return ErrDirtyDatabase
+		}
+		fingerprint = seal
+		count++
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil || count == 0 {
+		return ErrDirtyDatabase
+	}
+	actual, err := physicalSchemaFingerprint(ctx, tx)
+	if err != nil || actual != fingerprint {
+		return ErrDirtyDatabase
+	}
+	return nil
+}
+
 func migrateSQLite(ctx context.Context, db *sql.DB, allowCreate bool) error {
 	dir, err := sqliteAtlasDir()
 	if err != nil {
@@ -109,16 +158,20 @@ func migrateSQLite(ctx context.Context, db *sql.DB, allowCreate bool) error {
 		return err
 	}
 	if hasHistory != 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT version,checksum,schema_fingerprint,revision FROM core_schema_migrations ORDER BY version`)
+		rows, err := tx.QueryContext(ctx, `SELECT version,format_id,checksum,schema_fingerprint,revision FROM core_schema_migrations ORDER BY version`)
 		if err != nil {
 			return errors.New("SQLite Atlas history has an unsupported format")
 		}
 		var fingerprint string
 		for rows.Next() {
-			var version, checksum, encoded string
-			if err := rows.Scan(&version, &checksum, &fingerprint, &encoded); err != nil {
+			var version, format, checksum, encoded string
+			if err := rows.Scan(&version, &format, &checksum, &fingerprint, &encoded); err != nil {
 				rows.Close()
 				return err
+			}
+			if format != SchemaFormatID {
+				rows.Close()
+				return ErrDirtyDatabase
 			}
 			revision := &atlasmigrate.Revision{}
 			stored := storedRevision{Revision: revision}
@@ -209,10 +262,10 @@ func migrateSQLite(ctx context.Context, db *sql.DB, allowCreate bool) error {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO core_schema_migrations(version,checksum,schema_fingerprint,applied_at,revision)
-    VALUES(?,?,?,core_now(),?) ON CONFLICT(version) DO UPDATE SET checksum=excluded.checksum,
+			if _, err := tx.ExecContext(ctx, `INSERT INTO core_schema_migrations(version,format_id,checksum,schema_fingerprint,applied_at,revision)
+    VALUES(?,?,?,?,core_now(),?) ON CONFLICT(version) DO UPDATE SET checksum=excluded.checksum,
     schema_fingerprint=excluded.schema_fingerprint,applied_at=excluded.applied_at,revision=excluded.revision`,
-				revision.Version, revision.Hash, fingerprint, string(encoded)); err != nil {
+				revision.Version, SchemaFormatID, revision.Hash, fingerprint, string(encoded)); err != nil {
 				return err
 			}
 		}
