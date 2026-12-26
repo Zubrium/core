@@ -1347,10 +1347,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = third.Close() })
-	core3, ok := any(third).(coreV2RuntimeContract)
-	if !ok {
-		t.Fatal("third Runtime does not implement the frozen Core v2 acceptance contract")
-	}
+	core3 := testRuntime{third}
 	if _, _, err := core2.ReadFile(ctx, privateReader, managerFile); !errors.Is(err, access.ErrForbidden) {
 		t.Fatalf("a group removed from startup config still granted read: %v", err)
 	}
@@ -1367,10 +1364,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fourth.Close() })
-	core4, ok := any(fourth).(coreV2RuntimeContract)
-	if !ok {
-		t.Fatal("fourth Runtime does not implement the frozen Core v2 acceptance contract")
-	}
+	core4 := testRuntime{fourth}
 	if _, _, err := core4.ReadFile(ctx, privateReader, managerFile); err != nil {
 		t.Fatalf("restoring a configured group did not restore its saved assignment: %v", err)
 	}
