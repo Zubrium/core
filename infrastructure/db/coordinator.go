@@ -158,6 +158,22 @@ func StartCoordinatorWorkflow(ctx context.Context, pool Pool, request coordinati
 	}
 	keyHash := sha256.Sum256([]byte(request.OwnerClassID + "\x00" + request.IdempotencyKey))
 	idempotencyKey := hex.EncodeToString(keyHash[:])
+	// An existing receipt is immutable. Read it with the instance fence in the
+	// same statement, without taking SQLite's writer lease for a replay.
+	existing, err := scanWorkflow(pool.QueryRow(ctx, `SELECT workflow_id,owner_class_id,state,root_task_id,result,input_hash,created_at,updated_at
+		FROM coordination.workflows WHERE owner_class_id=$1 AND idempotency_key=$2 AND EXISTS(
+		SELECT 1 FROM coordination.instances i JOIN coordination.runtime r ON r.singleton=true AND r.epoch=i.config_epoch
+		WHERE i.instance_id=$3 AND i.config_epoch=$4 AND i.lease_until>clock_timestamp())`,
+		request.OwnerClassID, idempotencyKey, request.Owner, request.ConfigEpoch))
+	if err == nil {
+		if !equalBytes(existing.inputHash, request.InputHash) {
+			return coordination.Workflow{}, false, ErrCoordinatorConflict
+		}
+		return existing.Workflow, false, nil
+	}
+	if !errors.Is(err, ErrNoRows) {
+		return coordination.Workflow{}, false, err
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return coordination.Workflow{}, false, err
