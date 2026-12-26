@@ -1,0 +1,101 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Zubrium/core/v2/infrastructure/db"
+	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
+	"github.com/Zubrium/core/v2/presentation/config"
+)
+
+type InvalidationSource func(ctx context.Context, reset func(), deliver func(string), report func(error))
+
+type connection struct {
+	pool   db.Pool
+	watch  InvalidationSource
+	writer *sqliteadapter.SQLiteDatabase
+}
+
+func openDatabase(ctx context.Context, cfg config.RuntimeConfig) (*connection, error) {
+	batchSize, window := cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow
+	switch cfg.Database.Type {
+	case config.DatabaseTypePostgres:
+		migrationDatabase := cfg.Database
+		migrationDatabase.URL = cfg.MigrationDatabaseURL
+		migrationDatabase.MinConnections = 0
+		migrationDatabase.MaxConnections = 2
+		migrationPool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(migrationDatabase))
+		if err != nil {
+			return nil, fmt.Errorf("open Core migration database: %w", err)
+		}
+		if err := pgadapter.Migrate(ctx, migrationPool, cfg.AtlasBinary, cfg.MigrationLockTimeout); err != nil {
+			migrationPool.Close()
+			return nil, fmt.Errorf("migrate Core schema with Atlas: %w", err)
+		}
+		migrationPool.Close()
+		pool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(cfg.Database))
+		if err != nil {
+			return nil, err
+		}
+		if err := pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
+			pool.Close()
+			return nil, err
+		}
+		return &connection{pool: pgadapter.WrapPostgreSQL(pool), watch: func(ctx context.Context, reset func(), deliver func(string), report func(error)) {
+			pgadapter.WatchCacheInvalidations(ctx, pool, reset, deliver, report)
+		}}, nil
+	case config.DatabaseTypeSQLite:
+		database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{
+			Path: cfg.Database.SQLitePath, MaxConnections: int(cfg.Database.MaxConnections), BusyTimeout: cfg.Database.SQLiteBusyTimeout,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("open Core SQLite database: %w", err)
+		}
+		return &connection{pool: database.RelationalPool(), writer: database, watch: func(ctx context.Context, reset func(), deliver func(string), report func(error)) {
+			database.WatchCacheInvalidations(ctx, batchSize*2, reset, deliver, report)
+		}}, nil
+	case config.DatabaseTypeMariaDB:
+		migrationConfig := cfg.Database
+		migrationConfig.URL = cfg.MigrationDatabaseURL
+		migrationConfig.MinConnections, migrationConfig.MaxConnections = 0, 2
+		migration, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(migrationConfig))
+		if err != nil {
+			return nil, err
+		}
+		err = mariaadapter.MigrateMariaDB(ctx, migration, cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout)
+		_ = migration.Close()
+		if err != nil {
+			return nil, fmt.Errorf("migrate Core MariaDB schema: %w", err)
+		}
+		database, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(cfg.Database))
+		if err != nil {
+			return nil, err
+		}
+		if err := mariaadapter.ValidateMariaRuntimeAccess(ctx, database); err != nil {
+			_ = database.Close()
+			return nil, err
+		}
+		return &connection{pool: database, watch: func(ctx context.Context, reset func(), _ func(string), _ func(error)) {
+			mariaadapter.WatchCacheInvalidations(ctx, window, reset)
+		}}, nil
+	default:
+		return nil, errors.New("core database type must be postgres, sqlite or mariadb")
+	}
+}
+
+func mariaPoolConfig(cfg config.DatabaseConfig) mariaadapter.MariaDBConfig {
+	return mariaadapter.MariaDBConfig{URL: cfg.URL, MinConnections: int(cfg.MinConnections), MaxConnections: int(cfg.MaxConnections),
+		ConnectTimeout: cfg.ConnectTimeout, MaxLifetime: cfg.MaxLifetime, MaxIdleTime: cfg.MaxIdleTime}
+}
+
+func postgresPoolConfig(cfg config.DatabaseConfig) pgadapter.PostgreSQLPoolConfig {
+	return pgadapter.PostgreSQLPoolConfig{
+		URL: cfg.URL, MinConnections: cfg.MinConnections, MaxConnections: cfg.MaxConnections,
+		ConnectTimeout: cfg.ConnectTimeout, MaxLifetime: cfg.MaxLifetime,
+		MaxIdleTime: cfg.MaxIdleTime, HealthInterval: cfg.HealthInterval,
+	}
+}

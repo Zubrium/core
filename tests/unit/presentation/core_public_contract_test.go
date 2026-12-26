@@ -147,8 +147,31 @@ func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 		}
 		for _, imported := range file.Imports {
 			value := strings.Trim(imported.Path.Value, "\\\"")
+			if strings.HasPrefix(relative, "infrastructure/db/repositories/") {
+				for _, driver := range []string{"github.com/jackc/", "gorm.io/", "modernc.org/sqlite", "github.com/go-sql-driver/"} {
+					if strings.HasPrefix(value, driver) {
+						t.Errorf("repository %s imports driver %s", relative, value)
+					}
+				}
+			}
 			if !strings.HasPrefix(value, modulePath) {
 				continue
+			}
+			dependency := strings.TrimPrefix(value, modulePath)
+			if strings.HasPrefix(relative, "infrastructure/db/repositories/") && strings.HasPrefix(dependency, "infrastructure/db/") {
+				t.Errorf("shared repository %s depends on %s", relative, dependency)
+			}
+			if strings.HasPrefix(relative, "infrastructure/db/adapters/") {
+				parts := strings.Split(relative, "/")
+				if strings.HasPrefix(dependency, "infrastructure/db/adapters/") && (len(parts) < 5 || strings.Split(dependency, "/")[3] != parts[3]) {
+					t.Errorf("dialects must not depend on each other: %s imports %s", relative, dependency)
+				}
+				if dependency == "infrastructure/db/repositories" || dependency == "infrastructure/db/transfer" {
+					t.Errorf("adapter %s depends on %s", relative, dependency)
+				}
+			}
+			if strings.HasPrefix(relative, "presentation/") && strings.Count(relative, "/") == 1 && !strings.HasPrefix(dependency, "presentation/") {
+				t.Errorf("public facade %s bypasses presentation packages: %s", relative, dependency)
 			}
 			to := strings.SplitN(strings.TrimPrefix(value, modulePath), "/", 2)[0]
 			if !coreLayerImportAllowed(from, to) {

@@ -1,0 +1,32 @@
+package presentation
+
+import "github.com/Zubrium/core/v2/presentation/config"
+
+type RuntimeConfig = config.RuntimeConfig
+type DatabaseConfig = config.DatabaseConfig
+type ObjectStoreConfig = config.ObjectStoreConfig
+type S3Config = config.S3Config
+type CoordinatorRuntimeConfig = config.CoordinatorRuntimeConfig
+type TelemetryObserver = config.TelemetryObserver
+type TelemetryOperation = config.TelemetryOperation
+type TelemetryOutcome = config.TelemetryOutcome
+type TelemetryEvent = config.TelemetryEvent
+type TelemetrySpan = config.TelemetrySpan
+type ResourceConfig = config.ResourceConfig
+type ResourceLane = config.ResourceLane
+
+const TelemetryResourceCritical = config.TelemetryResourceCritical
+const TelemetryResourceInteractive = config.TelemetryResourceInteractive
+const TelemetryResourceBackground = config.TelemetryResourceBackground
+const TelemetryCoordinatorStart = config.TelemetryCoordinatorStart
+const TelemetrySuccess = config.TelemetrySuccess
+const TelemetryOverloaded = config.TelemetryOverloaded
+const TelemetryCancelled = config.TelemetryCancelled
+const TelemetryFailed = config.TelemetryFailed
+const TelemetryCoordinatorFatal = config.TelemetryCoordinatorFatal
+const TelemetryCoordinatorAcknowledgementUnconfirmed = config.TelemetryCoordinatorAcknowledgementUnconfirmed
+const MaxS3PutObjectBytes = config.MaxS3PutObjectBytes
+const DatabaseTypePostgres = config.DatabaseTypePostgres
+const DatabaseTypeSQLite = config.DatabaseTypeSQLite
+const DatabaseTypeMariaDB = config.DatabaseTypeMariaDB
+const MinRuntimeDatabaseConnections = config.MinRuntimeDatabaseConnections

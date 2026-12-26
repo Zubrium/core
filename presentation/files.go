@@ -2,258 +2,53 @@ package presentation
 
 import (
 	"context"
-	"io"
 
-	"github.com/Zubrium/core/v2/application/storage"
+	"github.com/Zubrium/core/v2/presentation/handlers"
 )
 
-// PutStagedObject stores opaque temporary bytes before they become a file.
-// Core enforces size, current group access, principal binding and checksum;
-// the caller owns its upload session and chunk ordering.
-func (r *Runtime) putStagedObject(ctx context.Context, session Session, id string, groups []string, size int64, checksum string, body io.Reader) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.staging.Put(ctx, actor, id, groups, size, checksum, body)
+var ErrFileNotFound = handlers.ErrFileNotFound
+var ErrRevisionConflict = handlers.ErrRevisionConflict
+var ErrFileSetConflict = handlers.ErrFileSetConflict
+var ErrUploadInProgress = handlers.ErrUploadInProgress
+var ErrRequestConflict = handlers.ErrRequestConflict
+var ErrRequestDeleted = handlers.ErrRequestDeleted
+var ErrChecksumMismatch = handlers.ErrChecksumMismatch
+var ErrInvalidSearch = handlers.ErrInvalidSearch
+
+type File = handlers.File
+type FileSet = handlers.FileSet
+type UploadRequestStatus = handlers.UploadRequestStatus
+
+type GroupAuthorizationCapability = handlers.GroupAuthorizationCapability
+type StagedFilesCapability = handlers.StagedFilesCapability
+
+// BackupSQLiteDatabase creates an offline image through Core's public
+// persistence capability. SQLite and the local object directory must not be
+// in use by another Core process.
+func BackupSQLiteDatabase(ctx context.Context, cfg DatabaseConfig, objects ObjectStoreConfig, destination string) error {
+	return handlers.BackupSQLiteDatabase(ctx, cfg, objects, destination)
 }
 
-// ReadStagedObject returns a stream while holding a cleanup lock until Close.
-func (r *Runtime) readStagedObject(ctx context.Context, session Session, id string) (io.ReadCloser, int64, string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, 0, "", err
-	}
-	return r.staging.Read(ctx, actor, id)
+// RestoreSQLiteDatabase installs a verified offline SQLite image without
+// replacing an existing database or applying migrations.
+func RestoreSQLiteDatabase(ctx context.Context, backup string, cfg DatabaseConfig, objects ObjectStoreConfig) error {
+	return handlers.RestoreSQLiteDatabase(ctx, backup, cfg, objects)
 }
 
-// DeleteStagedObject permanently removes an opaque temporary object.
-func (r *Runtime) deleteStagedObject(ctx context.Context, session Session, id string) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.staging.Delete(ctx, actor, id)
-}
+type CacheConfig = handlers.CacheConfig
+type CacheMode = handlers.CacheMode
+type CacheTier = handlers.CacheTier
+type CacheRetry = handlers.CacheRetry
+type CacheSources = handlers.CacheSources
+type CacheTargets = handlers.CacheTargets
+type CachePrincipalAction = handlers.CachePrincipalAction
+type CacheKey = handlers.CacheKey
+type CacheStoreConfig = handlers.CacheStoreConfig
+type CacheObserver = handlers.CacheObserver
+type CacheLabel = handlers.CacheLabel
 
-var ErrFileNotFound = storage.ErrNotFound
-var ErrRevisionConflict = storage.ErrRevisionConflict
-var ErrFileSetConflict = storage.ErrFileSetConflict
-var ErrUploadInProgress = storage.ErrUploadInProgress
-var ErrRequestConflict = storage.ErrRequestConflict
-var ErrRequestDeleted = storage.ErrRequestDeleted
-var ErrChecksumMismatch = storage.ErrChecksumMismatch
-var ErrInvalidSearch = storage.ErrInvalidSearch
-
-type File struct {
-	ID          string
-	Groups      []string
-	Metadata    map[string]string
-	ContentType string
-	SHA256      string
-	Revision    int64
-	Size        int64
-}
-
-type FileSet = storage.FileSet
-
-type UploadRequestStatus = storage.UploadRequestStatus
-
-func exposeFile(object storage.Object) File {
-	return File{
-		ID: object.ID, Groups: append([]string(nil), object.Groups...), Metadata: cloneMap(object.Metadata),
-		ContentType: object.ContentType, SHA256: object.SHA256, Revision: object.Revision, Size: object.Size,
-	}
-}
-
-func (r *Runtime) createFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return "", err
-	}
-	return r.files.Create(ctx, actor, requestKey, groups, metadata, contentType, size, body)
-}
-
-func (r *Runtime) createFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return "", err
-	}
-	return r.files.CreateVerified(ctx, actor, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
-}
-
-func (r *Runtime) readFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, File{}, err
-	}
-	body, object, err := r.files.Read(ctx, actor, id)
-	if err != nil {
-		return nil, File{}, err
-	}
-	return body, exposeFile(object), nil
-}
-
-func (r *Runtime) readFileRange(ctx context.Context, session Session, id string, start, end int64) (io.ReadCloser, File, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, File{}, err
-	}
-	body, object, err := r.files.ReadRange(ctx, actor, id, start, end)
-	if err != nil {
-		return nil, File{}, err
-	}
-	return body, exposeFile(object), nil
-}
-
-func (r *Runtime) statFile(ctx context.Context, session Session, id string) (File, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return File{}, err
-	}
-	object, err := r.files.Stat(ctx, actor, id)
-	if err != nil {
-		return File{}, err
-	}
-	return exposeFile(object), nil
-}
-
-func (r *Runtime) listFiles(ctx context.Context, session Session, group, cursor string, limit int) ([]File, string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, "", err
-	}
-	objects, next, err := r.fileIndex.ListVisible(ctx, actor, group, cursor, limit)
-	if err != nil {
-		return nil, "", err
-	}
-	return exposeFiles(objects), next, nil
-}
-
-func (r *Runtime) updateFile(ctx context.Context, session Session, id string, expected int64, metadata map[string]string) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.files.Update(ctx, actor, id, expected, metadata)
-}
-
-func (r *Runtime) addFileToGroup(ctx context.Context, session Session, id, group string, expected int64) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.files.AddToGroup(ctx, actor, id, group, expected)
-}
-
-func (r *Runtime) removeFileFromGroup(ctx context.Context, session Session, id, group string, expected int64) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.files.RemoveFromGroup(ctx, actor, id, group, expected)
-}
-
-func (r *Runtime) deleteFile(ctx context.Context, session Session, id string, expected int64) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.files.Delete(ctx, actor, id, expected)
-}
-
-func (r *Runtime) createManagedFileSet(ctx context.Context, session Session, namespace, name, managementGroup string) (FileSet, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return FileSet{}, err
-	}
-	return r.fileIndex.CreateSet(ctx, actor, namespace, name, managementGroup)
-}
-
-func (r *Runtime) getManagedFileSet(ctx context.Context, session Session, value string) (FileSet, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return FileSet{}, err
-	}
-	return r.fileIndex.GetSet(ctx, actor, value)
-}
-
-func (r *Runtime) updateManagedFileSet(ctx context.Context, session Session, value string, expected int64, name string) (FileSet, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return FileSet{}, err
-	}
-	return r.fileIndex.UpdateSet(ctx, actor, value, expected, name)
-}
-
-func (r *Runtime) deleteManagedFileSet(ctx context.Context, session Session, value string, expected int64) error {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return err
-	}
-	return r.fileIndex.DeleteSet(ctx, actor, value, expected)
-}
-
-func (r *Runtime) addFileToManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return FileSet{}, err
-	}
-	return r.fileIndex.AddToSet(ctx, actor, setValue, fileValue, expected)
-}
-
-func (r *Runtime) removeFileFromManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return FileSet{}, err
-	}
-	return r.fileIndex.RemoveFromSet(ctx, actor, setValue, fileValue, expected)
-}
-
-func (r *Runtime) listManagedFileSets(ctx context.Context, session Session, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, "", err
-	}
-	return r.fileIndex.ListSets(ctx, actor, namespace, query, cursor, limit)
-}
-
-func (r *Runtime) listFileSet(ctx context.Context, session Session, setID, cursor string, limit int) ([]File, string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, "", err
-	}
-	objects, next, err := r.fileIndex.ListSet(ctx, actor, setID, cursor, limit)
-	if err != nil {
-		return nil, "", err
-	}
-	return exposeFiles(objects), next, nil
-}
-
-func (r *Runtime) searchFiles(ctx context.Context, session Session, query, group, cursor, setID string, limit int) ([]File, string, error) {
-	actor, err := r.actor(ctx, session)
-	if err != nil {
-		return nil, "", err
-	}
-	objects, next, err := r.fileIndex.Search(ctx, actor, query, group, cursor, setID, limit)
-	if err != nil {
-		return nil, "", err
-	}
-	return exposeFiles(objects), next, nil
-}
-
-func exposeFiles(objects []storage.Object) []File {
-	files := make([]File, 0, len(objects))
-	for _, object := range objects {
-		files = append(files, exposeFile(object))
-	}
-	return files
-}
-
-func cloneMap(source map[string]string) map[string]string {
-	copy := make(map[string]string, len(source))
-	for key, value := range source {
-		copy[key] = value
-	}
-	return copy
-}
+const CacheModeStrict = handlers.CacheModeStrict
+const CacheModeBestEffort = handlers.CacheModeBestEffort
+const CacheModeOff = handlers.CacheModeOff
+const CacheTierRequired = handlers.CacheTierRequired
+const CacheTierOptional = handlers.CacheTierOptional

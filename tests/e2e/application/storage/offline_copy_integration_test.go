@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
+	s3store "github.com/Zubrium/core/v2/infrastructure/storage/s3"
+
 	objects "github.com/Zubrium/core/v2/domain/storage"
-	store "github.com/Zubrium/core/v2/infrastructure/storage"
 	"github.com/google/uuid"
 )
 
@@ -34,7 +36,7 @@ func TestOfflineObjectTransferRealS3(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	remote, err := store.NewS3(ctx, store.S3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: access, SecretKey: secret, PathStyle: true, AllowInsecureHTTP: true, PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 10 * time.Second})
+	remote, err := s3store.NewS3(ctx, s3store.S3Config{Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: access, SecretKey: secret, PathStyle: true, AllowInsecureHTTP: true, PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +49,7 @@ func TestOfflineObjectTransferRealS3(t *testing.T) {
 		if err := os.Chmod(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
-		s, err := store.NewFS(dir)
+		s, err := localfs.NewFS(dir)
 		if err != nil {
 			t.Fatal(err)
 		}

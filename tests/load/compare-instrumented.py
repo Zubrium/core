@@ -31,8 +31,8 @@ def overlay(source, destination):
     destination.mkdir()
     mapping = {}
     choices = [
-        (["infrastructure/db/sqlite_database.go", "infrastructure/sqlite/database.go"], "sqlite"),
-        (["infrastructure/db/pool.go", "infrastructure/postgres/pool.go"], "postgres"),
+        (["infrastructure/db/adapters/sqlite/sqlite_database.go", "infrastructure/db/sqlite_database.go", "infrastructure/sqlite/database.go"], "sqlite"),
+        (["infrastructure/db/adapters/postgres/pool.go", "infrastructure/db/pool.go", "infrastructure/postgres/pool.go"], "postgres"),
     ]
     edited = {}
     for candidates, kind in choices:
@@ -50,7 +50,7 @@ def overlay(source, destination):
             text = replace_once(text, anchor, anchor + '\n parsed.ConnConfig.Tracer = telemetry.PGTracer{}', path)
         edited[path] = text
     anchor = 'func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {'
-    paths = [p for p in (source / "infrastructure/db").glob("*.go") if anchor in edited.get(p, p.read_text())]
+    paths = [p for p in (source / "infrastructure/db").rglob("*.go") if anchor in edited.get(p, p.read_text())]
     if len(paths) != 1:
         raise ValueError("expected exactly one SQLite writer implementation")
     path = paths[0]

@@ -1,0 +1,191 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	appaccess "github.com/Zubrium/core/v2/application/access"
+	appcache "github.com/Zubrium/core/v2/application/cache"
+	appengine "github.com/Zubrium/core/v2/application/data"
+	"github.com/Zubrium/core/v2/application/resource"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/telemetry"
+	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
+	"github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
+)
+
+// ResourceConfig and ResourceLane configure the shared SQL admission budget.
+type TelemetryObserver = telemetry.Observer
+type TelemetryOperation = telemetry.Operation
+type TelemetryOutcome = telemetry.Outcome
+type TelemetryEvent = telemetry.Event
+type TelemetrySpan = telemetry.Span
+
+const (
+	TelemetryResourceCritical                      = telemetry.ResourceCritical
+	TelemetryResourceInteractive                   = telemetry.ResourceInteractive
+	TelemetryResourceBackground                    = telemetry.ResourceBackground
+	TelemetryCoordinatorStart                      = telemetry.CoordinatorStart
+	TelemetrySuccess                               = telemetry.Success
+	TelemetryOverloaded                            = telemetry.Overloaded
+	TelemetryCancelled                             = telemetry.Cancelled
+	TelemetryFailed                                = telemetry.Failed
+	TelemetryCoordinatorFatal                      = telemetry.CoordinatorFatal
+	TelemetryCoordinatorAcknowledgementUnconfirmed = telemetry.CoordinatorAcknowledgementUnconfirmed
+)
+
+type ResourceConfig = resource.Config
+type ResourceLane = resource.Lane
+
+type RuntimeConfig struct {
+	Telemetry                TelemetryObserver
+	Resources                ResourceConfig
+	Database                 DatabaseConfig
+	MigrationDatabaseURL     string
+	ObjectStore              ObjectStoreConfig
+	BootstrapSecret          string
+	AtlasBinary              string
+	MigrationLockTimeout     time.Duration
+	AccessGroups             map[string]access.Level
+	InvalidationBatchSize    int
+	InvalidationBatchWindow  time.Duration
+	CacheEnabled             bool
+	CacheStore               appcache.StoreConfig
+	CacheObserver            appcache.Observer
+	Warmup                   appcache.Config
+	MaxMetadataBytes         int64
+	MaxObjectBytes           int64
+	MaxCachedObjectBytes     int64
+	MaintenanceInterval      time.Duration
+	MaintenanceTimeout       time.Duration
+	PendingTTL               time.Duration
+	MaintenanceBatchSize     int
+	SessionIdleTTL           time.Duration
+	SessionRenewInterval     time.Duration
+	SessionAbsoluteTTL       time.Duration
+	EphemeralSessionCapacity int
+	ModuleData               appengine.ModuleDataLimits
+}
+
+const MaxS3PutObjectBytes = objectstorage.MaxPutObjectBytes
+
+const (
+	DatabaseTypePostgres = "postgres"
+	DatabaseTypeSQLite   = "sqlite"
+	DatabaseTypeMariaDB  = "mariadb"
+)
+
+// MinRuntimeDatabaseConnections leaves one connection for LISTEN and two for
+// one concurrent streaming upload's staged read and final object write.
+const MinRuntimeDatabaseConnections int32 = 3
+
+type DatabaseConfig struct {
+	Type                                                     string
+	URL                                                      string
+	SQLitePath                                               string
+	SQLiteBusyTimeout                                        time.Duration
+	MinConnections, MaxConnections                           int32
+	ConnectTimeout, MaxLifetime, MaxIdleTime, HealthInterval time.Duration
+}
+
+type ObjectStoreConfig struct {
+	Type      string
+	Directory string
+	S3        S3Config
+}
+
+type S3Config struct {
+	Endpoint, Region, Bucket, AccessKey, SecretKey string
+	PathStyle                                      bool
+	AllowInsecureHTTP                              bool
+	InsecureAllowedHosts                           []string
+	MultipartPartBytes                             int64
+	MultipartAbortTimeout                          time.Duration
+	PrivacyPolicy                                  string
+}
+
+func (cfg RuntimeConfig) Validate() error {
+	manager, resourceErr := resource.New(cfg.Resources)
+	if resourceErr != nil {
+		return resourceErr
+	}
+	manager.Close()
+	maxSQL := int(cfg.Database.MaxConnections)
+	if cfg.Database.Type == DatabaseTypePostgres {
+		maxSQL--
+	} // dedicated LISTEN connection
+	if cfg.Resources.Total > maxSQL {
+		return errors.New("resource budget exceeds database connection capacity")
+	}
+
+	if cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes ||
+		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
+		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionRenewInterval <= 0 || cfg.SessionRenewInterval >= cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !appengine.ValidModuleDataLimits(cfg.ModuleData) {
+		return errors.New("invalid core storage, Atlas, or maintenance configuration")
+	}
+	switch cfg.Database.Type {
+	case DatabaseTypePostgres:
+		if cfg.MigrationDatabaseURL == "" || cfg.AtlasBinary == "" || cfg.MigrationLockTimeout <= 0 || cfg.Database.MaxConnections < MinRuntimeDatabaseConnections {
+			return errors.New("PostgreSQL requires separate runtime/migration credentials, Atlas, and explicit pool limits")
+		}
+		if err := ValidateDatabaseURLs(cfg.Database.URL, cfg.MigrationDatabaseURL); err != nil {
+			return err
+		}
+	case DatabaseTypeSQLite:
+		if cfg.Database.URL != "" || cfg.MigrationDatabaseURL != "" || cfg.AtlasBinary != "" || cfg.MigrationLockTimeout != 0 ||
+			cfg.Database.SQLitePath == "" || !filepath.IsAbs(cfg.Database.SQLitePath) || filepath.Clean(cfg.Database.SQLitePath) != cfg.Database.SQLitePath || cfg.Database.SQLitePath == string(filepath.Separator) ||
+			cfg.Database.MinConnections != 0 || cfg.Database.MaxConnections < 1 || cfg.Database.SQLiteBusyTimeout < time.Millisecond ||
+			cfg.Database.ConnectTimeout != 0 || cfg.Database.MaxLifetime != 0 || cfg.Database.MaxIdleTime != 0 || cfg.Database.HealthInterval != 0 {
+			return errors.New("SQLite requires a private absolute path and explicit connection/busy-timeout limits without PostgreSQL settings")
+		}
+	case DatabaseTypeMariaDB:
+		if cfg.MigrationDatabaseURL == "" || cfg.AtlasBinary == "" || cfg.MigrationLockTimeout <= 0 ||
+			cfg.Database.MaxConnections < 1 || cfg.Database.MinConnections != 0 || cfg.Database.ConnectTimeout <= 0 ||
+			cfg.Database.MaxLifetime <= 0 || cfg.Database.MaxIdleTime <= 0 || cfg.Database.HealthInterval != 0 ||
+			cfg.Database.SQLitePath != "" || cfg.Database.SQLiteBusyTimeout != 0 {
+			return errors.New("MariaDB requires explicit pool limits, Atlas and separate migration credentials")
+		}
+		if err := mariaadapter.ValidateMariaDBURLs(cfg.Database.URL, cfg.MigrationDatabaseURL); err != nil {
+			return err
+		}
+	default:
+		return errors.New("core database type must be postgres, sqlite or mariadb")
+	}
+	if cfg.AccessGroups == nil {
+		return errors.New("core access_groups must be configured explicitly")
+	}
+	for key, level := range cfg.AccessGroups {
+		if !appaccess.ValidGroupKey(key) || level > access.LevelWrite {
+			return errors.New("invalid configured access group")
+		}
+	}
+	if cfg.CacheEnabled {
+		if cfg.CacheObserver == nil {
+			return errors.New("core cache observer is not configured")
+		}
+		// Epoch source and cache factory are internal Core dependencies and
+		// are injected by newCacheStoreConfig; only operator bounds are
+		// validated before the runtime starts.
+		if err := cfg.CacheStore.ValidateBounds(); err != nil {
+			return fmt.Errorf("invalid core cache configuration: %w", err)
+		}
+		if err := cfg.Warmup.Validate(); err != nil {
+			return fmt.Errorf("invalid core cache warm-up configuration: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func ValidateDatabaseURLs(runtimeURL, migrationURL string) error {
+	return postgres.ValidateDatabaseURLs(runtimeURL, migrationURL)
+}
+
+// ValidateMariaDBURLs verifies that runtime and migration identities share one
+// explicit endpoint and database while using distinct credentials.
+func ValidateMariaDBURLs(runtimeURL, migrationURL string) error {
+	return mariaadapter.ValidateMariaDBURLs(runtimeURL, migrationURL)
+}

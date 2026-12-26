@@ -1,0 +1,194 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+
+	appcoord "github.com/Zubrium/core/v2/application/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v2/domain/telemetry"
+	"github.com/Zubrium/core/v2/presentation/bootstrap"
+	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+)
+
+var (
+	ErrCoordinatorConflict   = corecoord.ErrConflict
+	ErrCoordinatorLeaseLost  = corecoord.ErrLeaseLost
+	ErrCoordinatorConfigDiff = corecoord.ErrConfigDiff
+	ErrTaskMissing           = corecoord.ErrTaskMissing
+	ErrTaskNotOwned          = corecoord.ErrTaskNotOwned
+	ErrCoordinatorStale      = corecoord.ErrStale
+	ErrCoordinatorInvalid    = corecoord.ErrInvalid
+	ErrCoordinatorLimit      = corecoord.ErrLimit
+)
+
+type WorkflowRequest = corecoord.WorkflowRequest
+type WorkflowStartRequest = appcoord.WorkflowStartRequest
+type WorkflowReceipt = appcoord.WorkflowReceipt
+type WorkflowClient = appcoord.WorkflowClient
+type WorkflowControl = appcoord.WorkflowControl
+type TaskResult = corecoord.TaskResult
+type TaskPoolConfig = appcoord.TaskPoolConfig
+
+// StartCoordinator is called once during Core startup after component
+// descriptors are registered. The returned repository remains private to
+// Core; callers receive only scoped workflow or administrative capabilities.
+func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.CoordinatorRuntimeConfig) (result error) {
+	if r != nil && r.telemetry != nil && ctx != nil {
+		traced, span := r.telemetry.Start(ctx, telemetry.CoordinatorStart)
+		if traced != nil {
+			ctx = traced
+		}
+		if span != nil {
+			defer func() {
+				outcome := telemetry.Success
+				if result != nil {
+					outcome = telemetry.Failed
+				}
+				span.End(outcome)
+			}()
+		}
+	}
+	if err := r.valid(); err != nil {
+		return err
+	}
+	if ctx == nil || cfg.ShutdownTimeout <= 0 || r.registry == nil {
+		return ErrCoordinatorInvalid
+	}
+	if err := r.registry.Lookup("coordinator"); err != nil {
+		return ErrCoordinatorInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.coordinatorMu.Lock()
+	if r.coordinator != nil || r.coordinatorStarting {
+		r.coordinatorMu.Unlock()
+		return ErrCoordinatorInvalid
+	}
+	r.coordinatorStarting = true
+	r.coordinatorMu.Unlock()
+
+	service, err := bootstrap.NewCoordinator(r.database, cfg, r.telemetry)
+	if err != nil {
+		r.coordinatorMu.Lock()
+		r.coordinatorStarting = false
+		r.coordinatorMu.Unlock()
+		return err
+	}
+	if err := service.Start(ctx); err != nil {
+		closeErr := service.Close(context.Background())
+		r.coordinatorMu.Lock()
+		r.coordinatorStarting = false
+		r.coordinatorMu.Unlock()
+		return errors.Join(err, closeErr)
+	}
+
+	r.coordinatorMu.Lock()
+	r.coordinator = service
+	r.coordinatorShutdownTimeout = cfg.ShutdownTimeout
+	r.coordinatorStarting = false
+	r.coordinatorMu.Unlock()
+	return nil
+}
+
+// ActivateCoordinator starts durable workers after the application composition
+// has initialized every selected component.
+func (r *Runtime) activateCoordinator(ctx context.Context) error {
+	service := r.coordinatorService()
+	if service == nil {
+		return appcoord.ErrInstanceNotReady
+	}
+	return service.Activate(ctx)
+}
+
+func (r *Runtime) coordinatorReady() bool {
+	service := r.coordinatorService()
+	return service != nil && service.Ready()
+}
+
+// CoordinatorStartupReady checks instance/lease prerequisites before the
+// composition's final worker-activation phase.
+func (r *Runtime) coordinatorStartupReady(ctx context.Context) error {
+	if ctx == nil {
+		return ErrCoordinatorInvalid
+	}
+	service := r.coordinatorService()
+	if service == nil {
+		return appcoord.ErrInstanceNotReady
+	}
+	return service.CheckStartup(ctx)
+}
+
+// StopCoordinator stops accepting and executing workflow tasks while leaving
+// Core storage available for other component shutdown and handler cleanup.
+func (r *Runtime) stopCoordinator(ctx context.Context) error {
+	if ctx == nil {
+		return ErrCoordinatorInvalid
+	}
+	return r.closeCoordinator(ctx)
+}
+
+// CoordinatorErrors exposes only fatal Coordinator failures to the outer
+// lifecycle. Storage maintenance and cache-listener warnings use Runtime.Errors.
+func (r *Runtime) coordinatorErrors() <-chan error {
+	service := r.coordinatorService()
+	if service != nil {
+		return service.Errors()
+	}
+	closed := make(chan error)
+	close(closed)
+	return closed
+}
+
+func (r *Runtime) newWorkflowClient(taskClass string) (*WorkflowClient, error) {
+	service := r.coordinatorService()
+	if service == nil {
+		return nil, appcoord.ErrInstanceNotReady
+	}
+	return service.NewWorkflowClient(taskClass)
+}
+
+// NewWorkflowControl exposes workflow summaries, task graphs, and task retry.
+// HTTP adapters must authenticate and authorize each request before using it.
+func (r *Runtime) newWorkflowControl() (*WorkflowControl, error) {
+	service := r.coordinatorService()
+	if service == nil {
+		return nil, appcoord.ErrInstanceNotReady
+	}
+	return service.NewWorkflowControl()
+}
+
+func (r *Runtime) coordinatorService() *appcoord.Service {
+	if r == nil {
+		return nil
+	}
+	r.coordinatorMu.RLock()
+	defer r.coordinatorMu.RUnlock()
+	return r.coordinator
+}
+
+func (r *Runtime) closeCoordinator(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	r.coordinatorMu.RLock()
+	service := r.coordinator
+	r.coordinatorMu.RUnlock()
+	if service == nil {
+		return nil
+	}
+	if err := service.Close(ctx); err != nil {
+		return err
+	}
+	r.coordinatorMu.Lock()
+	if r.coordinator == service {
+		r.coordinator = nil
+	}
+	r.coordinatorMu.Unlock()
+	return nil
+}
+
+func IsCoordinatorConflict(err error) bool {
+	return errors.Is(err, ErrCoordinatorConflict) || errors.Is(err, ErrCoordinatorStale)
+}

@@ -4,86 +4,70 @@ import (
 	"context"
 	"time"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
-	"github.com/Zubrium/core/v2/domain/access"
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v2/presentation/handlers"
 )
 
-// Access contracts are stable Core API values. Their implementation remains
-// private to the Core domain and application layers.
-type AccessAction = access.Action
-type AccessLevel = access.Level
+type AccessAction = handlers.AccessAction
+type AccessLevel = handlers.AccessLevel
 
-const (
-	AccessActionRead   AccessAction = access.Read
-	AccessActionWrite  AccessAction = access.Write
-	AccessActionDelete AccessAction = access.Delete
-	AccessActionUpload AccessAction = access.Upload
-	AccessActionManage AccessAction = access.Manage
+const AccessActionRead = handlers.AccessActionRead
+const AccessActionWrite = handlers.AccessActionWrite
+const AccessActionDelete = handlers.AccessActionDelete
+const AccessActionUpload = handlers.AccessActionUpload
+const AccessActionManage = handlers.AccessActionManage
+const AccessLevelNone = handlers.AccessLevelNone
+const AccessLevelRead = handlers.AccessLevelRead
+const AccessLevelWrite = handlers.AccessLevelWrite
 
-	AccessLevelNone  AccessLevel = access.LevelNone
-	AccessLevelRead  AccessLevel = access.LevelRead
-	AccessLevelWrite AccessLevel = access.LevelWrite
-)
+func ValidAccessGroupKey(value string) bool      { return handlers.ValidAccessGroupKey(value) }
+func ValidAccessAction(action AccessAction) bool { return handlers.ValidAccessAction(action) }
 
-func ValidAccessGroupKey(value string) bool      { return appaccess.ValidGroupKey(value) }
-func ValidAccessAction(action AccessAction) bool { return appaccess.ValidAction(action) }
+type Task = handlers.Task
+type TaskKind = handlers.TaskKind
 
-type Task = corecoord.Task
-type TaskKind = corecoord.TaskKind
+const TaskKindOperation = handlers.TaskKindOperation
+const TaskKindJoin = handlers.TaskKindJoin
 
-const (
-	TaskKindOperation = corecoord.TaskKindOperation
-	TaskKindJoin      = corecoord.TaskKindJoin
-)
+type OperationRef = handlers.OperationRef
+type TaskChild = handlers.TaskChild
+type TaskOutcome = handlers.TaskOutcome
+type Workflow = handlers.Workflow
+type WorkflowSummary = handlers.WorkflowSummary
+type WorkflowPage = handlers.WorkflowPage
+type WorkflowDetail = handlers.WorkflowDetail
+type WorkflowCursor = handlers.WorkflowCursor
+type WorkflowListFilter = handlers.WorkflowListFilter
+type WorkflowDetailFilter = handlers.WorkflowDetailFilter
+type TaskCursor = handlers.TaskCursor
+type TaskSummary = handlers.TaskSummary
+type TaskPage = handlers.TaskPage
+type CoordinatorDescriptor = handlers.CoordinatorDescriptor
+type BuildPlan = handlers.BuildPlan
+type OperationExecutor = handlers.OperationExecutor
+type OperationExecutorFunc = handlers.OperationExecutorFunc
+type TaskFailure = handlers.TaskFailure
+type RuntimeRegistry = handlers.RuntimeRegistry
+type RuntimeComponent = handlers.RuntimeComponent
+type ManagedComponent = handlers.ManagedComponent
+type CurrentReadiness = handlers.CurrentReadiness
+type FailureSource = handlers.FailureSource
+type ActivatableComponent = handlers.ActivatableComponent
+type FinalActivator = handlers.FinalActivator
+type PreStopComponent = handlers.PreStopComponent
+type ComponentFactory = handlers.ComponentFactory
+type ComponentApplication = handlers.ComponentApplication
 
-type OperationRef = corecoord.OperationRef
-type TaskChild = corecoord.TaskChild
-type TaskOutcome = corecoord.TaskOutcome
-type Workflow = corecoord.Workflow
-type WorkflowSummary = corecoord.WorkflowSummary
-type WorkflowPage = corecoord.WorkflowPage
-type WorkflowDetail = corecoord.WorkflowDetail
-type WorkflowCursor = corecoord.WorkflowCursor
-type WorkflowListFilter = appcoord.WorkflowListFilter
-type WorkflowDetailFilter = appcoord.WorkflowDetailFilter
-type TaskCursor = corecoord.TaskCursor
-type TaskSummary = corecoord.TaskSummary
-type TaskPage = corecoord.TaskPage
-type CoordinatorDescriptor = appcoord.Descriptor
+var ErrComponentPlanInvalid = handlers.ErrComponentPlanInvalid
+var ErrComponentAlreadyRegistered = handlers.ErrComponentAlreadyRegistered
+var ErrComponentUnavailable = handlers.ErrComponentUnavailable
+var ErrComponentPanic = handlers.ErrComponentPanic
+var ErrCoordinatorNotReady = handlers.ErrCoordinatorNotReady
+var ErrCoordinatorInputInvalid = handlers.ErrCoordinatorInputInvalid
 
-// Build and lifecycle contracts support the Core-owned Coordinator instance.
-type BuildPlan = appcoord.BuildPlan
-type OperationExecutor = appcoord.OperationExecutor
-type OperationExecutorFunc = appcoord.OperationExecutorFunc
-type TaskFailure = appcoord.TaskFailure
-type RuntimeRegistry = appcoord.RuntimeRegistry
-type RuntimeComponent = appcoord.RuntimeComponent
-type ManagedComponent = appcoord.ManagedComponent
-type CurrentReadiness = appcoord.CurrentReadiness
-type FailureSource = appcoord.FailureSource
-type ActivatableComponent = appcoord.ActivatableComponent
-type FinalActivator = appcoord.FinalActivator
-type PreStopComponent = appcoord.PreStopComponent
-type ComponentFactory = appcoord.ComponentFactory
-type ComponentApplication = appcoord.Runtime
-
-var (
-	ErrComponentPlanInvalid       = appcoord.ErrInvalid
-	ErrComponentAlreadyRegistered = appcoord.ErrDuplicate
-	ErrComponentUnavailable       = appcoord.ErrComponentUnavailable
-	ErrComponentPanic             = appcoord.ErrComponentPanic
-	ErrCoordinatorNotReady        = appcoord.ErrInstanceNotReady
-	ErrCoordinatorInputInvalid    = appcoord.ErrInvalid
-)
-
-func NewRuntimeRegistry() *RuntimeRegistry { return appcoord.NewRuntimeRegistry() }
-
+func NewRuntimeRegistry() *RuntimeRegistry { return handlers.NewRuntimeRegistry() }
 func NewTaskFailure(code string, retryable bool) *TaskFailure {
-	return appcoord.NewTaskFailure(code, retryable)
+	return handlers.NewTaskFailure(code, retryable)
 }
-
 func Compose(ctx context.Context, plan BuildPlan, registry *RuntimeRegistry, shutdownTimeout time.Duration) (*ComponentApplication, error) {
-	return appcoord.Compose(ctx, plan, registry, shutdownTimeout)
+	return handlers.Compose(ctx, plan, registry, shutdownTimeout)
 }

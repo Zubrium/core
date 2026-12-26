@@ -1,15 +1,14 @@
-// Package sqlstore defines Core's infrastructure-only relational store port.
+// Package db defines Core's infrastructure-only relational store port.
 // It is not exposed to engines, workers, or Presentation modules.
 package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-
-	"github.com/jackc/pgx/v5"
 )
 
-var ErrNoRows = pgx.ErrNoRows
+var ErrNoRows = sql.ErrNoRows
 
 var ErrUniqueViolation = errors.New("relational unique constraint violation")
 

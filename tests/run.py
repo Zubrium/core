@@ -29,6 +29,13 @@ def sources():
             overlay[str(target)] = str(source)
             entries[suite].update(name for name in ENTRY.findall(source.read_text())
                                   if name != "TestMain")
+    # Package-private probes exist only inside the test overlay.
+    probes = ROOT / "tests/testsupport/overlay"
+    for source in sorted(probes.rglob("*.go")):
+        target = ROOT / source.relative_to(probes)
+        if target.exists() or str(target) in overlay or not target.parent.is_dir():
+            raise ValueError(f"invalid probe target {target}")
+        overlay[str(target)] = str(source)
     overlap = entries["unit"] & entries["e2e"]
     if overlap:
         raise ValueError(f"test names occur in both suites: {sorted(overlap)}")

@@ -596,7 +596,7 @@ func TestCoreCacheScenarios(t *testing.T) {
 			t.Fatal("authorization succeeded while epoch verification was unavailable")
 		}
 
-		root := filepath.Join("..", "db")
+		root := filepath.Join("..", "db", "repositories")
 		migrationDir := filepath.Join("..", "..", "migrations", "history", "postgres")
 		entries, err := os.ReadDir(migrationDir)
 		if err != nil {
