@@ -57,6 +57,9 @@ def overlay(source, destination):
     text = edited.get(path, path.read_text())
     if path not in edited:
         text = replace_once(text, '"context"', '"context"\n "' + module + '/tests/load/telemetry"', path)
+    # The writer adapter no longer needs a clock in production.
+    if not any(line.strip() == '"time"' for line in text.splitlines()):
+        text = replace_once(text, '"context"', '"context"\n "time"', path)
     text = replace_once(text, anchor, anchor.replace("acquireWriter(", "acquireWriterMeasured("), path)
     text += """
 func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {
