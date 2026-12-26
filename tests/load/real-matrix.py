@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Run one real-storage profile using exclusively run-owned Docker resources."""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[2]
+BACKENDS = ("sqlite-fs", "sqlite-minio", "postgres-fs", "postgres-minio", "mariadb-fs", "mariadb-minio")
+TABLES = """access_users access_bootstrap access_credentials access_sessions access_groups access_grants
+files_objects files_memberships uploads_requests uploads_staged file_index_sets file_index_members
+data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
+coordination_tasks coordination_dependencies core_schema_state coordination_transfer_state""".split()
+IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
+          "minio": "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z"}
+
+
+def command(args, *, env=None, data=None, check=True):
+    return subprocess.run(args, input=data, text=True, capture_output=True, env=env, check=check)
+
+
+def docker(*args, **kwargs):
+    return command(["docker", *args], **kwargs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--backend", choices=BACKENDS, required=True)
+    parser.add_argument("--profile", choices=("smoke", "capacity", "release-peak", "release-endurance"), required=True)
+    parser.add_argument("--atlas", required=True)
+    parser.add_argument("--jmeter", required=True)
+    parser.add_argument("--report-root", type=Path, required=True)
+    parser.add_argument("--target-rps", type=int)
+    args = parser.parse_args()
+    if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
+        parser.error("release profiles require a positive confirmed --target-rps")
+    run = secrets.token_hex(8)
+    dbtype, storage = args.backend.split("-", 1)
+    ports = {"postgres": 15432, "mariadb": 13306, "minio": 19000}
+    names = {kind: f"zubrium-core-qa-{run}-{kind}" for kind in (dbtype, storage) if kind in ports}
+    network = f"zubrium-core-qa-{run}"
+    report = args.report_root.resolve() / run
+    report.mkdir(parents=True, mode=0o700, exist_ok=False)
+    manifest = {"run_id": run, "checkout": str(ROOT), "sha": command(["git", "rev-parse", "HEAD"]).stdout.strip(),
+                "backend": args.backend, "profile": args.profile, "network": network, "containers": names,
+                "ports": {k: ports[k] for k in names}, "images": {k: IMAGES[k] for k in names},
+                "database": f"zubrium_core_load_{run}" if dbtype != "sqlite" else "fixture SQLite",
+                "bucket": f"zubrium-core-load-{run}" if storage == "minio" else None,
+                "volumes": [], "storage": "container tmpfs and private fixture temporary directory",
+                "report": str(report), "target_rps": args.target_rps}
+    (report / "preflight.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(json.dumps(manifest), flush=True)
+    # Refuse to take over any listener, container or network.
+    for name in [network, *names.values()]:
+        if docker("inspect", name, check=False).returncode == 0:
+            raise RuntimeError("resource name already exists")
+    for kind in names:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", ports[kind]))
+    created, net_id = [], None
+    password = secrets.token_hex(24)
+    runtime_password = secrets.token_hex(24)
+    env = {**os.environ, "CORE_LOAD_RUN_ID": run, "CORE_LOAD_CONFIRM": run}
+    try:
+        if names:
+            net_id = docker("network", "create", "--label", "zubrium.qa.run=" + run, network).stdout.strip()
+        for kind, name in names.items():
+            port = ports[kind]
+            options = ["create", "--name", name, "--label", "zubrium.qa.run=" + run,
+                       "--network", network, "--publish", f"127.0.0.1:{port}:" + {"postgres": "5432", "mariadb": "3306", "minio": "9000"}[kind],
+                       "--cpus", "2"]
+            if kind == "postgres":
+                options += ["--tmpfs", "/var/lib/postgresql/data:rw", "-e", "POSTGRES_USER=qa",
+                            "-e", "POSTGRES_DB=postgres", "-e", "POSTGRES_PASSWORD=" + password]
+            elif kind == "mariadb":
+                options += ["--tmpfs", "/var/lib/mysql:rw", "-e", "MARIADB_ROOT_PASSWORD=" + password]
+            else:
+                options += ["--tmpfs", "/data:rw", "-e", "MINIO_ROOT_USER=qa" + run,
+                            "-e", "MINIO_ROOT_PASSWORD=" + password]
+            # Pull only the named version when it is absent.
+            if docker("image", "inspect", IMAGES[kind], check=False).returncode != 0:
+                docker("pull", IMAGES[kind])
+            tail = [IMAGES[kind]] + (["server", "/data"] if kind == "minio" else [])
+            cid = docker(*options, *tail).stdout.strip()
+            created.append((name, cid))
+            docker("start", cid)
+        deadline = time.monotonic() + 120
+        for kind in names:
+            while True:
+                if kind == "postgres":
+                    ready = docker("exec", names[kind], "pg_isready", "-U", "qa", check=False).returncode == 0
+                elif kind == "mariadb":
+                    ready = docker("exec", names[kind], "healthcheck.sh", "--connect", "--innodb_initialized", check=False).returncode == 0
+                else:
+                    try:
+                        with urllib.request.urlopen(f"http://127.0.0.1:{ports[kind]}/minio/health/ready", timeout=2) as response:
+                            ready = response.status == 200
+                    except OSError:
+                        ready = False
+                if ready:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(kind + " readiness timed out")
+                time.sleep(1)
+        db = "zubrium_core_load_" + run
+        if dbtype == "postgres":
+            sql = f"CREATE ROLE zubrium_core_runtime NOLOGIN; CREATE ROLE core_runtime LOGIN PASSWORD '{runtime_password}'; GRANT zubrium_core_runtime TO core_runtime; CREATE DATABASE {db} OWNER qa;"
+            docker("exec", "-i", names[dbtype], "psql", "-U", "qa", "-d", "postgres", "-v", "ON_ERROR_STOP=1", data=sql)
+            env["CORE_LOAD_DATABASE_URL"] = f"postgres://core_runtime:{runtime_password}@127.0.0.1:{ports[dbtype]}/{db}?sslmode=disable"
+            env["CORE_LOAD_MIGRATION_URL"] = f"postgres://qa:{password}@127.0.0.1:{ports[dbtype]}/{db}?sslmode=disable"
+        elif dbtype == "mariadb":
+            sql = f"CREATE DATABASE {db} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; CREATE USER 'core_runtime'@'%' IDENTIFIED BY '{runtime_password}';"
+            for table in [*TABLES, "atlas_schema_revisions"]:
+                privileges = "SELECT" if table in ("core_schema_state", "coordination_transfer_state", "atlas_schema_revisions") else "SELECT, INSERT, UPDATE, DELETE"
+                sql += f" GRANT {privileges} ON {db}.{table} TO 'core_runtime'@'%';"
+            docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)
+            env["CORE_LOAD_DATABASE_URL"] = f"mariadb://core_runtime:{runtime_password}@127.0.0.1:{ports[dbtype]}/{db}"
+            env["CORE_LOAD_MIGRATION_URL"] = f"mariadb://root:{password}@127.0.0.1:{ports[dbtype]}/{db}"
+        if storage == "minio":
+            bucket = "zubrium-core-load-" + run
+            endpoint = f"http://127.0.0.1:{ports['minio']}"
+            env.update(AWS_ACCESS_KEY_ID="qa" + run, AWS_SECRET_ACCESS_KEY=password,
+                       AWS_DEFAULT_REGION="us-east-1", AWS_EC2_METADATA_DISABLED="true",
+                       CORE_LOAD_S3_ENDPOINT=endpoint, CORE_LOAD_S3_BUCKET=bucket,
+                       CORE_LOAD_S3_KEY="qa" + run, CORE_LOAD_S3_SECRET=password, CORE_LOAD_S3_REGION="us-east-1")
+            command(["aws", "--endpoint-url", endpoint, "s3api", "create-bucket", "--bucket", bucket], env=env)
+        cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", args.profile, "--backend", args.backend,
+               "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
+               "--max-requests", "20000000"]
+        if args.target_rps:
+            cmd += ["--target-rps", str(args.target_rps)]
+        subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+    finally:
+        cleaned = []
+        for name, cid in reversed(created):
+            label = docker("inspect", "--format", '{{ index .Config.Labels "zubrium.qa.run" }}', cid, check=False)
+            if label.returncode == 0 and label.stdout.strip() == run:
+                docker("rm", "-f", cid)
+                cleaned.append(name)
+        if net_id:
+            label = docker("network", "inspect", "--format", '{{ index .Labels "zubrium.qa.run" }}', net_id, check=False)
+            if label.returncode == 0 and label.stdout.strip() == run:
+                docker("network", "rm", net_id)
+                cleaned.append(network)
+        (report / "cleanup.json").write_text(json.dumps({"removed": cleaned, "expected": len(created) + bool(net_id)}, indent=2) + "\n")
+        if len(cleaned) != len(created) + bool(net_id):
+            raise RuntimeError("run-owned resources were not fully cleaned")
+
+
+if __name__ == "__main__":
+    main()

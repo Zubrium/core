@@ -29,6 +29,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	mysql "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -104,7 +105,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		return nil, errors.New("valid run ID and absolute workspace required")
 	}
 	switch opts.Backend {
-	case "sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3":
+	case "sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3", "sqlite-minio", "postgres-minio", "mariadb-fs", "mariadb-minio":
 	default:
 		return nil, errors.New("unsupported backend")
 	}
@@ -146,6 +147,34 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	if strings.HasPrefix(opts.Backend, "sqlite-") {
 		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeSQLite, SQLitePath: f.sqlitePath,
 			SQLiteBusyTimeout: 5 * time.Second, MaxConnections: 8}
+	} else if strings.HasPrefix(opts.Backend, "mariadb-") {
+		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
+		if opts.Atlas == "" || core.ValidateMariaDBURLs(dsn, migration) != nil {
+			return fail(errors.New("MariaDB requires explicit distinct runtime and migration URLs and Atlas"))
+		}
+		for _, raw := range []string{dsn, migration} {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") ||
+				u.Path != "/zubrium_core_load_"+opts.RunID {
+				return fail(errors.New("MariaDB must be loopback and named for this run"))
+			}
+		}
+		observer, err := mariaObserver(migration)
+		if err != nil {
+			return fail(err)
+		}
+		var tables int
+		err = observer.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE()").Scan(&tables)
+		_ = observer.Close()
+		if err != nil || tables != 0 {
+			return fail(errors.New("disposable MariaDB database must be fresh"))
+		}
+		if opts.Faults {
+			return fail(errors.New("MariaDB fault proxy is not implemented"))
+		}
+		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
+			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
+		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	} else {
 		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
 		if opts.Atlas == "" || dsn == "" || migration == "" {
@@ -188,6 +217,24 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	switch {
 	case strings.HasSuffix(opts.Backend, "-fs"):
 		cfg.ObjectStore = core.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")}
+	case strings.HasSuffix(opts.Backend, "-minio"):
+		endpoint, bucket := os.Getenv("CORE_LOAD_S3_ENDPOINT"), os.Getenv("CORE_LOAD_S3_BUCKET")
+		key, secret := os.Getenv("CORE_LOAD_S3_KEY"), os.Getenv("CORE_LOAD_S3_SECRET")
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Scheme != "http" || (u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost") ||
+			u.Port() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			bucket != "zubrium-core-load-"+opts.RunID || key == "" || secret == "" {
+			return fail(errors.New("MinIO requires an explicit loopback endpoint and run-scoped bucket and credentials"))
+		}
+		client := s3.New(s3.Options{Region: "us-east-1", BaseEndpoint: aws.String(endpoint), UsePathStyle: true,
+			Credentials: aws.NewCredentialsCache(credentials.NewStaticCredentialsProvider(key, secret, ""))})
+		list, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1)})
+		if err != nil || list == nil || len(list.Contents) != 0 || aws.ToBool(list.IsTruncated) {
+			return fail(errors.New("disposable MinIO bucket must be accessible and empty"))
+		}
+		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{PrivacyPolicy: "policy-and-acl",
+			MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5 * time.Second, Endpoint: endpoint,
+			Region: "us-east-1", Bucket: bucket, AccessKey: key, SecretKey: secret, PathStyle: true, AllowInsecureHTTP: true}}
 	case strings.HasSuffix(opts.Backend, "-s3mock"):
 		f.mock = s3mock.New()
 		endpoint := f.mock.URL()
@@ -227,6 +274,8 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	if cfg.Database.Type == core.DatabaseTypeSQLite {
 		u := url.URL{Scheme: "file", Path: f.sqlitePath, RawQuery: "mode=ro"}
 		f.observer, err = sql.Open("sqlite", u.String())
+	} else if cfg.Database.Type == core.DatabaseTypeMariaDB {
+		f.observer, err = mariaObserver(cfg.Database.URL)
 	} else {
 		f.observer, err = sql.Open("pgx", cfg.Database.URL)
 	}
@@ -235,6 +284,21 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	f.observer.SetMaxOpenConns(1)
 	return f, nil
+}
+
+func mariaObserver(raw string) (*sql.DB, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return nil, errors.New("invalid MariaDB observer URL")
+	}
+	password, _ := u.User.Password()
+	cfg := mysql.NewConfig()
+	cfg.User, cfg.Passwd, cfg.Net, cfg.Addr, cfg.DBName = u.User.Username(), password, "tcp", u.Host, strings.TrimPrefix(u.Path, "/")
+	connector, err := mysql.NewConnector(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(connector), nil
 }
 
 func (f *Fixture) start(ctx context.Context, seed bool) error {
@@ -547,7 +611,9 @@ func (f *Fixture) databaseMetrics(result map[string]any) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	query := "SELECT count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='running'), count(*) FILTER (WHERE state='running' AND "
-	if f.cfg.Database.Type == core.DatabaseTypeSQLite {
+	if f.cfg.Database.Type == core.DatabaseTypeMariaDB {
+		query = "SELECT COALESCE(SUM(state='queued'),0), COALESCE(SUM(state='running'),0), COALESCE(SUM(state='running' AND lease_until<NOW()),0) FROM coordination_tasks"
+	} else if f.cfg.Database.Type == core.DatabaseTypeSQLite {
 		query += "julianday(lease_until)<julianday('now')) FROM coordination_tasks"
 	} else {
 		query += "lease_until<now()) FROM coordination.tasks"

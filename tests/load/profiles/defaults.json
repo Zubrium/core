@@ -1,22 +1,138 @@
 {
-  "smoke": [{"users":10,"ramp_seconds":5,"seconds":30}],
-  "baseline": [{"users":50,"ramp_seconds":30,"seconds":300}],
-  "stress": [{"users":100,"ramp_seconds":60,"seconds":450},{"users":500,"ramp_seconds":120,"seconds":450}],
-  "spike": [{"users":500,"ramp_seconds":1,"seconds":120}],
-  "soak": [{"users":50,"ramp_seconds":30,"seconds":3600}],
+  "smoke": [
+    {
+      "users": 10,
+      "ramp_seconds": 5,
+      "seconds": 30
+    }
+  ],
+  "baseline": [
+    {
+      "users": 50,
+      "ramp_seconds": 30,
+      "seconds": 300
+    }
+  ],
+  "stress": [
+    {
+      "users": 100,
+      "ramp_seconds": 60,
+      "seconds": 450
+    },
+    {
+      "users": 500,
+      "ramp_seconds": 120,
+      "seconds": 450
+    }
+  ],
+  "spike": [
+    {
+      "users": 500,
+      "ramp_seconds": 1,
+      "seconds": 120
+    }
+  ],
+  "soak": [
+    {
+      "users": 50,
+      "ramp_seconds": 30,
+      "seconds": 3600
+    }
+  ],
   "capacity": [
-    {"users":32,"ramp_seconds":10,"seconds":120,"rps":100},
-    {"users":64,"ramp_seconds":10,"seconds":180,"rps":300},
-    {"users":96,"ramp_seconds":10,"seconds":180,"rps":450},
-    {"users":128,"ramp_seconds":10,"seconds":300,"rps":600},
-    {"users":192,"ramp_seconds":10,"seconds":60,"rps":750},
-    {"users":256,"ramp_seconds":10,"seconds":60,"rps":900}
+    {
+      "users": 32,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 100
+    },
+    {
+      "users": 75,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 300
+    },
+    {
+      "users": 112,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 450
+    },
+    {
+      "users": 150,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 600
+    },
+    {
+      "users": 225,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 900
+    },
+    {
+      "users": 300,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 1200
+    },
+    {
+      "users": 375,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 1500
+    },
+    {
+      "users": 500,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 2000
+    }
   ],
   "capacity-extended": [
-    {"users":32,"ramp_seconds":10,"seconds":120,"rps":100},
-    {"users":64,"ramp_seconds":10,"seconds":180,"rps":300},
-    {"users":128,"ramp_seconds":10,"seconds":300,"rps":600},
-    {"users":256,"ramp_seconds":10,"seconds":180,"rps":900},
-    {"users":384,"ramp_seconds":10,"seconds":120,"rps":1200}
+    {
+      "users": 32,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 100
+    },
+    {
+      "users": 64,
+      "ramp_seconds": 10,
+      "seconds": 180,
+      "rps": 300
+    },
+    {
+      "users": 128,
+      "ramp_seconds": 10,
+      "seconds": 300,
+      "rps": 600
+    },
+    {
+      "users": 256,
+      "ramp_seconds": 10,
+      "seconds": 180,
+      "rps": 900
+    },
+    {
+      "users": 384,
+      "ramp_seconds": 10,
+      "seconds": 120,
+      "rps": 1200
+    }
+  ],
+  "release-peak": [
+    {
+      "users": 500,
+      "ramp_seconds": 10,
+      "seconds": 900
+    }
+  ],
+  "release-endurance": [
+    {
+      "users": 400,
+      "ramp_seconds": 10,
+      "seconds": 7200
+    }
   ]
 }

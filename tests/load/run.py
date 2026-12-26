@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOAD = ROOT / "tests/load"
 OPERATIONS = {"identity", "session", "authorization", "authorization-denied", "file-read",
               "file-write", "upload", "module-read", "module-cas", "cache-read", "workflow"}
-BACKENDS = ("sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3")
+BACKENDS = ("sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3", "sqlite-minio", "postgres-minio", "mariadb-fs", "mariadb-minio")
 
 
 def write_json(path, value):
@@ -110,10 +110,11 @@ def check_slo(stage, slo):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak", "capacity", "capacity-extended"), required=True)
+    parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak", "capacity", "capacity-extended", "release-peak", "release-endurance"), required=True)
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--jmeter", required=True, help="JMeter executable path")
     parser.add_argument("--atlas", default="", help="Atlas binary for PostgreSQL")
+    parser.add_argument("--target-rps", type=int, help="Confirmed sustainable RPS for release profiles")
     parser.add_argument("--hours", type=int, help="Explicit 4–24 hour soak")
     parser.add_argument("--users", type=int, help="Override all stages with one user count")
     parser.add_argument("--seconds", type=int, help="Override stage duration in seconds")
@@ -129,6 +130,11 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
     parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
     args = parser.parse_args()
+    if args.profile in ("release-peak", "release-endurance"):
+        if args.target_rps is None or args.target_rps < 1:
+            parser.error("release profiles require a positive --target-rps")
+    elif args.target_rps is not None:
+        parser.error("--target-rps requires a release profile")
     if args.require_slo and not args.slo:
         parser.error("--require-slo needs --slo")
     if args.hours is not None and (args.profile != "soak" or not 4 <= args.hours <= 24):
@@ -137,22 +143,25 @@ def main():
         parser.error("--hours and --seconds cannot be combined")
     if any(v is not None and v < 1 for v in (args.users, args.seconds, args.max_requests, args.max_inflight, args.request_timeout, args.min_free_mib)):
         parser.error("limits must be positive")
-    if args.profile in ("capacity", "capacity-extended") and (args.users or args.seconds or args.baseline or args.slo):
+    if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance") and (args.users or args.seconds or args.hours or args.baseline or args.slo):
         parser.error("capacity uses its explicit staged profile and SLO")
     if args.pace_ms < 0:
         parser.error("--pace-ms must be nonnegative")
-    if args.backend.startswith("postgres") and not args.atlas:
-        parser.error("PostgreSQL requires --atlas and run-scoped environment credentials")
+    if args.backend.startswith(("postgres", "mariadb")) and not args.atlas:
+        parser.error("Server databases require --atlas and run-scoped environment credentials")
     ops = json.loads((LOAD / "datasets/mixed.json").read_text())
     if not ops or any(op not in OPERATIONS for op in ops):
         parser.error("invalid operation dataset")
     stages = json.loads((LOAD / "profiles/defaults.json").read_text())[args.profile]
+    if args.target_rps:
+        target = args.target_rps if args.profile == "release-peak" else args.target_rps * .8
+        stages = [{**stage, "rps": target, "users": max(32, math.ceil(target / 4))} for stage in stages]
     if args.users:
         stages = [{**stage, "users": args.users} for stage in stages]
     if args.seconds or args.hours:
         seconds = args.seconds or args.hours * 3600
         stages = [{**stage, "seconds": seconds, "ramp_seconds": min(stage["ramp_seconds"], seconds)} for stage in stages]
-    if args.profile in ("capacity", "capacity-extended"):
+    if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance"):
         args.slo = LOAD / "profiles/capacity-slo.json"
     slo = json.loads(args.slo.read_text()) if args.slo else None
     baseline = json.loads(args.baseline.read_text()) if args.baseline else None
@@ -175,10 +184,10 @@ def main():
     run_id = secrets.token_hex(8)
     # External resources must have been provisioned for this exact run ID.
     # An explicit ID is needed when using PostgreSQL or real S3.
-    if args.backend.startswith("postgres"):
+    if args.backend.startswith(("postgres", "mariadb")) or args.backend.endswith("-minio"):
         supplied = os.environ.get("CORE_LOAD_RUN_ID", "")
         if not (8 <= len(supplied) <= 24 and supplied.isascii() and supplied.isalnum() and supplied == supplied.lower()):
-            parser.error("PostgreSQL requires a lowercase alphanumeric CORE_LOAD_RUN_ID")
+            parser.error("External resources require a lowercase alphanumeric CORE_LOAD_RUN_ID")
         if os.environ.get("CORE_LOAD_CONFIRM") != supplied:
             parser.error("external resources require CORE_LOAD_CONFIRM equal to CORE_LOAD_RUN_ID")
         run_id = supplied
@@ -198,8 +207,8 @@ def main():
         binary, info_path = scratch / "harness", scratch / "info.json"
         manifest = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
                     "scratch": str(scratch), "fixture": str(scratch / ("core-load-" + run_id)),
-                    "listener": "127.0.0.1:ephemeral", "database": "zubrium_core_load_" + run_id if args.backend.startswith("postgres") else "SQLite in fixture",
-                    "bucket": "zubrium-core-load-" + run_id if args.backend == "postgres-s3" else None,
+                    "listener": "127.0.0.1:ephemeral", "database": "zubrium_core_load_" + run_id if args.backend.startswith(("postgres", "mariadb")) else "SQLite in fixture",
+                    "bucket": "zubrium-core-load-" + run_id if args.backend.endswith(("-s3", "-minio")) else None,
                     "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
                     "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults}
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
@@ -254,13 +263,13 @@ def main():
                                     data = request(info, "/metrics", timeout=3)
                                 except Exception as error:
                                     data = {"observer_error": type(error).__name__, "time": time.time()}
-                                if args.profile in ("capacity", "capacity-extended") and data.get("runtime_errors", 0):
+                                if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance") and data.get("runtime_errors", 0):
                                     capacity_abort.set()
                                 if data.get("harness_requests", 0) > args.max_requests:
                                     budget_exceeded.set()
                                     for process in processes:
                                         stop_load(process)
-                                if args.profile in ("capacity", "capacity-extended"):
+                                if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance"):
                                     try:
                                         data["runner_load_1m"] = os.getloadavg()[0]
                                         meminfo = Path("/proc/meminfo").read_text().splitlines()
@@ -388,7 +397,7 @@ def main():
                 summary = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
                            "stages": results, "faults": faults, "pace_ms": args.pace_ms,
                            "slo": slo, "evaluation": "gated" if slo else "observational"}
-                if args.profile in ("capacity", "capacity-extended"):
+                if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance"):
                     passing = [s["target_rps"] for s in results if not s["slo_violations"]
                                and not s["runtime_errors"] and not s["generator"]["abort_reason"]]
                     summary["highest_passing_target_rps"] = max(passing, default=None)

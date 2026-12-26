@@ -1,0 +1,75 @@
+name: Core real storage matrix
+
+on:
+  push:
+    paths:
+      - '**.go'
+      - 'migrations/**'
+      - 'tests/load/**'
+      - '.github/workflows/real-storage.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        type: choice
+        default: smoke
+        options: [smoke, capacity, release-peak, release-endurance]
+      targets:
+        description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
+        type: string
+        default: '{}'
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite-fs, sqlite-minio, postgres-fs, postgres-minio, mariadb-fs, mariadb-minio]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned tools
+        run: |
+          set -eu
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-qa-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-qa-atlas"
+          python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-qa-jmeter"
+          aws --version
+      - name: Run isolated real storage profile
+        env:
+          BACKEND: ${{ matrix.backend }}
+          PROFILE: ${{ inputs.profile || 'smoke' }}
+          TARGETS: ${{ inputs.targets || '{}' }}
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$PROFILE" in smoke|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
+          set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
+            --atlas "$RUNNER_TEMP/core-qa-atlas" \
+            --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
+            --report-root "$RUNNER_TEMP/core-real-evidence"
+          case "$PROFILE" in
+            release-*)
+              target=$(python3 -c 'import json,os; n=json.loads(os.environ["TARGETS"])[os.environ["BACKEND"]]; assert type(n) is int and n>0; print(n)')
+              set -- "$@" --target-rps "$target"
+              ;;
+          esac
+          "$@"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-real-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+          path: ${{ runner.temp }}/core-real-evidence/
+          if-no-files-found: warn
+          retention-days: 7

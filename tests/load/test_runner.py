@@ -54,11 +54,13 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(window.overloaded(130))
         self.assertFalse(window.overloaded(160))
         profile = json.loads((run.LOAD / "profiles/defaults.json").read_text())["capacity"]
-        self.assertEqual(sum(stage["seconds"] for stage in profile), 900)
-        self.assertEqual([stage["rps"] for stage in profile], [100, 300, 450, 600, 750, 900])
+        self.assertEqual(sum(stage["seconds"] for stage in profile), 960)
+        self.assertEqual([stage["rps"] for stage in profile], [100, 300, 450, 600, 900, 1200, 1500, 2000])
         extended = json.loads((run.LOAD / "profiles/defaults.json").read_text())["capacity-extended"]
         self.assertEqual(sum(stage["seconds"] for stage in extended), 900)
         self.assertEqual([stage["rps"] for stage in extended], [100, 300, 600, 900, 1200])
+        self.assertEqual(json.loads((run.LOAD / "profiles/defaults.json").read_text())["release-endurance"][0]["seconds"], 7200)
+        self.assertEqual(json.loads((run.LOAD / "profiles/defaults.json").read_text())["release-peak"][0]["seconds"], 900)
         tree = ET.parse(run.LOAD / "jmeter/capacity.jmx")
         timer = tree.find(".//JSR223Timer")
         self.assertIsNotNone(timer)
@@ -66,7 +68,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_profiles_and_plan_are_valid(self):
         profiles = json.loads((run.LOAD / "profiles/defaults.json").read_text())
-        self.assertEqual(set(profiles), {"smoke", "baseline", "stress", "spike", "soak", "capacity", "capacity-extended"})
+        self.assertEqual(set(profiles), {"smoke", "baseline", "stress", "spike", "soak", "capacity", "capacity-extended", "release-peak", "release-endurance"})
         for stages in profiles.values():
             self.assertTrue(stages)
             for stage in stages:
