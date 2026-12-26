@@ -7,6 +7,24 @@ in `domain/`, use cases in `application/`, adapters in `infrastructure/`, and
 the host-facing lifecycle and capabilities in `presentation/`. Consumers
 continue to import `github.com/Zubrium/core/v2/presentation`.
 
+## Package boundaries
+
+- `infrastructure/db` defines the SQL execution interfaces and admission.
+  `db/adapters` shares statement and row helpers. Its `postgres`, `sqlite`
+  and `mariadb` packages own driver behavior and dialect-specific SQL.
+  `db/repositories` implements shared durable operations through the SQL
+  interfaces. `db/transfer` owns offline initialization and cross-dialect copy.
+  `db/ephemeral` remains process-local.
+- `infrastructure/storage` shares stream checks between `fs` and `s3`.
+  Exclusive local resource ownership stays in `storage/lock`.
+  Cache and identity adapters remain separate.
+- `presentation/config` owns host settings, `presentation/bootstrap` opens
+  dependencies and `presentation/handlers` serves capability calls.
+  The root presentation package is the host entry point. Product code must
+  never import a driver or a repository.
+- Acceptance requires a build of the public consumer, mirrored tests in the
+  packages they exercise and checks for forbidden adapter dependencies.
+
 All persisted schema assets live in `migrations/`. The target logical HCL
 source remains grouped under `schema/<group>.hcl`, including `schema/data.hcl`.
 The generator outside `migrations/` supplies dialect projections to Atlas.
