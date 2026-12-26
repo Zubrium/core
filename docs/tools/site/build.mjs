@@ -37,6 +37,7 @@ const operations = {
   'docs/SESSION-STORAGE-VERIFICATION.md': ['operations/sessions', 'Проверка сессий']
 }
 const specs = {
+  'SPEC-core-v2.md': ['core-v2', 'Core v2'],
   'SPEC-core-architecture.md': ['core-architecture', 'Архитектура Core'],
   'SPEC-coordinator.md': ['coordinator', 'Coordinator'],
   'SPEC-database.md': ['database', 'База данных'],

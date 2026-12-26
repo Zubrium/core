@@ -8,7 +8,7 @@ the host-facing lifecycle and capabilities in `presentation/`. Consumers
 continue to import `github.com/Zubrium/core/presentation`.
 
 All persisted schema assets live in `migrations/`. The target logical HCL
-source remains grouped under `schema/<group>/`, including `schema/data/`.
+source remains grouped under `schema/<group>.hcl`, including `schema/data.hcl`.
 The generator outside `migrations/` supplies dialect projections to Atlas.
 Only SQL histories and checksums are persisted in `history/<dialect>/`.
 Any native HCL needed by Atlas is temporary and run-owned. See

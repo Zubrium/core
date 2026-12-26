@@ -121,3 +121,24 @@ matrix 6/6. The earlier transfer and migration results above retain their
 original scope. The [full browser run](https://github.com/Zubrium/cdn/actions/runs/50942993982)
 and [provider run](https://github.com/Zubrium/cdn/actions/runs/50940533792)
 cover the CDN publication and browser scenarios. AWS S3 remains unverified.
+
+## Core v2 release gates — pending
+
+| Input | Expected result | Cases |
+| --- | --- | --- |
+| Flat logical groups, one removed or replaced | Same projection as before layout move, reject missing and unknown groups | 3 dialects × 3 |
+| Fresh, restart, drift, previous 001, synthetic upgrade | Initialize, reopen, reject, reject, preserve | 3 × 5 |
+| Directed transfer and interruption | Verify destination or quarantine, preserve source | 6 × 2 |
+| FS and MinIO copy | Verify SHA-256, replay without overwrite | 2 directions |
+| Scoped data, session revoke, cache invalidation, lease loss, outage, restart | No stale access, partial writes or lost durable data | 6 combinations × 6 |
+| Hot and distributed keys, 1/10/100/1000 clients, 1k/10k/100k records | Atomic batches, bounded indexes and memory, correct expiry | 24 profiles |
+| Overload then recovery | Bounded waiting, heartbeat progress and recovery | 6 combinations |
+
+Compare identical workloads against v1.4.0-rc.6 on equivalent resources.
+Use medians of at least three samples. Repeat throughput drops or p95/p99
+increases above 5%. Confirmed regressions block release. Test 100, 300, 450,
+600, 900, 1200, 1500 and 2000 RPS. Require p95 ≤ 100 ms, p99 ≤ 250 ms,
+errors ≤ 0.1% and achieved throughput ≥ 95% of the offered load.
+For each combination run 15 minutes at the highest verified sustainable
+rate and two hours at 80%. Reject sustained memory or goroutine growth,
+unexplained fatal shutdowns and data loss. Report mocks separately.

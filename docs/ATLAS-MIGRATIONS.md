@@ -2,7 +2,7 @@
 
 The target layout and transition rules are specified in
 [SPEC-database.md](spec/SPEC-database.md). Keep logical HCL grouped under
-`migrations/schema/<group>/`, including `schema/data/`. The generator outside
+`migrations/schema/<group>.hcl`, including `schema/data.hcl`. The generator outside
 `migrations/` supplies native dialect projections to Atlas. Atlas writes SQL
 directly to `migrations/history/<dialect>/` and maintains `atlas.sum`.
 There is no persistent generated-schema directory. If native HCL files are
@@ -10,7 +10,7 @@ needed, use a run-owned temporary directory outside the repository.
 
 ## Projection
 
-Each group contains a logical `schema.hcl`. Column properties are native
+Each group has one logical HCL file. Column properties are native
 expressions encoded as strings, with explicit dialect overrides where needed.
 Dialect blocks contain the corresponding constraints and indexes.
 `docs/tools/schema-projector` validates and emits Atlas HCL into a new directory

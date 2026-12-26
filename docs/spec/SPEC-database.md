@@ -58,7 +58,7 @@ invariants.
 ## Schema and Atlas
 
 Keep the schema as a directory organized by logical group, currently
-`migrations/schema/<group>/`. This is the single logical source of truth.
+`migrations/schema/<group>.hcl`. This is the single logical source of truth.
 Use logical HCL files per group, including explicit types, nullability,
 defaults, keys, checks, indexes and references. Groups include access, files,
 uploads, file_index, data and coordination. The `data` group owns the logical records table. Use `data.records` on
