@@ -84,8 +84,6 @@ func validCacheEnabledRuntimeConfig(observer appcache.Observer) RuntimeConfig {
 		AtlasBinary:          "atlas",
 		MigrationLockTimeout: time.Second,
 		AccessGroups:         map[string]access.Level{"content": access.LevelWrite},
-		CacheMaxBytes:        1 << 20,
-		CacheTTL:             time.Minute,
 		CacheEnabled:         true,
 		CacheObserver:        observer,
 		CacheStore: appcache.StoreConfig{
@@ -129,22 +127,5 @@ func TestValidateRuntimeConfigDefersInternalCacheDependencies(t *testing.T) {
 	cfg.CacheObserver = nil
 	if err := validateRuntimeConfig(cfg); err == nil {
 		t.Fatal("runtime configuration without a cache observer was accepted")
-	}
-}
-
-func TestLegacyByteCacheIsNotATypedNilWhenStoreOwnsBytes(t *testing.T) {
-	enabled := validCacheEnabledRuntimeConfig(wiringObserver{})
-	enabled.CacheShards = 4
-	enabled.CachePromotionInterval = 1
-	enabled.CoalesceMaxWaiters = 8
-	enabled.CoalesceTimeout = time.Second
-	if cache := legacyByteCache(enabled); cache != nil {
-		t.Fatal("legacy byte cache was passed to storage while the bounded store owns bytes")
-	}
-
-	disabled := enabled
-	disabled.CacheEnabled = false
-	if cache := legacyByteCache(disabled); cache == nil {
-		t.Fatal("legacy byte cache was omitted when the bounded store is disabled")
 	}
 }

@@ -5,11 +5,9 @@ package storage
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	appaccess "github.com/Zubrium/core/v2/application/access"
 	appcache "github.com/Zubrium/core/v2/application/cache"
@@ -37,7 +35,6 @@ type VerifiedCreator = files.VerifiedCreator
 type MetadataWriter = files.MetadataWriter
 type ContentTypeWriter = files.ContentTypeWriter
 type Deleter = files.Deleter
-type ByteCache = files.ByteCache
 
 type Service struct {
 	metadata             MetadataReader
@@ -45,20 +42,18 @@ type Service struct {
 	creator              Creator
 	updates              MetadataWriter
 	deleter              Deleter
-	cache                ByteCache
 	cacheStore           *appcache.Store
 	cacheAuthorizer      appcache.Authorizer
 	maxObjectBytes       int64
 	maxMetadataBytes     int64
 	maxCachedObjectBytes int64
-	cacheTTL             time.Duration
 }
 
-func NewService(metadata MetadataReader, byteStore ByteReader, creator Creator, updates MetadataWriter, deleter Deleter, byteCache ByteCache, maxObjectBytes, maxMetadataBytes, maxCachedObjectBytes int64, cacheTTL time.Duration) Service {
+func NewService(metadata MetadataReader, byteStore ByteReader, creator Creator, updates MetadataWriter, deleter Deleter, maxObjectBytes, maxMetadataBytes, maxCachedObjectBytes int64) Service {
 	return Service{
 		metadata: metadata, bytes: byteStore, creator: creator, updates: updates, deleter: deleter,
-		cache: byteCache, maxObjectBytes: maxObjectBytes, maxMetadataBytes: maxMetadataBytes,
-		maxCachedObjectBytes: maxCachedObjectBytes, cacheTTL: cacheTTL,
+		maxObjectBytes: maxObjectBytes, maxMetadataBytes: maxMetadataBytes,
+		maxCachedObjectBytes: maxCachedObjectBytes,
 	}
 }
 
@@ -127,6 +122,10 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
 			return view, object, nil
 		}
+		if !s.cacheStore.CanCacheBytes(object.ID, object.Size) {
+			reader, err := s.bytes.Read(ctx, object.Key)
+			return reader, object, err
+		}
 		reader, err := s.bytes.Read(ctx, object.Key)
 		if err != nil {
 			return nil, Object{}, err
@@ -161,28 +160,7 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 		}
 		return io.NopCloser(bytes.NewReader(body)), object, nil
 	}
-	if object.Size <= s.maxCachedObjectBytes && s.cache != nil {
-		if body, ok := s.cache.Get(object.ID); ok {
-			return io.NopCloser(bytes.NewReader(body)), object, nil
-		}
-		reader, err := s.bytes.Read(ctx, object.Key)
-		if err != nil {
-			return nil, Object{}, err
-		}
-		body, readErr := io.ReadAll(io.LimitReader(reader, object.Size+1))
-		closeErr := reader.Close()
-		if readErr != nil {
-			return nil, Object{}, fmt.Errorf("read file bytes: %w", readErr)
-		}
-		if closeErr != nil {
-			return nil, Object{}, fmt.Errorf("close file stream: %w", closeErr)
-		}
-		if int64(len(body)) != object.Size {
-			return nil, Object{}, errors.New("stored file size does not match metadata")
-		}
-		s.cache.Put(object.ID, body, s.cacheTTL)
-		return io.NopCloser(bytes.NewReader(body)), object, nil
-	}
+
 	reader, err := s.bytes.Read(ctx, object.Key)
 	if err != nil {
 		return nil, Object{}, err
@@ -206,11 +184,7 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 			return &sectionReadCloser{SectionReader: io.NewSectionReader(view, start, end-start+1), closer: view}, object, nil
 		}
 	}
-	if object.Size <= s.maxCachedObjectBytes && s.cache != nil {
-		if body, ok := s.cache.Get(object.ID); ok {
-			return io.NopCloser(bytes.NewReader(body[start : end+1])), object, nil
-		}
-	}
+
 	reader, err := s.bytes.ReadRange(ctx, object.Key, start, end-start+1)
 	if err != nil {
 		return nil, Object{}, err
@@ -248,9 +222,7 @@ func (s Service) UpdateWithContentType(ctx context.Context, actor access.Princip
 	} else if err := s.updates.Update(ctx, actor, id, expected, cloneMetadata(metadata)); err != nil {
 		return err
 	}
-	if s.cache != nil {
-		s.invalidate(object.ID)
-	}
+	s.invalidate(object.ID)
 	return nil
 }
 
@@ -272,9 +244,7 @@ func (s Service) AddToGroup(ctx context.Context, actor access.Principal, id, gro
 	if err := s.updates.AddToGroup(ctx, actor, id, group, expected); err != nil {
 		return err
 	}
-	if s.cache != nil {
-		s.invalidate(object.ID)
-	}
+	s.invalidate(object.ID)
 	return nil
 }
 
@@ -296,9 +266,7 @@ func (s Service) RemoveFromGroup(ctx context.Context, actor access.Principal, id
 	if err := s.updates.RemoveFromGroup(ctx, actor, id, group, expected); err != nil {
 		return err
 	}
-	if s.cache != nil {
-		s.invalidate(object.ID)
-	}
+	s.invalidate(object.ID)
 	return nil
 }
 
@@ -313,9 +281,7 @@ func (s Service) Delete(ctx context.Context, actor access.Principal, id string, 
 	if err := s.deleter.Delete(ctx, actor, id, expected); err != nil {
 		return err
 	}
-	if s.cache != nil {
-		s.invalidate(object.ID)
-	}
+	s.invalidate(object.ID)
 	return nil
 }
 
@@ -348,17 +314,6 @@ func (s Service) authorizedObject(ctx context.Context, actor access.Principal, i
 		if err != nil {
 			return Object{}, err
 		}
-		cacheKey := metadataCacheKey(id)
-		if s.cache != nil {
-			if encoded, ok := s.cache.Get(cacheKey); ok {
-				var object Object
-				if json.Unmarshal(encoded, &object) == nil && object.ID == id && object.Revision == revision && object.Ready {
-					object.Groups = filterGroups(object.Groups, visibleGroups)
-					return object, nil
-				}
-				s.cache.Delete(cacheKey)
-			}
-		}
 		object, err := s.metadata.Find(ctx, id)
 		if err != nil {
 			return Object{}, err
@@ -369,11 +324,7 @@ func (s Service) authorizedObject(ctx context.Context, actor access.Principal, i
 		if !object.Ready || object.ID != id {
 			return Object{}, ErrNotFound
 		}
-		if s.cache != nil {
-			if encoded, err := json.Marshal(object); err == nil {
-				s.cache.Put(cacheKey, encoded, s.cacheTTL)
-			}
-		}
+
 		object.Groups = filterGroups(object.Groups, visibleGroups)
 		return object, nil
 	}
@@ -445,10 +396,6 @@ func (s Service) invalidate(id string) {
 	if s.cacheStore != nil {
 		s.cacheStore.Notify(id)
 	}
-	if s.cache != nil {
-		s.cache.Delete(id)
-		s.cache.Delete(metadataCacheKey(id))
-	}
 }
 
 // InvalidateCache releases all locally cached state for a database object.
@@ -456,7 +403,7 @@ func (s Service) InvalidateCache(id string) {
 	if id == "" {
 		return
 	}
-	if s.cacheStore != nil || s.cache != nil {
+	if s.cacheStore != nil {
 		s.invalidate(id)
 	}
 }
@@ -466,12 +413,7 @@ func (s Service) InvalidateAll() {
 	if s.cacheStore != nil {
 		s.cacheStore.OnReconnect()
 	}
-	if clearer, ok := s.cache.(interface{ Clear() }); ok {
-		clearer.Clear()
-	}
 }
-
-func metadataCacheKey(id string) string { return "core-metadata:" + id }
 
 func cloneMetadata(source map[string]string) map[string]string {
 	copy := make(map[string]string, len(source))

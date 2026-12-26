@@ -120,13 +120,12 @@ func Run() {
 	database := flag.String("database-env", "", "authoritative database endpoint JSON environment variable")
 	source := flag.String("source-env", "", "source store JSON environment variable")
 	destination := flag.String("destination-env", "", "destination store JSON environment variable")
-	schema := flag.String("schema", "", "v1.3.1 or current")
 	mode := flag.String("mode", "", "plan or copy")
 	offline := flag.Bool("confirm-offline", false, "confirm writers are stopped and destination isolated")
 	timeout := flag.Duration("timeout", 0, "explicit operation timeout")
 	flag.Parse()
-	if flag.NArg() != 0 || (*mode != "plan" && *mode != "copy") || !*offline || *timeout <= 0 || (*schema != "v1.3.1" && *schema != "current") {
-		fail(errors.New("explicit schema, mode, offline confirmation and timeout are required"))
+	if flag.NArg() != 0 || (*mode != "plan" && *mode != "copy") || !*offline || *timeout <= 0 {
+		fail(errors.New("mode, offline confirmation and timeout are required"))
 	}
 	var d db.OfflineEndpoint
 	var a, b endpoint
@@ -156,7 +155,7 @@ func Run() {
 	}
 	defer closeDst()
 	walk := func(ctx context.Context, visit func(storage.ObjectMetadata) error) error {
-		return db.WalkOfflineObjects(ctx, d, *schema, *offline, visit)
+		return db.WalkOfflineObjects(ctx, d, *offline, visit)
 	}
 	report, err := appstorage.CopyOfflineObjects(ctx, walk, src, dst, *mode == "plan", *offline)
 	if err != nil {

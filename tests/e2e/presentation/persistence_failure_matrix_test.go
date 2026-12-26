@@ -68,22 +68,22 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 
 	t.Run("COM-03", func(t *testing.T) {
 		streamID := uuid.NewString()
-		err := rt.PutStagedObject(ctx, session, streamID, []string{"content"}, int64(len(body)), checksum,
+		err := rt.putStagedObject(ctx, session, streamID, []string{"content"}, int64(len(body)), checksum,
 			io.MultiReader(strings.NewReader(body[:5]), interruptedBody{}))
 		if err == nil {
 			t.Fatal("interrupted stream was accepted")
 		}
-		if stream, _, _, err := rt.ReadStagedObject(ctx, session, streamID); err == nil {
+		if stream, _, _, err := rt.readStagedObject(ctx, session, streamID); err == nil {
 			_ = stream.Close()
 			t.Fatal("partial staging became readable")
 		}
 		if err := db.RecoverPending(ctx, rt.database, rt.objects, time.Now().Add(time.Second), 100); err != nil {
 			t.Fatalf("recover interrupted stream: %v", err)
 		}
-		if err := rt.PutStagedObject(ctx, session, streamID, []string{"content"}, int64(len(body)), checksum, strings.NewReader(body)); err != nil {
+		if err := rt.putStagedObject(ctx, session, streamID, []string{"content"}, int64(len(body)), checksum, strings.NewReader(body)); err != nil {
 			t.Fatalf("retry interrupted stream: %v", err)
 		}
-		if err := rt.DeleteStagedObject(ctx, session, streamID); err != nil {
+		if err := rt.deleteStagedObject(ctx, session, streamID); err != nil {
 			t.Fatal(err)
 		}
 		id := uuid.NewString()
@@ -93,17 +93,17 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 		if !errors.Is(err, errInjectedDatabaseUnavailable) {
 			t.Fatalf("expected interrupted staging, got %v", err)
 		}
-		if stream, _, _, err := rt.ReadStagedObject(ctx, session, id); err == nil {
+		if stream, _, _, err := rt.readStagedObject(ctx, session, id); err == nil {
 			_ = stream.Close()
 			t.Fatal("interrupted staging became readable")
 		}
 		if err := db.RecoverPending(ctx, rt.database, rt.objects, time.Now().Add(time.Second), 100); err != nil {
 			t.Fatalf("recover abandoned staging: %v", err)
 		}
-		if err := rt.PutStagedObject(ctx, session, id, []string{"content"}, int64(len(body)), checksum, strings.NewReader(body)); err != nil {
+		if err := rt.putStagedObject(ctx, session, id, []string{"content"}, int64(len(body)), checksum, strings.NewReader(body)); err != nil {
 			t.Fatalf("retry staging: %v", err)
 		}
-		stream, size, hash, err := rt.ReadStagedObject(ctx, session, id)
+		stream, size, hash, err := rt.readStagedObject(ctx, session, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 		if size != int64(len(body)) || hash != checksum {
 			t.Fatal("recovered staging metadata differs")
 		}
-		if err := rt.DeleteStagedObject(ctx, session, id); err != nil {
+		if err := rt.deleteStagedObject(ctx, session, id); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -127,16 +127,16 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 		if err != nil || pending.State != "pending" || pending.FileID == "" {
 			t.Fatalf("pending reservation: %+v %v", pending, err)
 		}
-		if stream, _, err := rt.ReadFile(ctx, session, pending.FileID); err == nil {
+		if stream, _, err := rt.readFile(ctx, session, pending.FileID); err == nil {
 			_ = stream.Close()
 			t.Fatal("uncommitted file became readable")
 		}
-		id, err := rt.CreateFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
+		id, err := rt.createFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
 			int64(len(body)), checksum, strings.NewReader(body))
 		if err != nil {
 			t.Fatalf("retry interrupted upload: %v", err)
 		}
-		replay, err := rt.CreateFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
+		replay, err := rt.createFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
 			int64(len(body)), checksum, strings.NewReader(body))
 		if err != nil || replay != id {
 			t.Fatalf("replay: %s %v", replay, err)

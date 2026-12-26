@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/v2/domain/telemetry"
 	"sync"
 	"time"
 )
@@ -33,6 +34,7 @@ type TaskPoolConfig struct {
 }
 
 type ServiceConfig struct {
+	Telemetry          telemetry.Observer
 	Store              ServiceStore
 	Fingerprint        string
 	InstanceLease      time.Duration
@@ -153,7 +155,7 @@ func (s *Service) Start(ctx context.Context) error {
 			TaskTimeout: pool.TaskTimeout, PollInterval: pool.PollInterval,
 			RetryBase: s.cfg.RetryBase, RetryMaximum: s.cfg.RetryMaximum,
 			MaxWorkflowTasks: s.cfg.MaxWorkflowTasks, MaxChildrenPerTask: s.cfg.MaxChildrenPerTask,
-			WorkflowRetention: s.cfg.WorkflowRetention,
+			WorkflowRetention: s.cfg.WorkflowRetention, Telemetry: s.cfg.Telemetry,
 		}, pool.Executor)
 		if err != nil {
 			for _, started := range executors {
@@ -310,6 +312,9 @@ func (s *Service) fail(component string, cause error) {
 	}
 	s.failed, s.ready = true, false
 	s.mu.Unlock()
+	if s.cfg.Telemetry != nil {
+		s.cfg.Telemetry.Emit(context.Background(), telemetry.CoordinatorFatal, telemetry.Failed)
+	}
 	select {
 	case s.errors <- safeCoordinatorFailure(component, cause):
 	default:

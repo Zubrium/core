@@ -29,10 +29,10 @@ func (c *coordinatorAuthorizationCapability) runtimeOrError() (*Runtime, error) 
 	if err := runtime.valid(); err != nil {
 		return nil, err
 	}
-	if runtime.Registry == nil {
+	if runtime.registry == nil {
 		return nil, ErrCoordinatorInvalid
 	}
-	if err := runtime.Registry.Lookup("coordinator"); err != nil {
+	if err := runtime.registry.Lookup("coordinator"); err != nil {
 		return nil, ErrCoordinatorInvalid
 	}
 	return runtime, nil
@@ -46,7 +46,7 @@ func (c *coordinatorAuthorizationCapability) Authenticate(ctx context.Context, c
 	if ctx == nil {
 		return Session{}, ErrCoordinatorInvalid
 	}
-	return runtime.Authenticate(ctx, credential)
+	return runtime.authenticate(ctx, credential)
 }
 
 func (c *coordinatorAuthorizationCapability) RequireGroupLevel(ctx context.Context, session Session, group string, minimum access.Level) error {

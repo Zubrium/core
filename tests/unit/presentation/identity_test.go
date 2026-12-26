@@ -16,10 +16,10 @@ func TestIdentityFacadeRejectsUninitializedRuntime(t *testing.T) {
 	var r *Runtime
 	ctx := context.Background()
 	actor := Session{}
-	if _, err := r.Authenticate(ctx, "secret"); err == nil {
+	if _, err := r.authenticate(ctx, "secret"); err == nil {
 		t.Fatal("authenticate accepted nil runtime")
 	}
-	if _, _, err := r.CreatePrincipal(ctx, actor, "test", nil); err == nil {
+	if _, _, err := r.createPrincipal(ctx, actor, "test", nil); err == nil {
 		t.Fatal("create accepted nil runtime")
 	}
 	if err := r.Close(); err == nil {
@@ -56,9 +56,9 @@ func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 		Database:             DatabaseConfig{Type: DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 3},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,
-		AccessGroups:  map[string]access.Level{"content": access.LevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, MaxMetadataBytes: 1 << 16,
-		MaxObjectBytes: (1 << 20) + 2, MaxCachedObjectBytes: (1 << 20) + 1,
+		AccessGroups:     map[string]access.Level{"content": access.LevelWrite},
+		MaxMetadataBytes: 1 << 16,
+		MaxObjectBytes:   (1 << 20) + 2, MaxCachedObjectBytes: (1 << 20) + 1,
 		MaintenanceInterval: time.Minute, MaintenanceTimeout: time.Second,
 		PendingTTL: time.Hour, MaintenanceBatchSize: 10,
 	}
@@ -72,9 +72,9 @@ func TestRuntimeRejectsPoolTooSmallForStagedStreaming(t *testing.T) {
 		Database:             DatabaseConfig{Type: DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 2},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,
-		AccessGroups:  map[string]access.Level{"content": access.LevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, MaxMetadataBytes: 1 << 16,
-		MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
+		AccessGroups:     map[string]access.Level{"content": access.LevelWrite},
+		MaxMetadataBytes: 1 << 16,
+		MaxObjectBytes:   1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Minute, MaintenanceTimeout: time.Second,
 		PendingTTL: time.Hour, MaintenanceBatchSize: 10,
 		ModuleData: ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 4 << 20,

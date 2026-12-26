@@ -18,6 +18,7 @@ import (
 	"github.com/Zubrium/core/v2/domain/access"
 	"github.com/Zubrium/core/v2/domain/data"
 	objectdomain "github.com/Zubrium/core/v2/domain/storage"
+	"github.com/Zubrium/core/v2/domain/telemetry"
 	"github.com/Zubrium/core/v2/infrastructure/db/ephemeral"
 	"github.com/Zubrium/core/v2/infrastructure/identity"
 	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
@@ -26,10 +27,30 @@ import (
 )
 
 // ResourceConfig and ResourceLane configure the shared SQL admission budget.
+type TelemetryObserver = telemetry.Observer
+type TelemetryOperation = telemetry.Operation
+type TelemetryOutcome = telemetry.Outcome
+type TelemetryEvent = telemetry.Event
+type TelemetrySpan = telemetry.Span
+
+const (
+	TelemetryResourceCritical                      = telemetry.ResourceCritical
+	TelemetryResourceInteractive                   = telemetry.ResourceInteractive
+	TelemetryResourceBackground                    = telemetry.ResourceBackground
+	TelemetryCoordinatorStart                      = telemetry.CoordinatorStart
+	TelemetrySuccess                               = telemetry.Success
+	TelemetryOverloaded                            = telemetry.Overloaded
+	TelemetryCancelled                             = telemetry.Cancelled
+	TelemetryFailed                                = telemetry.Failed
+	TelemetryCoordinatorFatal                      = telemetry.CoordinatorFatal
+	TelemetryCoordinatorAcknowledgementUnconfirmed = telemetry.CoordinatorAcknowledgementUnconfirmed
+)
+
 type ResourceConfig = resource.Config
 type ResourceLane = resource.Lane
 
 type RuntimeConfig struct {
+	Telemetry                TelemetryObserver
 	Resources                ResourceConfig
 	Database                 DatabaseConfig
 	MigrationDatabaseURL     string
@@ -38,13 +59,6 @@ type RuntimeConfig struct {
 	AtlasBinary              string
 	MigrationLockTimeout     time.Duration
 	AccessGroups             map[string]access.Level
-	CacheMaxBytes            int64
-	CacheTTL                 time.Duration
-	CacheShards              int
-	CachePromotionInterval   int
-	CoalesceEnabled          bool
-	CoalesceMaxWaiters       int
-	CoalesceTimeout          time.Duration
 	InvalidationBatchSize    int
 	InvalidationBatchWindow  time.Duration
 	CacheEnabled             bool
@@ -86,7 +100,7 @@ type Session struct {
 func (Session) String() string                 { return "[redacted session]" }
 func (Session) Format(state fmt.State, _ rune) { _, _ = state.Write([]byte("[redacted session]")) }
 
-func (r *Runtime) Authenticate(ctx context.Context, secret string) (Session, error) {
+func (r *Runtime) authenticate(ctx context.Context, secret string) (Session, error) {
 	session, _, err := r.authenticatePrincipal(ctx, secret)
 	return session, err
 }
@@ -105,7 +119,7 @@ func (CreatedSession) Format(state fmt.State, _ rune) {
 	_, _ = state.Write([]byte("[redacted session]"))
 }
 
-func (r *Runtime) CreateSession(ctx context.Context, credential string, mode SessionMode) (CreatedSession, error) {
+func (r *Runtime) createSession(ctx context.Context, credential string, mode SessionMode) (CreatedSession, error) {
 	if err := r.valid(); err != nil {
 		return CreatedSession{}, err
 	}
@@ -120,7 +134,7 @@ func (r *Runtime) CreateSession(ctx context.Context, credential string, mode Ses
 		IdleExpiresAt: created.Session.IdleExpiresAt, AbsoluteExpiresAt: created.Session.AbsoluteExpires}, nil
 }
 
-func (r *Runtime) AuthenticateSession(ctx context.Context, token string) (Session, Principal, error) {
+func (r *Runtime) authenticateSession(ctx context.Context, token string) (Session, Principal, error) {
 	if err := r.valid(); err != nil {
 		return Session{}, Principal{}, err
 	}
@@ -138,7 +152,7 @@ func (r *Runtime) AuthenticateSession(ctx context.Context, token string) (Sessio
 	return Session{hash: identity.HashSecret(token), mode: mode}, resolved.Principal, nil
 }
 
-func (r *Runtime) RevokeSession(ctx context.Context, token string) error {
+func (r *Runtime) revokeSession(ctx context.Context, token string) error {
 	if err := r.valid(); err != nil {
 		return err
 	}
@@ -208,6 +222,7 @@ type S3Config struct {
 }
 
 type Runtime struct {
+	telemetry                  telemetry.Observer
 	resources                  *resource.Manager
 	writerResources            *resource.Manager
 	database                   db.Pool
@@ -224,11 +239,10 @@ type Runtime struct {
 	identities                 *appidentity.Service
 	sessions                   *appidentity.SessionService
 	maintenance                *appmaintenance.Service
-	byteCache                  storage.ByteCache
 	cacheStore                 *appcache.Store
 	warmup                     *appcache.Runner
 	refreshDone                chan struct{}
-	Registry                   *Registry
+	registry                   *Registry
 	cancel                     context.CancelFunc
 	done                       chan struct{}
 	notifyDone                 chan struct{}
@@ -288,7 +302,7 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	resources, err := resource.New(cfg.Resources)
+	resources, err := resource.NewObserved(cfg.Resources, cfg.Telemetry)
 	if err != nil {
 		_ = database.Close()
 		return nil, "", err
@@ -331,9 +345,8 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	metadata := db.Objects{Pool: database}
 	writer := db.Creator{Pool: database, Store: objects, MaxMetadataBytes: cfg.MaxMetadataBytes}
 
-	byteCache := legacyByteCache(cfg)
-	files := storage.NewService(metadata, objects, writer, writer, writer, byteCache,
-		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes, cfg.CacheTTL)
+	files := storage.NewService(metadata, objects, writer, writer, writer,
+		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes)
 
 	var cacheStore *appcache.Store
 	var warmup *appcache.Runner
@@ -385,10 +398,10 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 		database: database, pgDatabase: pool, sqliteDatabase: sqliteDatabase, mariaDatabase: mariaDatabase, objects: objects, files: files, fileIndex: fileIndex, staging: staging,
 		moduleDataRepository: moduleDataRepository, moduleDataMemory: moduleDataMemory,
 		identities: identities, sessions: sessions, maintenance: maintenanceService,
-		byteCache: byteCache, cacheStore: cacheStore, warmup: warmup,
+		telemetry: cfg.Telemetry, cacheStore: cacheStore, warmup: warmup,
 		localLocks:       localLocks,
 		moduleDataLimits: cfg.ModuleData,
-		Registry:         NewRegistry(), cancel: cancel, done: make(chan struct{}), notifyDone: make(chan struct{}), errors: make(chan error, 8),
+		registry:         NewRegistry(), cancel: cancel, done: make(chan struct{}), notifyDone: make(chan struct{}), errors: make(chan error, 8),
 	}
 	if warmup != nil {
 		r.refreshDone = make(chan struct{})
@@ -494,8 +507,7 @@ func validateRuntimeConfig(cfg RuntimeConfig) error {
 		return errors.New("resource budget exceeds database connection capacity")
 	}
 
-	if cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
-		cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes || cfg.MaxCachedObjectBytes > cfg.CacheMaxBytes ||
+	if cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes ||
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
 		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionRenewInterval <= 0 || cfg.SessionRenewInterval >= cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")

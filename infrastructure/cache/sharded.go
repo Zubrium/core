@@ -233,6 +233,36 @@ func (c *ShardedCache) GetView(key string) (*View, bool) {
 	return &View{reader: bytes.NewReader(cached.value), buffer: cached, shard: s}, true
 }
 
+// CanStore reports whether a new buffer can fit after reclaiming unpinned
+// entries. Admission is rechecked under the write lock by Put.
+func (c *ShardedCache) CanStore(key string, size int) bool {
+	if key == "" || size <= 0 {
+		return false
+	}
+	needed := int64(len(key)) + int64(size)
+	if needed > c.budget.maxBytes {
+		return false
+	}
+	c.putMu.Lock()
+	defer c.putMu.Unlock()
+	used, entries := c.budget.used.Load(), c.budget.entries.Load()
+	var reclaimable int64
+	var removable int64
+	for _, shard := range c.shards {
+		shard.mu.RLock()
+		for _, item := range shard.items {
+			buffer := item.Value.(*cachedBuffer)
+			if buffer.refs == 0 {
+				reclaimable += int64(len(buffer.key) + len(buffer.value))
+				removable++
+			}
+		}
+		shard.mu.RUnlock()
+	}
+	return used-reclaimable <= c.budget.maxBytes-needed &&
+		(c.budget.maxEntries == 0 || entries-removable < c.budget.maxEntries)
+}
+
 func (c *ShardedCache) Put(key string, value []byte, ttl time.Duration) {
 	if key == "" || len(value) == 0 || ttl <= 0 {
 		return

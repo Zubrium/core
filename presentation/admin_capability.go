@@ -45,7 +45,7 @@ func (c *identityAdminCapability) Authenticate(ctx context.Context, credential s
 	if err != nil {
 		return Session{}, err
 	}
-	return r.Authenticate(ctx, credential)
+	return r.authenticate(ctx, credential)
 }
 
 func (c *identityAdminCapability) CreatePrincipal(ctx context.Context, session Session, name string, expires *time.Time) (string, string, error) {
@@ -53,7 +53,7 @@ func (c *identityAdminCapability) CreatePrincipal(ctx context.Context, session S
 	if err != nil {
 		return "", "", err
 	}
-	return r.CreatePrincipal(ctx, session, name, expires)
+	return r.createPrincipal(ctx, session, name, expires)
 }
 
 func (c *identityAdminCapability) CreatePrincipalWithAccess(ctx context.Context, session Session, name string, expires *time.Time, canManageAdministrators bool, groups map[string]access.Level) (string, string, error) {
@@ -61,7 +61,7 @@ func (c *identityAdminCapability) CreatePrincipalWithAccess(ctx context.Context,
 	if err != nil {
 		return "", "", err
 	}
-	return r.CreatePrincipalWithAccess(ctx, session, name, expires, canManageAdministrators, groups)
+	return r.createPrincipalWithAccess(ctx, session, name, expires, canManageAdministrators, groups)
 }
 
 func (c *identityAdminCapability) ListPrincipals(ctx context.Context, session Session) ([]Principal, error) {
@@ -69,7 +69,7 @@ func (c *identityAdminCapability) ListPrincipals(ctx context.Context, session Se
 	if err != nil {
 		return nil, err
 	}
-	return r.ListPrincipals(ctx, session)
+	return r.listPrincipals(ctx, session)
 }
 
 func (c *identityAdminCapability) SetPrincipalManagement(ctx context.Context, session Session, principalID string, enabled bool) error {
@@ -77,7 +77,7 @@ func (c *identityAdminCapability) SetPrincipalManagement(ctx context.Context, se
 	if err != nil {
 		return err
 	}
-	return r.SetPrincipalManagement(ctx, session, principalID, enabled)
+	return r.setPrincipalManagement(ctx, session, principalID, enabled)
 }
 
 func (c *identityAdminCapability) DeactivatePrincipal(ctx context.Context, session Session, principalID string) error {
@@ -85,7 +85,7 @@ func (c *identityAdminCapability) DeactivatePrincipal(ctx context.Context, sessi
 	if err != nil {
 		return err
 	}
-	return r.DeactivatePrincipal(ctx, session, principalID)
+	return r.deactivatePrincipal(ctx, session, principalID)
 }
 
 func (c *identityAdminCapability) IssueCredential(ctx context.Context, session Session, principalID string, expires *time.Time) (string, string, error) {
@@ -93,7 +93,7 @@ func (c *identityAdminCapability) IssueCredential(ctx context.Context, session S
 	if err != nil {
 		return "", "", err
 	}
-	return r.IssueCredential(ctx, session, principalID, expires)
+	return r.issueCredential(ctx, session, principalID, expires)
 }
 
 func (c *identityAdminCapability) ListCredentials(ctx context.Context, session Session, principalID string) ([]Credential, error) {
@@ -101,7 +101,7 @@ func (c *identityAdminCapability) ListCredentials(ctx context.Context, session S
 	if err != nil {
 		return nil, err
 	}
-	return r.ListCredentials(ctx, session, principalID)
+	return r.listCredentials(ctx, session, principalID)
 }
 
 func (c *identityAdminCapability) RevokeCredential(ctx context.Context, session Session, credentialID string) error {
@@ -109,7 +109,7 @@ func (c *identityAdminCapability) RevokeCredential(ctx context.Context, session 
 	if err != nil {
 		return err
 	}
-	return r.RevokeCredential(ctx, session, credentialID)
+	return r.revokeCredential(ctx, session, credentialID)
 }
 
 func (c *identityAdminCapability) SetGroupAccess(ctx context.Context, session Session, principalID, group string, level access.Level) error {
@@ -117,7 +117,7 @@ func (c *identityAdminCapability) SetGroupAccess(ctx context.Context, session Se
 	if err != nil {
 		return err
 	}
-	return r.SetGroupAccess(ctx, session, principalID, group, level)
+	return r.setGroupAccess(ctx, session, principalID, group, level)
 }
 
 func (c *identityAdminCapability) GroupAccess(ctx context.Context, session Session, principalID, group string) (access.Level, error) {
@@ -125,7 +125,7 @@ func (c *identityAdminCapability) GroupAccess(ctx context.Context, session Sessi
 	if err != nil {
 		return access.LevelNone, err
 	}
-	return r.GroupAccess(ctx, session, principalID, group)
+	return r.groupAccess(ctx, session, principalID, group)
 }
 
 func (c *identityAdminCapability) ListAccessGroups(ctx context.Context, session Session) ([]Group, error) {
@@ -133,7 +133,7 @@ func (c *identityAdminCapability) ListAccessGroups(ctx context.Context, session 
 	if err != nil {
 		return nil, err
 	}
-	return r.ListAccessGroups(ctx, session)
+	return r.listAccessGroups(ctx, session)
 }
 
 var _ IdentityAdminCapability = (*identityAdminCapability)(nil)

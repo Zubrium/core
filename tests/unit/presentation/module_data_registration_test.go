@@ -23,21 +23,21 @@ func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 	runtime := &Runtime{
 		moduleDataMemory:     mem,
 		database:             db.WrapPostgreSQL(&pgxpool.Pool{}),
-		Registry:             NewRegistry(),
+		registry:             NewRegistry(),
 		moduleDataLimits:     limits,
 		moduleDataRepository: testModuleDataRepository{},
 	}
 	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
-	if _, err := runtime.RegisterDataModule(descriptor); err == nil {
+	if _, err := runtime.registerDataModule(descriptor); err == nil {
 		t.Fatal("Core issued data capability to an unregistered module")
 	}
-	if err := runtime.Registry.Register("engine.example"); err != nil {
+	if err := runtime.Registry().Register("engine.example"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runtime.RegisterDataModule(descriptor); err != nil {
+	if _, err := runtime.registerDataModule(descriptor); err != nil {
 		t.Fatalf("registered engine could not receive its data capability: %v", err)
 	}
-	if _, err := runtime.RegisterDataModule(descriptor); err == nil {
+	if _, err := runtime.registerDataModule(descriptor); err == nil {
 		t.Fatal("Core issued the same module data capability twice")
 	}
 }
@@ -49,13 +49,13 @@ func TestRegisterModuleDataRejectsUnspecifiedAndUnknownModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mem.Close()
-	r := &Runtime{moduleDataMemory: mem, database: db.WrapPostgreSQL(&pgxpool.Pool{}), Registry: NewRegistry(), moduleDataLimits: limits, moduleDataRepository: testModuleDataRepository{}}
-	if err := r.Registry.Register("engine.example"); err != nil {
+	r := &Runtime{moduleDataMemory: mem, database: db.WrapPostgreSQL(&pgxpool.Pool{}), registry: NewRegistry(), moduleDataLimits: limits, moduleDataRepository: testModuleDataRepository{}}
+	if err := r.Registry().Register("engine.example"); err != nil {
 		t.Fatal(err)
 	}
 	for _, mode := range []ModuleDataStorageMode{"", "unknown"} {
 		desc := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: mode, Name: "records", ScopeTypes: []string{"global"}}}}
-		if _, err := r.RegisterDataModule(desc); err == nil {
+		if _, err := r.registerDataModule(desc); err == nil {
 			t.Fatalf("accepted mode %q", mode)
 		}
 	}

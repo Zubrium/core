@@ -42,7 +42,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	actor, err := rt.Authenticate(ctx, secret)
+	actor, err := rt.authenticate(ctx, secret)
 	if err != nil {
 		_ = rt.Close()
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 	digest := sha256.Sum256(data)
 	request := uuid.NewString()
 	create := func() (string, error) {
-		return rt.CreateFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"test": "mariadb"}, "text/plain", int64(len(data)), hex.EncodeToString(digest[:]), strings.NewReader(string(data)))
+		return rt.createFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"test": "mariadb"}, "text/plain", int64(len(data)), hex.EncodeToString(digest[:]), strings.NewReader(string(data)))
 	}
 	id, err := create()
 	if err != nil {
@@ -62,7 +62,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 		_ = rt.Close()
 		t.Fatalf("replay: %v", err)
 	}
-	session, err := rt.CreateSession(ctx, secret, SessionPersistent)
+	session, err := rt.createSession(ctx, secret, SessionPersistent)
 	if err != nil {
 		_ = rt.Close()
 		t.Fatal(err)
@@ -76,11 +76,11 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 		t.Fatalf("restart: %v", err)
 	}
 	defer rt.Close()
-	handle, _, err := rt.AuthenticateSession(ctx, session.Token)
+	handle, _, err := rt.authenticateSession(ctx, session.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _, err := rt.ReadFile(ctx, handle, id)
+	body, _, err := rt.readFile(ctx, handle, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				if err != nil {
 					t.Fatalf("start: %v", err)
 				}
-				actor, err := rt.Authenticate(ctx, bootstrap)
+				actor, err := rt.authenticate(ctx, bootstrap)
 				if err != nil {
 					_ = rt.Close()
 					t.Fatal(err)
@@ -154,7 +154,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				digest := sha256.Sum256(body)
 				request := uuid.NewString()
 				upload := func() (string, error) {
-					return rt.CreateFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"matrix": database + "-" + objects}, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body)))
+					return rt.createFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"matrix": database + "-" + objects}, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body)))
 				}
 				id, err := upload()
 				if err != nil {
@@ -169,21 +169,21 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				exerciseBackendRecordsAndAccess(t, ctx, rt, actor, id)
 				exerciseInterruptedPersistence(t, ctx, rt, actor)
 				stagedID := uuid.NewString()
-				if err := rt.PutStagedObject(ctx, actor, stagedID, []string{"content"}, int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body))); err != nil {
+				if err := rt.putStagedObject(ctx, actor, stagedID, []string{"content"}, int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body))); err != nil {
 					_ = rt.Close()
 					t.Fatalf("stage: %v", err)
 				}
-				session, err := rt.CreateSession(ctx, bootstrap, SessionPersistent)
+				session, err := rt.createSession(ctx, bootstrap, SessionPersistent)
 				if err != nil {
 					_ = rt.Close()
 					t.Fatal(err)
 				}
-				ephemeral, err := rt.CreateSession(ctx, bootstrap, SessionEphemeral)
+				ephemeral, err := rt.createSession(ctx, bootstrap, SessionEphemeral)
 				if err != nil {
 					_ = rt.Close()
 					t.Fatal(err)
 				}
-				if _, _, err := rt.AuthenticateSession(ctx, ephemeral.Token); err != nil {
+				if _, _, err := rt.authenticateSession(ctx, ephemeral.Token); err != nil {
 					_ = rt.Close()
 					t.Fatal(err)
 				}
@@ -200,14 +200,14 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				t.Run("COM-04", func(t *testing.T) {
 					resumePendingMatrixWorkflow(t, ctx, rt.database, pending)
 				})
-				if _, _, err := rt.AuthenticateSession(ctx, ephemeral.Token); !errors.Is(err, ErrUnauthorized) {
+				if _, _, err := rt.authenticateSession(ctx, ephemeral.Token); !errors.Is(err, ErrUnauthorized) {
 					t.Fatalf("ephemeral session survived restart: %v", err)
 				}
-				handle, _, err := rt.AuthenticateSession(ctx, session.Token)
+				handle, _, err := rt.authenticateSession(ctx, session.Token)
 				if err != nil {
 					t.Fatal(err)
 				}
-				stream, _, err := rt.ReadFile(ctx, handle, id)
+				stream, _, err := rt.readFile(ctx, handle, id)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -216,7 +216,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				if err != nil || closeErr != nil || string(got) != string(body) {
 					t.Fatalf("read after restart: %v %v", err, closeErr)
 				}
-				staged, size, hash, err := rt.ReadStagedObject(ctx, handle, stagedID)
+				staged, size, hash, err := rt.readStagedObject(ctx, handle, stagedID)
 				if err != nil {
 					t.Fatalf("staged recovery: %v", err)
 				}
@@ -225,17 +225,17 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				if err != nil || size != int64(len(body)) || hash != hex.EncodeToString(digest[:]) || string(stagedBytes) != string(body) {
 					t.Fatalf("staged recovery mismatch: %v", err)
 				}
-				if err := rt.DeleteStagedObject(ctx, handle, stagedID); err != nil {
+				if err := rt.deleteStagedObject(ctx, handle, stagedID); err != nil {
 					t.Fatal(err)
 				}
-				meta, err := rt.StatFile(ctx, handle, id)
+				meta, err := rt.statFile(ctx, handle, id)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := rt.DeleteFile(ctx, handle, id, meta.Revision); err != nil {
+				if err := rt.deleteFile(ctx, handle, id, meta.Revision); err != nil {
 					t.Fatal(err)
 				}
-				if stream, _, err := rt.ReadFile(ctx, handle, id); err == nil {
+				if stream, _, err := rt.readFile(ctx, handle, id); err == nil {
 					_ = stream.Close()
 					t.Fatal("deleted cached file remained readable")
 				}
@@ -247,10 +247,10 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 func exerciseBackendRecordsAndAccess(t *testing.T, ctx context.Context, rt *Runtime, actor Session, fileID string) {
 	t.Helper()
 	descriptor := ModuleDataDescriptor{ModuleID: "engine.matrix", Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}}}}
-	if err := rt.Registry.Register(descriptor.ModuleID); err != nil {
+	if err := rt.Registry().Register(descriptor.ModuleID); err != nil {
 		t.Fatal(err)
 	}
-	store, err := rt.RegisterDataModule(descriptor)
+	store, err := rt.registerDataModule(descriptor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,56 +315,56 @@ func exerciseBackendRecordsAndAccess(t *testing.T, ctx context.Context, rt *Runt
 	}
 	otherDescriptor := descriptor
 	otherDescriptor.ModuleID = "engine.matrix-other"
-	if err := rt.Registry.Register(otherDescriptor.ModuleID); err != nil {
+	if err := rt.Registry().Register(otherDescriptor.ModuleID); err != nil {
 		t.Fatal(err)
 	}
-	other, err := rt.RegisterDataModule(otherDescriptor)
+	other, err := rt.registerDataModule(otherDescriptor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := other.Get(ctx, key); !errors.Is(err, ErrModuleDataNotFound) {
 		t.Fatalf("cross namespace: %v", err)
 	}
-	user, credential, err := rt.CreatePrincipalWithAccess(ctx, actor, "matrix reader", nil, false, map[string]access.Level{"content": access.LevelRead})
+	user, credential, err := rt.createPrincipalWithAccess(ctx, actor, "matrix reader", nil, false, map[string]access.Level{"content": access.LevelRead})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := rt.Authenticate(ctx, credential)
+	reader, err := rt.authenticate(ctx, credential)
 	if err != nil {
 		t.Fatal(err)
 	}
-	persistent, err := rt.CreateSession(ctx, credential, SessionPersistent)
+	persistent, err := rt.createSession(ctx, credential, SessionPersistent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ephemeral, err := rt.CreateSession(ctx, credential, SessionEphemeral)
+	ephemeral, err := rt.createSession(ctx, credential, SessionEphemeral)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream, _, err := rt.ReadFile(ctx, reader, fileID)
+	stream, _, err := rt.readFile(ctx, reader, fileID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = stream.Close()
-	if err := rt.SetGroupAccess(ctx, actor, user, "content", access.LevelNone); err != nil {
+	if err := rt.setGroupAccess(ctx, actor, user, "content", access.LevelNone); err != nil {
 		t.Fatal(err)
 	}
-	if stream, _, err := rt.ReadFile(ctx, reader, fileID); err == nil {
+	if stream, _, err := rt.readFile(ctx, reader, fileID); err == nil {
 		_ = stream.Close()
 		t.Fatal("revoked permission allowed cached read")
 	}
-	credentials, err := rt.ListCredentials(ctx, actor, user)
+	credentials, err := rt.listCredentials(ctx, actor, user)
 	if err != nil || len(credentials) != 1 {
 		t.Fatalf("credentials: %v", err)
 	}
-	if err := rt.RevokeCredential(ctx, actor, credentials[0].ID); err != nil {
+	if err := rt.revokeCredential(ctx, actor, credentials[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rt.CurrentPrincipal(ctx, reader); !errors.Is(err, ErrUnauthorized) {
+	if _, err := rt.currentPrincipal(ctx, reader); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("revoked credential: %v", err)
 	}
 	for _, token := range []string{persistent.Token, ephemeral.Token} {
-		if _, _, err := rt.AuthenticateSession(ctx, token); !errors.Is(err, ErrUnauthorized) {
+		if _, _, err := rt.authenticateSession(ctx, token); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("revoked session: %v", err)
 		}
 	}

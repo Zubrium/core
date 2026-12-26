@@ -3,6 +3,7 @@ package presentation
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/core/v2/domain/telemetry"
 	"github.com/Zubrium/core/v2/infrastructure/db"
 	"time"
 
@@ -50,14 +51,29 @@ type CoordinatorRuntimeConfig struct {
 // StartCoordinator is called once during Core startup after component
 // descriptors are registered. The returned repository remains private to
 // Core; callers receive only scoped workflow or administrative capabilities.
-func (r *Runtime) StartCoordinator(ctx context.Context, cfg CoordinatorRuntimeConfig) error {
+func (r *Runtime) startCoordinator(ctx context.Context, cfg CoordinatorRuntimeConfig) (result error) {
+	if r != nil && r.telemetry != nil && ctx != nil {
+		traced, span := r.telemetry.Start(ctx, telemetry.CoordinatorStart)
+		if traced != nil {
+			ctx = traced
+		}
+		if span != nil {
+			defer func() {
+				outcome := telemetry.Success
+				if result != nil {
+					outcome = telemetry.Failed
+				}
+				span.End(outcome)
+			}()
+		}
+	}
 	if err := r.valid(); err != nil {
 		return err
 	}
-	if ctx == nil || cfg.ShutdownTimeout <= 0 || r.Registry == nil {
+	if ctx == nil || cfg.ShutdownTimeout <= 0 || r.registry == nil {
 		return ErrCoordinatorInvalid
 	}
-	if err := r.Registry.Lookup("coordinator"); err != nil {
+	if err := r.registry.Lookup("coordinator"); err != nil {
 		return ErrCoordinatorInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -73,7 +89,7 @@ func (r *Runtime) StartCoordinator(ctx context.Context, cfg CoordinatorRuntimeCo
 
 	store := db.CoordinatorStore{Pool: r.database}
 	service, err := appcoord.NewService(appcoord.ServiceConfig{
-		Store: store, Fingerprint: cfg.Fingerprint,
+		Store: store, Fingerprint: cfg.Fingerprint, Telemetry: r.telemetry,
 		InstanceLease: cfg.InstanceLease, HeartbeatInterval: cfg.HeartbeatInterval,
 		RetryBase: cfg.RetryBase, RetryMaximum: cfg.RetryMaximum,
 		MaxAttempts: cfg.MaxAttempts, MaxWorkflowTasks: cfg.MaxWorkflowTasks,
@@ -104,7 +120,7 @@ func (r *Runtime) StartCoordinator(ctx context.Context, cfg CoordinatorRuntimeCo
 
 // ActivateCoordinator starts durable workers after the application composition
 // has initialized every selected component.
-func (r *Runtime) ActivateCoordinator(ctx context.Context) error {
+func (r *Runtime) activateCoordinator(ctx context.Context) error {
 	service := r.coordinatorService()
 	if service == nil {
 		return appcoord.ErrInstanceNotReady
@@ -112,14 +128,14 @@ func (r *Runtime) ActivateCoordinator(ctx context.Context) error {
 	return service.Activate(ctx)
 }
 
-func (r *Runtime) CoordinatorReady() bool {
+func (r *Runtime) coordinatorReady() bool {
 	service := r.coordinatorService()
 	return service != nil && service.Ready()
 }
 
 // CoordinatorStartupReady checks instance/lease prerequisites before the
 // composition's final worker-activation phase.
-func (r *Runtime) CoordinatorStartupReady(ctx context.Context) error {
+func (r *Runtime) coordinatorStartupReady(ctx context.Context) error {
 	if ctx == nil {
 		return ErrCoordinatorInvalid
 	}
@@ -132,7 +148,7 @@ func (r *Runtime) CoordinatorStartupReady(ctx context.Context) error {
 
 // StopCoordinator stops accepting and executing workflow tasks while leaving
 // Core storage available for other component shutdown and handler cleanup.
-func (r *Runtime) StopCoordinator(ctx context.Context) error {
+func (r *Runtime) stopCoordinator(ctx context.Context) error {
 	if ctx == nil {
 		return ErrCoordinatorInvalid
 	}
@@ -141,7 +157,7 @@ func (r *Runtime) StopCoordinator(ctx context.Context) error {
 
 // CoordinatorErrors exposes only fatal Coordinator failures to the outer
 // lifecycle. Storage maintenance and cache-listener warnings use Runtime.Errors.
-func (r *Runtime) CoordinatorErrors() <-chan error {
+func (r *Runtime) coordinatorErrors() <-chan error {
 	service := r.coordinatorService()
 	if service != nil {
 		return service.Errors()
@@ -151,7 +167,7 @@ func (r *Runtime) CoordinatorErrors() <-chan error {
 	return closed
 }
 
-func (r *Runtime) NewWorkflowClient(taskClass string) (*WorkflowClient, error) {
+func (r *Runtime) newWorkflowClient(taskClass string) (*WorkflowClient, error) {
 	service := r.coordinatorService()
 	if service == nil {
 		return nil, appcoord.ErrInstanceNotReady
@@ -161,7 +177,7 @@ func (r *Runtime) NewWorkflowClient(taskClass string) (*WorkflowClient, error) {
 
 // NewWorkflowControl exposes workflow summaries, task graphs, and task retry.
 // HTTP adapters must authenticate and authorize each request before using it.
-func (r *Runtime) NewWorkflowControl() (*WorkflowControl, error) {
+func (r *Runtime) newWorkflowControl() (*WorkflowControl, error) {
 	service := r.coordinatorService()
 	if service == nil {
 		return nil, appcoord.ErrInstanceNotReady

@@ -30,8 +30,8 @@ def overlay(source, destination):
     choices = [
         (["infrastructure/db/sqlite_database.go", "infrastructure/sqlite/database.go"], "sqlite"),
         (["infrastructure/db/pool.go", "infrastructure/postgres/pool.go"], "postgres"),
-        (["infrastructure/db/sqlite_pool.go", "infrastructure/sqlite/pool.go"], "gate"),
     ]
+    edited = {}
     for candidates, kind in choices:
         paths = [source / name for name in candidates if (source / name).is_file()]
         if len(paths) != 1:
@@ -42,20 +42,30 @@ def overlay(source, destination):
         text = replace_once(text, '"context"', '"context"\n "' + module + '/tests/load/telemetry"', path)
         if kind == "sqlite":
             text = replace_once(text, 'sql.Open("sqlite", dsn)', 'telemetry.OpenSQLite(dsn)', path)
-        elif kind == "postgres":
+        else:
             anchor = 'parsed.ConnConfig.RuntimeParams["search_path"] = "pg_catalog"'
             text = replace_once(text, anchor, anchor + '\n parsed.ConnConfig.Tracer = telemetry.PGTracer{}', path)
-        else:
-            anchor = 'select {\n\tcase d.writerGate <- struct{}{}:'
-            text = replace_once(text, anchor, '''select {
- case d.writerGate <- struct{}{}:
-  return func() { <-d.writerGate }, nil
- default:
- }
- defer telemetry.GateWait(time.Now())
- select {
-\tcase d.writerGate <- struct{}{}:''', path)
-        target = destination / (kind + ".go")
+        edited[path] = text
+    anchor = 'func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {'
+    paths = [p for p in (source / "infrastructure/db").glob("*.go") if anchor in edited.get(p, p.read_text())]
+    if len(paths) != 1:
+        raise ValueError("expected exactly one SQLite writer implementation")
+    path = paths[0]
+    text = edited.get(path, path.read_text())
+    if path not in edited:
+        text = replace_once(text, '"context"', '"context"\n "' + module + '/tests/load/telemetry"', path)
+    text = replace_once(text, anchor, anchor.replace("acquireWriter(", "acquireWriterMeasured("), path)
+    text += """
+func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {
+ start := time.Now()
+ release, err := d.acquireWriterMeasured(ctx)
+ telemetry.GateWait(start)
+ return release, err
+}
+"""
+    edited[path] = text
+    for index, (path, text) in enumerate(edited.items()):
+        target = destination / (str(index) + ".go")
         target.write_text(text)
         mapping[str(path)] = str(target)
     result = destination / "overlay.json"

@@ -126,9 +126,9 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	f.sqlitePath = filepath.Join(root, "database", "core.db")
 	cfg := core.RuntimeConfig{
-		Resources:     core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		AccessGroups:  map[string]core.AccessLevel{"content": core.AccessLevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute, CacheEnabled: true,
+		Resources:             core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
+		CacheEnabled:          true,
 		CacheObserver:         f.metrics,
 		InvalidationBatchSize: 8, InvalidationBatchWindow: 10 * time.Millisecond,
 		CacheStore: core.CacheStoreConfig{BytesMaxBytes: 1 << 20, MetadataMaxBytes: 1 << 20, MaxObjectBytes: 1 << 16,
@@ -250,31 +250,31 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		f.credential = credential
 		f.cfg.BootstrapSecret = credential
 	}
-	f.session, err = rt.Authenticate(ctx, f.credential)
+	f.session, err = rt.IdentityAdmin().Authenticate(ctx, f.credential)
 	if err != nil {
 		return err
 	}
 	if seed {
-		_, f.deniedCredential, err = rt.CreatePrincipalWithAccess(ctx, f.session, "load-denied", nil, false, map[string]core.AccessLevel{"content": core.AccessLevelNone})
+		_, f.deniedCredential, err = rt.IdentityAdmin().CreatePrincipalWithAccess(ctx, f.session, "load-denied", nil, false, map[string]core.AccessLevel{"content": core.AccessLevelNone})
 		if err != nil {
 			return err
 		}
 	}
-	f.denied, err = rt.Authenticate(ctx, f.deniedCredential)
+	f.denied, err = rt.IdentityAdmin().Authenticate(ctx, f.deniedCredential)
 	if err != nil {
 		return err
 	}
 	for _, name := range []string{"coordinator", "load.engine"} {
-		if err := rt.Registry.Register(name); err != nil {
+		if err := rt.Registry().Register(name); err != nil {
 			return err
 		}
 	}
-	f.store, err = rt.RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
+	f.store, err = rt.Data().RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
 		Namespaces: []core.ModuleDataNamespace{{Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}})
 	if err != nil {
 		return err
 	}
-	if err := rt.StartCoordinator(ctx, core.CoordinatorRuntimeConfig{
+	if err := rt.Coordinator().Start(ctx, core.CoordinatorRuntimeConfig{
 		Fingerprint: strings.Repeat("d", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second, MaxAttempts: 2, MaxWorkflowTasks: 10,
 		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
@@ -290,10 +290,10 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 	}); err != nil {
 		return err
 	}
-	if err := rt.ActivateCoordinator(ctx); err != nil {
+	if err := rt.Coordinator().Activate(ctx); err != nil {
 		return err
 	}
-	f.workflow, err = rt.NewWorkflowClient("load.engine")
+	f.workflow, err = rt.Coordinator().WorkflowClient("load.engine")
 	if err != nil {
 		return err
 	}
@@ -312,7 +312,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		}
 	}()
 	go func() {
-		for err := range rt.CoordinatorErrors() {
+		for err := range rt.Coordinator().Errors() {
 			f.recordError("coordinator", err)
 		}
 	}()
@@ -356,7 +356,7 @@ var content = bytes.Repeat([]byte("core-load-"), 100)
 var digest = func() string { sum := sha256.Sum256(content); return hex.EncodeToString(sum[:]) }()
 
 func (f *Fixture) createFile(ctx context.Context, key string) (string, error) {
-	return f.rt.CreateFileVerified(ctx, f.session, key, []string{"content"}, map[string]string{"source": "load"},
+	return f.rt.Files().CreateFileVerified(ctx, f.session, key, []string{"content"}, map[string]string{"source": "load"},
 		"application/octet-stream", int64(len(content)), digest, bytes.NewReader(content))
 }
 
@@ -366,25 +366,25 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 	defer f.mu.RUnlock()
 	switch operation {
 	case "identity":
-		_, err := f.rt.Authenticate(ctx, f.credential)
+		_, err := f.rt.IdentityAdmin().Authenticate(ctx, f.credential)
 		return err
 	case "session":
-		s, err := f.rt.CreateSession(ctx, f.credential, core.SessionPersistent)
+		s, err := f.rt.Sessions().CreateSession(ctx, f.credential, core.SessionPersistent)
 		if err != nil {
 			return err
 		}
-		if _, _, err = f.rt.AuthenticateSession(ctx, s.Token); err != nil {
+		if _, _, err = f.rt.Sessions().AuthenticateSession(ctx, s.Token); err != nil {
 			return err
 		}
-		return f.rt.RevokeSession(ctx, s.Token)
+		return f.rt.Sessions().RevokeSession(ctx, s.Token)
 	case "authorization":
-		level, err := f.rt.GroupAccess(ctx, f.session, f.principalID(), "content")
+		level, err := f.rt.IdentityAdmin().GroupAccess(ctx, f.session, f.principalID(), "content")
 		if err == nil && level != core.AccessLevelWrite {
 			return errors.New("unexpected group access level")
 		}
 		return err
 	case "authorization-denied":
-		body, _, err := f.rt.ReadFile(ctx, f.denied, f.fileID)
+		body, _, err := f.rt.Files().ReadFile(ctx, f.denied, f.fileID)
 		if body != nil {
 			_ = body.Close()
 		}
@@ -393,7 +393,7 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		}
 		return nil
 	case "file-read", "cache-read":
-		body, file, err := f.rt.ReadFile(ctx, f.session, f.fileID)
+		body, file, err := f.rt.Files().ReadFile(ctx, f.session, f.fileID)
 		if err != nil {
 			return err
 		}
@@ -413,17 +413,17 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		if err != nil || replay != id {
 			return errors.New("file replay mismatch")
 		}
-		file, err := f.rt.StatFile(ctx, f.session, id)
+		file, err := f.rt.Files().StatFile(ctx, f.session, id)
 		if err != nil {
 			return err
 		}
-		return f.rt.DeleteFile(ctx, f.session, id, file.Revision)
+		return f.rt.Files().DeleteFile(ctx, f.session, id, file.Revision)
 	case "upload":
 		id := uuid.NewString()
-		if err := f.rt.PutStagedObject(ctx, f.session, id, []string{"content"}, int64(len(content)), digest, bytes.NewReader(content)); err != nil {
+		if err := f.rt.StagedFiles().PutStagedObject(ctx, f.session, id, []string{"content"}, int64(len(content)), digest, bytes.NewReader(content)); err != nil {
 			return err
 		}
-		body, size, hash, err := f.rt.ReadStagedObject(ctx, f.session, id)
+		body, size, hash, err := f.rt.StagedFiles().ReadStagedObject(ctx, f.session, id)
 		if err != nil {
 			return err
 		}
@@ -432,7 +432,7 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		if readErr != nil || closeErr != nil || size != int64(len(content)) || hash != digest || !bytes.Equal(data, content) {
 			return errors.New("staged read mismatch")
 		}
-		return f.rt.DeleteStagedObject(ctx, f.session, id)
+		return f.rt.StagedFiles().DeleteStagedObject(ctx, f.session, id)
 	case "module-read":
 		row, err := f.store.Get(ctx, recordKey("seed"))
 		if err != nil {
@@ -490,7 +490,7 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 
 // principalID resolves the authenticated bootstrap principal without exposing credentials.
 func (f *Fixture) principalID() string {
-	p, err := f.rt.CurrentPrincipal(context.Background(), f.session)
+	p, err := f.rt.Identity().CurrentPrincipal(context.Background(), f.session)
 	if err != nil {
 		return ""
 	}
@@ -632,11 +632,11 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		if err != nil {
 			return err
 		}
-		file, err := f.rt.StatFile(ctx, f.session, fileID)
+		file, err := f.rt.Files().StatFile(ctx, f.session, fileID)
 		if err != nil {
 			return err
 		}
-		return f.rt.DeleteFile(ctx, f.session, fileID, file.Revision)
+		return f.rt.Files().DeleteFile(ctx, f.session, fileID, file.Revision)
 	case "postgres-outage":
 		if f.proxy == nil {
 			return errors.New("PostgreSQL fault proxy not enabled")

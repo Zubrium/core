@@ -10,7 +10,7 @@ import (
 // PutStagedObject stores opaque temporary bytes before they become a file.
 // Core enforces size, current group access, principal binding and checksum;
 // the caller owns its upload session and chunk ordering.
-func (r *Runtime) PutStagedObject(ctx context.Context, session Session, id string, groups []string, size int64, checksum string, body io.Reader) error {
+func (r *Runtime) putStagedObject(ctx context.Context, session Session, id string, groups []string, size int64, checksum string, body io.Reader) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -19,7 +19,7 @@ func (r *Runtime) PutStagedObject(ctx context.Context, session Session, id strin
 }
 
 // ReadStagedObject returns a stream while holding a cleanup lock until Close.
-func (r *Runtime) ReadStagedObject(ctx context.Context, session Session, id string) (io.ReadCloser, int64, string, error) {
+func (r *Runtime) readStagedObject(ctx context.Context, session Session, id string) (io.ReadCloser, int64, string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, 0, "", err
@@ -28,7 +28,7 @@ func (r *Runtime) ReadStagedObject(ctx context.Context, session Session, id stri
 }
 
 // DeleteStagedObject permanently removes an opaque temporary object.
-func (r *Runtime) DeleteStagedObject(ctx context.Context, session Session, id string) error {
+func (r *Runtime) deleteStagedObject(ctx context.Context, session Session, id string) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func exposeFile(object storage.Object) File {
 	}
 }
 
-func (r *Runtime) CreateFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+func (r *Runtime) createFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return "", err
@@ -74,7 +74,7 @@ func (r *Runtime) CreateFile(ctx context.Context, session Session, requestKey st
 	return r.files.Create(ctx, actor, requestKey, groups, metadata, contentType, size, body)
 }
 
-func (r *Runtime) CreateFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+func (r *Runtime) createFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return "", err
@@ -82,7 +82,7 @@ func (r *Runtime) CreateFileVerified(ctx context.Context, session Session, reque
 	return r.files.CreateVerified(ctx, actor, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
 }
 
-func (r *Runtime) ReadFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {
+func (r *Runtime) readFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, File{}, err
@@ -94,7 +94,7 @@ func (r *Runtime) ReadFile(ctx context.Context, session Session, id string) (io.
 	return body, exposeFile(object), nil
 }
 
-func (r *Runtime) ReadFileRange(ctx context.Context, session Session, id string, start, end int64) (io.ReadCloser, File, error) {
+func (r *Runtime) readFileRange(ctx context.Context, session Session, id string, start, end int64) (io.ReadCloser, File, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, File{}, err
@@ -106,7 +106,7 @@ func (r *Runtime) ReadFileRange(ctx context.Context, session Session, id string,
 	return body, exposeFile(object), nil
 }
 
-func (r *Runtime) StatFile(ctx context.Context, session Session, id string) (File, error) {
+func (r *Runtime) statFile(ctx context.Context, session Session, id string) (File, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return File{}, err
@@ -118,7 +118,7 @@ func (r *Runtime) StatFile(ctx context.Context, session Session, id string) (Fil
 	return exposeFile(object), nil
 }
 
-func (r *Runtime) ListFiles(ctx context.Context, session Session, group, cursor string, limit int) ([]File, string, error) {
+func (r *Runtime) listFiles(ctx context.Context, session Session, group, cursor string, limit int) ([]File, string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, "", err
@@ -130,7 +130,7 @@ func (r *Runtime) ListFiles(ctx context.Context, session Session, group, cursor 
 	return exposeFiles(objects), next, nil
 }
 
-func (r *Runtime) UpdateFile(ctx context.Context, session Session, id string, expected int64, metadata map[string]string) error {
+func (r *Runtime) updateFile(ctx context.Context, session Session, id string, expected int64, metadata map[string]string) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (r *Runtime) UpdateFile(ctx context.Context, session Session, id string, ex
 	return r.files.Update(ctx, actor, id, expected, metadata)
 }
 
-func (r *Runtime) AddFileToGroup(ctx context.Context, session Session, id, group string, expected int64) error {
+func (r *Runtime) addFileToGroup(ctx context.Context, session Session, id, group string, expected int64) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -146,7 +146,7 @@ func (r *Runtime) AddFileToGroup(ctx context.Context, session Session, id, group
 	return r.files.AddToGroup(ctx, actor, id, group, expected)
 }
 
-func (r *Runtime) RemoveFileFromGroup(ctx context.Context, session Session, id, group string, expected int64) error {
+func (r *Runtime) removeFileFromGroup(ctx context.Context, session Session, id, group string, expected int64) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -154,7 +154,7 @@ func (r *Runtime) RemoveFileFromGroup(ctx context.Context, session Session, id, 
 	return r.files.RemoveFromGroup(ctx, actor, id, group, expected)
 }
 
-func (r *Runtime) DeleteFile(ctx context.Context, session Session, id string, expected int64) error {
+func (r *Runtime) deleteFile(ctx context.Context, session Session, id string, expected int64) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -162,7 +162,7 @@ func (r *Runtime) DeleteFile(ctx context.Context, session Session, id string, ex
 	return r.files.Delete(ctx, actor, id, expected)
 }
 
-func (r *Runtime) CreateManagedFileSet(ctx context.Context, session Session, namespace, name, managementGroup string) (FileSet, error) {
+func (r *Runtime) createManagedFileSet(ctx context.Context, session Session, namespace, name, managementGroup string) (FileSet, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return FileSet{}, err
@@ -170,7 +170,7 @@ func (r *Runtime) CreateManagedFileSet(ctx context.Context, session Session, nam
 	return r.fileIndex.CreateSet(ctx, actor, namespace, name, managementGroup)
 }
 
-func (r *Runtime) GetManagedFileSet(ctx context.Context, session Session, value string) (FileSet, error) {
+func (r *Runtime) getManagedFileSet(ctx context.Context, session Session, value string) (FileSet, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return FileSet{}, err
@@ -178,7 +178,7 @@ func (r *Runtime) GetManagedFileSet(ctx context.Context, session Session, value 
 	return r.fileIndex.GetSet(ctx, actor, value)
 }
 
-func (r *Runtime) UpdateManagedFileSet(ctx context.Context, session Session, value string, expected int64, name string) (FileSet, error) {
+func (r *Runtime) updateManagedFileSet(ctx context.Context, session Session, value string, expected int64, name string) (FileSet, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return FileSet{}, err
@@ -186,7 +186,7 @@ func (r *Runtime) UpdateManagedFileSet(ctx context.Context, session Session, val
 	return r.fileIndex.UpdateSet(ctx, actor, value, expected, name)
 }
 
-func (r *Runtime) DeleteManagedFileSet(ctx context.Context, session Session, value string, expected int64) error {
+func (r *Runtime) deleteManagedFileSet(ctx context.Context, session Session, value string, expected int64) error {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return err
@@ -194,7 +194,7 @@ func (r *Runtime) DeleteManagedFileSet(ctx context.Context, session Session, val
 	return r.fileIndex.DeleteSet(ctx, actor, value, expected)
 }
 
-func (r *Runtime) AddFileToManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
+func (r *Runtime) addFileToManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return FileSet{}, err
@@ -202,7 +202,7 @@ func (r *Runtime) AddFileToManagedSet(ctx context.Context, session Session, setV
 	return r.fileIndex.AddToSet(ctx, actor, setValue, fileValue, expected)
 }
 
-func (r *Runtime) RemoveFileFromManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
+func (r *Runtime) removeFileFromManagedSet(ctx context.Context, session Session, setValue, fileValue string, expected int64) (FileSet, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return FileSet{}, err
@@ -210,7 +210,7 @@ func (r *Runtime) RemoveFileFromManagedSet(ctx context.Context, session Session,
 	return r.fileIndex.RemoveFromSet(ctx, actor, setValue, fileValue, expected)
 }
 
-func (r *Runtime) ListManagedFileSets(ctx context.Context, session Session, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
+func (r *Runtime) listManagedFileSets(ctx context.Context, session Session, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, "", err
@@ -218,7 +218,7 @@ func (r *Runtime) ListManagedFileSets(ctx context.Context, session Session, name
 	return r.fileIndex.ListSets(ctx, actor, namespace, query, cursor, limit)
 }
 
-func (r *Runtime) ListFileSet(ctx context.Context, session Session, setID, cursor string, limit int) ([]File, string, error) {
+func (r *Runtime) listFileSet(ctx context.Context, session Session, setID, cursor string, limit int) ([]File, string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, "", err
@@ -230,7 +230,7 @@ func (r *Runtime) ListFileSet(ctx context.Context, session Session, setID, curso
 	return exposeFiles(objects), next, nil
 }
 
-func (r *Runtime) SearchFiles(ctx context.Context, session Session, query, group, cursor, setID string, limit int) ([]File, string, error) {
+func (r *Runtime) searchFiles(ctx context.Context, session Session, query, group, cursor, setID string, limit int) ([]File, string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return nil, "", err

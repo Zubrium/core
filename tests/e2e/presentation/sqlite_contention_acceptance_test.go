@@ -46,16 +46,16 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 			}
 		}
 	}()
-	session, err := runtime.Authenticate(ctx, secret)
+	session, err := runtime.authenticate(ctx, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"coordinator", "worker.test"} {
-		if err := runtime.Registry.Register(name); err != nil {
+		if err := runtime.Registry().Register(name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := runtime.StartCoordinator(ctx, CoordinatorRuntimeConfig{Fingerprint: strings.Repeat("d", 64), InstanceLease: 15 * time.Second, HeartbeatInterval: 250 * time.Millisecond,
+	if err := runtime.startCoordinator(ctx, CoordinatorRuntimeConfig{Fingerprint: strings.Repeat("d", 64), InstanceLease: 15 * time.Second, HeartbeatInterval: 250 * time.Millisecond,
 		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 3, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
 		TaskClasses: []string{"worker.test"}, Pools: []TaskPoolConfig{{ClassID: "worker.test", Enabled: true, Concurrency: 3, LeaseDuration: 9 * time.Second, TaskTimeout: 15 * time.Second, PollInterval: 20 * time.Millisecond,
 			Executor: OperationExecutorFunc(func(context.Context, Task) (TaskOutcome, error) {
@@ -64,10 +64,10 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.ActivateCoordinator(ctx); err != nil {
+	if err := runtime.activateCoordinator(ctx); err != nil {
 		t.Fatal(err)
 	}
-	client, err := runtime.NewWorkflowClient("worker.test")
+	client, err := runtime.newWorkflowClient("worker.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 			defer wg.Done()
 			u := &uploads[i]
 			id, err := retryTestStorageBusy(ctx, func() (string, error) {
-				return runtime.CreateFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
+				return runtime.createFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
 			})
 			if err != nil {
 				errs <- fmt.Errorf("synthetic upload %d: %w", i, err)
@@ -139,7 +139,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 		}
 	}
 	select {
-	case failure := <-runtime.CoordinatorErrors():
+	case failure := <-runtime.coordinatorErrors():
 		t.Fatalf("Coordinator failed during concurrent uploads: %v", failure)
 	default:
 	}
@@ -153,16 +153,16 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	session, err = restarted.Authenticate(ctx, secret)
+	session, err = restarted.authenticate(ctx, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, u := range uploads {
-		id, err := restarted.CreateFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
+		id, err := restarted.createFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
 		if err != nil || id != u.id {
 			t.Fatalf("upload %d retry id=%s original=%s err=%v", i, id, u.id, err)
 		}
-		reader, _, err := restarted.ReadFile(ctx, session, id)
+		reader, _, err := restarted.readFile(ctx, session, id)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -15,7 +15,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
-	"sort"
+
 	"strings"
 	"sync"
 	"testing"
@@ -71,28 +71,23 @@ type coreV2RuntimeContract interface {
 }
 
 func TestRuntimeImplementsFrozenCoreV2Contract(t *testing.T) {
-	want := reflect.TypeOf((*coreV2RuntimeContract)(nil)).Elem()
-	got := reflect.TypeOf((*Runtime)(nil))
-	var missing []string
-	for i := 0; i < want.NumMethod(); i++ {
-		method := want.Method(i)
-		implementation, ok := got.MethodByName(method.Name)
-		if !ok || !sameMethodSignature(implementation.Type, method.Type) {
-			missing = append(missing, method.Name)
+	var _ coreV2RuntimeContract = testRuntime{}
+	runtime := reflect.TypeOf((*Runtime)(nil))
+	for _, name := range []string{"CreateFile", "CreateSession", "RegisterDataModule", "StartCoordinator", "CreatePrincipal"} {
+		if _, ok := runtime.MethodByName(name); ok {
+			t.Errorf("flat Runtime method %s is exposed", name)
 		}
 	}
-	if len(missing) != 0 {
-		sort.Strings(missing)
-		t.Fatalf("Runtime does not implement frozen Core v2 contract methods: %s", strings.Join(missing, ", "))
-	}
+	var _ FilesCapability = (*filesCapability)(nil)
+	var _ SessionCapability = sessionCapability{}
+	var _ DataRegistrationCapability = dataRegistration{}
+	var _ CoordinatorCapability = coordinatorCapability{}
 }
 
 func TestRuntimeConfigHasExplicitV2StorageAndCacheSettings(t *testing.T) {
 	typ := reflect.TypeOf(RuntimeConfig{})
 	for name, want := range map[string]reflect.Type{
 		"AccessGroups":         reflect.TypeOf(map[string]access.Level{}),
-		"CacheMaxBytes":        reflect.TypeOf(int64(0)),
-		"CacheTTL":             reflect.TypeOf(time.Duration(0)),
 		"MaxMetadataBytes":     reflect.TypeOf(int64(0)),
 		"MaxObjectBytes":       reflect.TypeOf(int64(0)),
 		"MaxCachedObjectBytes": reflect.TypeOf(int64(0)),
@@ -113,26 +108,6 @@ func TestRuntimeConfigHasExplicitV2StorageAndCacheSettings(t *testing.T) {
 	if _, ok := typ.FieldByName("DeletedRetention"); ok {
 		t.Error("permanent deletion must not keep a deleted-file retention setting")
 	}
-}
-
-func sameMethodSignature(implementation, contract reflect.Type) bool {
-	if implementation.NumIn() != contract.NumIn()+1 || implementation.NumOut() != contract.NumOut() || implementation.IsVariadic() != contract.IsVariadic() {
-		return false
-	}
-	if implementation.In(0) != reflect.TypeOf((*Runtime)(nil)) {
-		return false
-	}
-	for i := 0; i < contract.NumIn(); i++ {
-		if implementation.In(i+1) != contract.In(i) {
-			return false
-		}
-	}
-	for i := 0; i < contract.NumOut(); i++ {
-		if implementation.Out(i) != contract.Out(i) {
-			return false
-		}
-	}
-	return true
 }
 
 func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
@@ -188,11 +163,8 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = first.Close() })
-	core, ok := any(first).(coreV2RuntimeContract)
-	if !ok {
-		t.Fatal("Runtime does not implement the frozen Core v2 acceptance contract")
-	}
-	if err := first.Registry.Register("core-contract-test"); err != nil {
+	core := testRuntime{first}
+	if err := first.Registry().Register("core-contract-test"); err != nil {
 		t.Fatalf("register contract-test module: %v", err)
 	}
 	manager, err := core.Authenticate(ctx, managerSecret)
@@ -208,61 +180,61 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := groupAccess.RequireGroupLevel(ctx, managerSession, []string{"assets", "content"}, access.LevelWrite); err != nil {
 		t.Fatalf("Core capability could not check the current group level through Core: %v", err)
 	}
-	currentPrincipal, err := first.CurrentPrincipal(ctx, manager)
+	currentPrincipal, err := first.currentPrincipal(ctx, manager)
 	if err != nil || currentPrincipal.Name != "Initial administrator" {
 		t.Fatalf("current Core principal omitted its stored name: principal=%+v err=%v", currentPrincipal, err)
 	}
-	issuedSession, err := first.CreateSession(ctx, managerSecret, SessionPersistent)
+	issuedSession, err := first.createSession(ctx, managerSecret, SessionPersistent)
 	if err != nil || issuedSession.Token == "" || issuedSession.Principal.ID != managerPrincipal.ID {
 		t.Fatalf("create credential-bound session: principal=%+v err=%v", issuedSession.Principal, err)
 	}
-	resolvedSession, resolvedPrincipal, err := first.AuthenticateSession(ctx, issuedSession.Token)
+	resolvedSession, resolvedPrincipal, err := first.authenticateSession(ctx, issuedSession.Token)
 	if err != nil || resolvedPrincipal.ID != managerPrincipal.ID || resolvedSession.mode != SessionPersistent {
 		t.Fatalf("authenticate persisted session: principal=%+v err=%v", resolvedPrincipal, err)
 	}
-	if err := first.RevokeSession(ctx, issuedSession.Token); err != nil {
+	if err := first.revokeSession(ctx, issuedSession.Token); err != nil {
 		t.Fatalf("revoke persisted session: %v", err)
 	}
-	if _, _, err := first.AuthenticateSession(ctx, issuedSession.Token); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := first.authenticateSession(ctx, issuedSession.Token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("revoked session remained usable: %v", err)
 	}
-	linkedPrincipalID, linkedCredential, err := first.CreatePrincipalWithAccess(ctx, manager, "Session credential test", nil, false, map[string]access.Level{"assets": access.LevelRead})
+	linkedPrincipalID, linkedCredential, err := first.createPrincipalWithAccess(ctx, manager, "Session credential test", nil, false, map[string]access.Level{"assets": access.LevelRead})
 	if err != nil {
 		t.Fatalf("create credential-bound session fixture: %v", err)
 	}
-	linkedCredentials, err := first.ListCredentials(ctx, manager, linkedPrincipalID)
+	linkedCredentials, err := first.listCredentials(ctx, manager, linkedPrincipalID)
 	if err != nil || len(linkedCredentials) != 1 {
 		t.Fatalf("list credential-bound session fixture credentials: count=%d err=%v", len(linkedCredentials), err)
 	}
-	linkedSession, err := first.CreateSession(ctx, linkedCredential, SessionPersistent)
+	linkedSession, err := first.createSession(ctx, linkedCredential, SessionPersistent)
 	if err != nil {
 		t.Fatalf("create linked session: %v", err)
 	}
-	if _, _, err := first.AuthenticateSession(ctx, linkedSession.Token); err != nil {
+	if _, _, err := first.authenticateSession(ctx, linkedSession.Token); err != nil {
 		t.Fatalf("authenticate linked session before credential revocation: %v", err)
 	}
-	if err := first.RevokeCredential(ctx, manager, linkedCredentials[0].ID); err != nil {
+	if err := first.revokeCredential(ctx, manager, linkedCredentials[0].ID); err != nil {
 		t.Fatalf("revoke linked credential: %v", err)
 	}
-	if _, _, err := first.AuthenticateSession(ctx, linkedSession.Token); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := first.authenticateSession(ctx, linkedSession.Token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("session remained usable after its credential was revoked: %v", err)
 	}
-	moduleData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	moduleData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
 		t.Fatalf("register scoped module-data capability: %v", err)
 	}
-	if err := first.Registry.Register("media-contract-test"); err != nil {
+	if err := first.Registry().Register("media-contract-test"); err != nil {
 		t.Fatalf("register second module-data consumer: %v", err)
 	}
-	mediaData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	mediaData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "media", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
 		t.Fatalf("register second scoped module-data capability: %v", err)
 	}
-	if _, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	if _, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"},
 	}}}); err == nil {
 		t.Fatal("Core issued the same module-data capability twice")
@@ -420,10 +392,10 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 
 	// Engine-data acceptance gaps on the same disposable PostgreSQL runtime.
 	gapsModuleID := "engine-data-gaps"
-	if err := first.Registry.Register(gapsModuleID); err != nil {
+	if err := first.Registry().Register(gapsModuleID); err != nil {
 		t.Fatalf("register engine-data gap module: %v", err)
 	}
-	gapsData, err := first.RegisterDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	gapsData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
 		Name: "records", ScopeTypes: []string{"global"},
 		Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}},
 	}}})
@@ -463,7 +435,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		}
 	})
 	unknownCapability := ModuleDataDescriptor{ModuleID: "unknown-engine-data", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
-	if issued, capErr := first.RegisterDataModule(unknownCapability); !errors.Is(capErr, ErrModuleDataInvalid) || issued != nil {
+	if issued, capErr := first.registerDataModule(unknownCapability); !errors.Is(capErr, ErrModuleDataInvalid) || issued != nil {
 		t.Fatalf("unknown engine-data capability was issued: store=%v err=%v", issued, capErr)
 	}
 	oversizedIndex := ModuleDataValue{Payload: []byte(`{"state":"large"}`), PayloadVersion: 1,
@@ -689,11 +661,8 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = second.Close() })
-	core2, ok := any(second).(coreV2RuntimeContract)
-	if !ok {
-		t.Fatal("second Runtime does not implement the frozen Core v2 acceptance contract")
-	}
-	testCacheListenerReconnect(t, ctx, first, cfg, os.Getenv("TEST_CORE_PLATFORM_ADMIN_DATABASE_URL"))
+	core2 := testRuntime{second}
+	testCacheListenerReconnect(t, ctx, first, manager, cfg, os.Getenv("TEST_CORE_PLATFORM_ADMIN_DATABASE_URL"))
 	if level, err := core2.GroupAccess(ctx, auditor, bootstrapID, "content"); err != nil || level != access.LevelRead {
 		t.Fatalf("restart overwrote an admin-managed group assignment: level=%d err=%v", level, err)
 	}
@@ -728,13 +697,13 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if readErr != nil || closeErr != nil || stagedSize != int64(len(stageBytes)) || stagedChecksum != hex.EncodeToString(stageDigest[:]) || !bytes.Equal(stagedBytes, stageBytes) {
 		t.Fatalf("staging roundtrip: size=%d checksum=%q body=%q read=%v close=%v", stagedSize, stagedChecksum, stagedBytes, readErr, closeErr)
 	}
-	if err := first.SetGroupAccess(ctx, manager, bootstrapID, "content", access.LevelRead); err != nil {
+	if err := first.setGroupAccess(ctx, manager, bootstrapID, "content", access.LevelRead); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := core.ReadStagedObject(ctx, manager, stageID); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("staged bytes remained readable after write access was revoked: %v", err)
 	}
-	if err := first.SetGroupAccess(ctx, auditor, bootstrapID, "content", access.LevelWrite); err != nil {
+	if err := first.setGroupAccess(ctx, auditor, bootstrapID, "content", access.LevelWrite); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.database.Exec(ctx, `UPDATE uploads.staged SET updated_at=now()-interval '24 hours' WHERE id=$1`, stageID); err != nil {
@@ -1550,10 +1519,10 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		t.Fatalf("permanently deleted file remained addressable: %v", err)
 	}
 
-	if err := first.Registry.Register("coordinator"); err != nil {
+	if err := first.Registry().Register("coordinator"); err != nil {
 		t.Fatalf("register Core Coordinator descriptor: %v", err)
 	}
-	if err := first.Registry.Register("engine.example"); err != nil {
+	if err := first.Registry().Register("engine.example"); err != nil {
 		t.Fatalf("register opaque workflow owner: %v", err)
 	}
 	operationStarted := make(chan struct{}, 1)
@@ -1565,7 +1534,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		<-taskCtx.Done()
 		return TaskOutcome{}, taskCtx.Err()
 	})
-	if err := first.StartCoordinator(ctx, CoordinatorRuntimeConfig{
+	if err := first.startCoordinator(ctx, CoordinatorRuntimeConfig{
 		Fingerprint: strings.Repeat("c", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second,
 		MaxAttempts: 2, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2,
@@ -1575,23 +1544,23 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("start Core-owned Coordinator: %v", err)
 	}
-	if first.CoordinatorReady() {
+	if first.coordinatorReady() {
 		t.Fatal("Coordinator became ready before the composition activated its workers")
 	}
-	if err := first.CoordinatorStartupReady(ctx); err != nil {
+	if err := first.coordinatorStartupReady(ctx); err != nil {
 		t.Fatalf("Coordinator lease was not ready before worker activation: %v", err)
 	}
-	if err := first.ActivateCoordinator(ctx); err != nil {
+	if err := first.activateCoordinator(ctx); err != nil {
 		t.Fatalf("activate Core Coordinator workers: %v", err)
 	}
-	if !first.CoordinatorReady() {
+	if !first.coordinatorReady() {
 		t.Fatal("Coordinator did not become ready after successful activation")
 	}
-	workflowClient, err := first.NewWorkflowClient("engine.example")
+	workflowClient, err := first.newWorkflowClient("engine.example")
 	if err != nil {
 		t.Fatalf("create component-scoped workflow capability: %v", err)
 	}
-	workflowControl, err := first.NewWorkflowControl()
+	workflowControl, err := first.newWorkflowControl()
 	if err != nil {
 		t.Fatalf("create Coordinator workflow-control capability: %v", err)
 	}
@@ -1622,13 +1591,13 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || workflow.State != "cancelled" {
 		t.Fatalf("Core workflow cancellation did not persist: workflow=%+v err=%v", workflow, err)
 	}
-	if err := first.StopCoordinator(ctx); err != nil {
+	if err := first.stopCoordinator(ctx); err != nil {
 		t.Fatalf("stop Core Coordinator before closing storage: %v", err)
 	}
-	if first.CoordinatorReady() {
+	if first.coordinatorReady() {
 		t.Fatal("stopped Coordinator remained ready")
 	}
-	if _, err := first.NewWorkflowClient("engine.example"); !errors.Is(err, ErrCoordinatorNotReady) {
+	if _, err := first.newWorkflowClient("engine.example"); !errors.Is(err, ErrCoordinatorNotReady) {
 		t.Fatalf("stopped Coordinator still issued a workflow capability: %v", err)
 	}
 }
@@ -1645,10 +1614,11 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 	if cfg.AtlasBinary == "" {
 		cfg.AtlasBinary = "atlas"
 	}
+	wired := validCacheEnabledRuntimeConfig(wiringObserver{})
+	cfg.CacheEnabled, cfg.CacheObserver, cfg.CacheStore, cfg.Warmup = true, wired.CacheObserver, wired.CacheStore, wired.Warmup
+	cfg.CacheStore.MaxObjectBytes = 8
 	values := map[string]any{
 		"AccessGroups":             map[string]access.Level{"assets": access.LevelWrite, "features": access.LevelWrite, "private": access.LevelWrite, "restricted": access.LevelWrite, "content": access.LevelWrite},
-		"CacheMaxBytes":            int64(1 << 20),
-		"CacheTTL":                 time.Minute,
 		"MaxCachedObjectBytes":     int64(8),
 		"MaxMetadataBytes":         int64(64 << 10),
 		"MaxObjectBytes":           int64(16 << 20),
@@ -1682,7 +1652,7 @@ func withApplicationName(t *testing.T, dsn, name string) string {
 	return parsed.String()
 }
 
-func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runtime, cfg RuntimeConfig, adminDSN string) {
+func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runtime, manager Session, cfg RuntimeConfig, adminDSN string) {
 	t.Helper()
 	if adminDSN == "" {
 		t.Fatal("TEST_CORE_PLATFORM_ADMIN_DATABASE_URL must be a disposable database administrator login for listener recovery acceptance")
@@ -1709,34 +1679,44 @@ func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runt
 	t.Cleanup(adminPool.Close)
 
 	listenerPID := waitForCacheListener(t, ctx, adminPool, "core-v2-primary", 0)
-	// LISTEN becomes visible to PostgreSQL before the reconnect callback
-	// finishes. A round-trip notification establishes that the listener has
-	// completed that callback before testing the next disconnect.
-	listenerBarrier := func() {
-		key := uuid.NewString()
-		runtime.byteCache.Put(key, []byte("barrier"), time.Minute)
-		if _, err := adminPool.Exec(ctx, `SELECT pg_notify('core_cache_invalidation', $1)`, key); err != nil {
-			t.Fatalf("publish listener barrier: %v", err)
-		}
-		waitForCacheProbe(t, ctx, runtime, key, true)
+	key, err := runtime.createFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "listener.txt"}, "text/plain", 3, strings.NewReader("abc"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	listenerBarrier()
-	probeKey := uuid.NewString()
-	runtime.byteCache.Put(probeKey, []byte("cached"), time.Minute)
+	seed := func() {
+		body, _, err := runtime.readFile(ctx, manager, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = io.Copy(io.Discard, body)
+		_ = body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, ok := runtime.cacheStore.GetBytes(ctx, key)
+		if !ok {
+			t.Fatal("probe not cached")
+		}
+		_ = view.Close()
+	}
+	notify := func() {
+		if _, err := adminPool.Exec(ctx, `SELECT pg_notify('core_cache_invalidation', $1)`, key); err != nil {
+			t.Fatal(err)
+		}
+		waitForCacheProbe(t, ctx, runtime, key)
+	}
+	// Establish a notification round trip before terminating the listener.
+	seed()
+	notify()
+	seed()
 	var terminated bool
 	if err := adminPool.QueryRow(ctx, `SELECT pg_terminate_backend($1)`, listenerPID).Scan(&terminated); err != nil || !terminated {
 		t.Fatalf("terminate cache-listener connection %d: terminated=%v err=%v", listenerPID, terminated, err)
 	}
-	waitForCacheProbe(t, ctx, runtime, probeKey, true)
-	t.Log("reconnect callback cleared the local cache")
+	waitForCacheProbe(t, ctx, runtime, key)
 	waitForCacheListener(t, ctx, adminPool, "core-v2-primary", listenerPID)
-	listenerBarrier()
-
-	runtime.byteCache.Put(probeKey, []byte("cached after reconnect"), time.Minute)
-	if _, err := adminPool.Exec(ctx, `SELECT pg_notify('core_cache_invalidation', $1)`, probeKey); err != nil {
-		t.Fatalf("publish invalidation after listener reconnect: %v", err)
-	}
-	waitForCacheProbe(t, ctx, runtime, probeKey, true)
+	seed()
+	notify()
 }
 
 func waitForCacheListener(t *testing.T, ctx context.Context, pool *pgxpool.Pool, application string, previousPID int32) int32 {
@@ -1763,15 +1743,18 @@ func waitForCacheListener(t *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	}
 }
 
-func waitForCacheProbe(t *testing.T, ctx context.Context, runtime *Runtime, key string, expectMissing bool) {
+func waitForCacheProbe(t *testing.T, ctx context.Context, runtime *Runtime, key string) {
 	t.Helper()
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		_, exists := runtime.byteCache.Get(key)
-		if exists != expectMissing {
+		view, exists := runtime.cacheStore.GetBytes(ctx, key)
+		if exists {
+			_ = view.Close()
+		}
+		if !exists {
 			return
 		}
 		select {

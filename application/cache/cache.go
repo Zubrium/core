@@ -31,6 +31,7 @@ type CacheStats struct {
 // code never constructs or imports it.
 type BoundedCache interface {
 	GetView(key string) (ByteView, bool)
+	CanStore(key string, size int) bool
 	GetOrLoad(key string, ttl time.Duration, source func() ([]byte, error)) ([]byte, error)
 	Put(key string, value []byte, ttl time.Duration)
 	Delete(key string)

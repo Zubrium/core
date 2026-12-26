@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"regexp"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v2/domain/telemetry"
 	"github.com/google/uuid"
 )
 
@@ -63,6 +63,7 @@ func NewTaskFailure(code string, retryable bool) *TaskFailure {
 }
 
 type TaskExecutorConfig struct {
+	Telemetry          telemetry.Observer
 	Owner              uuid.UUID
 	ConfigEpoch        int64
 	TaskClasses        []string
@@ -270,7 +271,7 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 		return
 	}
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
-		if deferUnconfirmedTaskWrite(err, "task completion") {
+		if deferUnconfirmedTaskWrite(ctx, p.cfg.Telemetry, err) {
 			return
 		}
 		p.report(newOperationFailure("task completion", err, ErrTaskExecutorStore))
@@ -353,13 +354,13 @@ func (p *TaskExecutor) renewTaskLease(ctx context.Context, cancel context.Cancel
 // A timed-out acknowledgement may have committed. Leave the task to the
 // lease recovery path rather than issuing another write or stopping the pool.
 // The store checks the lease and fencing token when a task is reclaimed.
-func deferUnconfirmedTaskWrite(err error, operation string) bool {
+func deferUnconfirmedTaskWrite(ctx context.Context, observer telemetry.Observer, err error) bool {
 	if !isRetryableLeaseError(err) {
 		return false
 	}
-	failure := newOperationFailure(operation, err, ErrTaskExecutorStore)
-	slog.Warn("Coordinator acknowledgement unconfirmed; awaiting lease recovery",
-		"operation", operation, "reason", failure.reason)
+	if observer != nil {
+		observer.Emit(ctx, telemetry.CoordinatorAcknowledgementUnconfirmed, telemetry.Failed)
+	}
 	return true
 }
 
@@ -392,7 +393,7 @@ func (p *TaskExecutor) fail(ctx context.Context, task Task, failure *TaskFailure
 	})
 	cancel()
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
-		if deferUnconfirmedTaskWrite(err, "task failure recording") {
+		if deferUnconfirmedTaskWrite(ctx, p.cfg.Telemetry, err) {
 			return
 		}
 		p.report(newOperationFailure("task failure recording", err, ErrTaskExecutorStore))

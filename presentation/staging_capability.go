@@ -21,6 +21,7 @@ type StagedFilesCapability interface {
 	PutStagedObject(context.Context, Session, string, []string, int64, string, io.Reader) error
 	ReadStagedObject(context.Context, Session, string) (io.ReadCloser, int64, string, error)
 	PurgeStagedObject(context.Context, string) error
+	DeleteStagedObject(context.Context, Session, string) error
 	ResolveUploadRequest(context.Context, string, string) (UploadRequestStatus, error)
 }
 
@@ -54,7 +55,7 @@ func (c *stagedFilesCapability) PutStagedObject(ctx context.Context, session Ses
 	if err != nil {
 		return err
 	}
-	return r.PutStagedObject(ctx, session, id, groups, size, checksum, body)
+	return r.putStagedObject(ctx, session, id, groups, size, checksum, body)
 }
 
 func (c *stagedFilesCapability) ReadStagedObject(ctx context.Context, session Session, id string) (io.ReadCloser, int64, string, error) {
@@ -62,7 +63,7 @@ func (c *stagedFilesCapability) ReadStagedObject(ctx context.Context, session Se
 	if err != nil {
 		return nil, 0, "", err
 	}
-	return r.ReadStagedObject(ctx, session, id)
+	return r.readStagedObject(ctx, session, id)
 }
 
 // PurgeStagedObject removes only the exact opaque staging handle and is
@@ -92,3 +93,11 @@ func (c *stagedFilesCapability) runtimeOrError() (*Runtime, error) {
 
 var _ GroupAuthorizationCapability = (*groupAuthorizationCapability)(nil)
 var _ StagedFilesCapability = (*stagedFilesCapability)(nil)
+
+func (c *stagedFilesCapability) DeleteStagedObject(ctx context.Context, session Session, id string) error {
+	r, err := c.runtimeOrError()
+	if err != nil {
+		return err
+	}
+	return r.deleteStagedObject(ctx, session, id)
+}

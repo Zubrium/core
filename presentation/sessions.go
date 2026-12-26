@@ -22,6 +22,15 @@ type SessionCapability interface {
 	RevokeSession(context.Context, string) error
 }
 
-func (r *Runtime) Sessions() SessionCapability { return r }
+type sessionCapability struct{ runtime *Runtime }
 
-var _ SessionCapability = (*Runtime)(nil)
+func (r *Runtime) Sessions() SessionCapability { return sessionCapability{r} }
+func (c sessionCapability) CreateSession(ctx context.Context, credential string, mode SessionMode) (CreatedSession, error) {
+	return c.runtime.createSession(ctx, credential, mode)
+}
+func (c sessionCapability) AuthenticateSession(ctx context.Context, token string) (Session, Principal, error) {
+	return c.runtime.authenticateSession(ctx, token)
+}
+func (c sessionCapability) RevokeSession(ctx context.Context, token string) error {
+	return c.runtime.revokeSession(ctx, token)
+}

@@ -67,17 +67,17 @@ func ValidModuleDataLimits(limits ModuleDataLimits) bool {
 
 // RegisterDataModule issues the owner-scoped data capability from the Core
 // composition root after validating its declared contract.
-func (r *Runtime) RegisterDataModule(descriptor ModuleDataDescriptor) (*ModuleDataStore, error) {
+func (r *Runtime) registerDataModule(descriptor ModuleDataDescriptor) (*ModuleDataStore, error) {
 	if err := r.valid(); err != nil {
 		return nil, err
 	}
-	if r.Registry == nil {
+	if r.registry == nil {
 		return nil, ErrModuleDataInvalid
 	}
 	if r.moduleDataRepository == nil {
 		return nil, ErrModuleDataUnavailable
 	}
-	if err := r.Registry.Lookup(descriptor.ModuleID); err != nil {
+	if err := r.registry.Lookup(descriptor.ModuleID); err != nil {
 		return nil, ErrModuleDataInvalid
 	}
 

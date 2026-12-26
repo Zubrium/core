@@ -4,6 +4,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"github.com/Zubrium/core/v2/domain/telemetry"
 	"sync"
 	"time"
 )
@@ -40,6 +41,7 @@ type waiter struct {
 	granted bool
 }
 type Manager struct {
+	observer          telemetry.Observer
 	mu                sync.Mutex
 	lanes             [classCount]Lane
 	active            [classCount]int
@@ -124,7 +126,36 @@ func (m *Manager) lease(c Class) func() {
 	return func() { once.Do(func() { m.release(c) }) }
 }
 
-func (m *Manager) Acquire(ctx context.Context, c Class) (func(), error) {
+// NewObserved attaches an optional diagnostics sink before the manager is used.
+func NewObserved(cfg Config, observer telemetry.Observer) (*Manager, error) {
+	m, err := New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	m.observer = observer
+	return m, nil
+}
+
+func (m *Manager) Acquire(ctx context.Context, c Class) (release func(), result error) {
+	if m != nil && m.observer != nil && ctx != nil && c < classCount {
+		start := time.Now()
+		defer func() {
+			outcome := telemetry.Success
+			switch {
+			case errors.Is(result, ErrOverloaded):
+				outcome = telemetry.Overloaded
+			case errors.Is(result, context.Canceled), errors.Is(result, context.DeadlineExceeded):
+				outcome = telemetry.Cancelled
+			case result != nil:
+				outcome = telemetry.Failed
+			}
+			m.observer.Observe(ctx, telemetry.ResourceCritical+telemetry.Operation(c), outcome, time.Since(start))
+		}()
+	}
+	return m.acquire(ctx, c)
+}
+
+func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 	if m == nil || ctx == nil || c >= classCount {
 		return nil, ErrInvalid
 	}

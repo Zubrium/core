@@ -88,10 +88,10 @@ func exerciseModuleDataModes(t *testing.T, cfg RuntimeConfig) {
 		{Name: "temporary", Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}}},
 	}}
 	register := func(r *Runtime) *ModuleDataStore {
-		if err := r.Registry.Register(descriptor.ModuleID); err != nil {
+		if err := r.Registry().Register(descriptor.ModuleID); err != nil {
 			t.Fatal(err)
 		}
-		s, err := r.RegisterDataModule(descriptor)
+		s, err := r.registerDataModule(descriptor)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,10 +99,10 @@ func exerciseModuleDataModes(t *testing.T, cfg RuntimeConfig) {
 	}
 	store := register(rt)
 	otherDescriptor := ModuleDataDescriptor{ModuleID: "engine.other", Namespaces: descriptor.Namespaces}
-	if err := rt.Registry.Register(otherDescriptor.ModuleID); err != nil {
+	if err := rt.Registry().Register(otherDescriptor.ModuleID); err != nil {
 		t.Fatal(err)
 	}
-	other, err := rt.RegisterDataModule(otherDescriptor)
+	other, err := rt.registerDataModule(otherDescriptor)
 	if err != nil {
 		t.Fatal(err)
 	}

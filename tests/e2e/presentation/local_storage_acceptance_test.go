@@ -39,7 +39,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	if bootstrapSecret == "" {
 		t.Fatal("fresh SQLite runtime did not issue bootstrap credential")
 	}
-	bootstrap, err := runtime.Authenticate(ctx, bootstrapSecret)
+	bootstrap, err := runtime.authenticate(ctx, bootstrapSecret)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -51,42 +51,42 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	content := []byte("local object bytes")
 	checksum := sha256.Sum256(content)
 	requestKey := uuid.NewString()
-	fileID, err := runtime.CreateFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
+	fileID, err := runtime.createFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create file: %v", err)
 	}
-	replayedID, err := runtime.CreateFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
+	replayedID, err := runtime.createFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil || replayedID != fileID {
 		_ = runtime.Close()
 		t.Fatalf("idempotent file replay returned id=%q err=%v", replayedID, err)
 	}
-	metadata, err := runtime.StatFile(ctx, bootstrap, fileID)
+	metadata, err := runtime.statFile(ctx, bootstrap, fileID)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("stat file: %v", err)
 	}
-	if err := runtime.UpdateFile(ctx, bootstrap, fileID, metadata.Revision, map[string]string{"purpose": "updated"}); err != nil {
+	if err := runtime.updateFile(ctx, bootstrap, fileID, metadata.Revision, map[string]string{"purpose": "updated"}); err != nil {
 		_ = runtime.Close()
 		t.Fatalf("update file metadata: %v", err)
 	}
-	if err := runtime.UpdateFile(ctx, bootstrap, fileID, metadata.Revision, map[string]string{"purpose": "stale"}); err == nil {
+	if err := runtime.updateFile(ctx, bootstrap, fileID, metadata.Revision, map[string]string{"purpose": "stale"}); err == nil {
 		_ = runtime.Close()
 		t.Fatal("stale file revision was accepted")
 	}
-	fileSet, err := runtime.CreateManagedFileSet(ctx, bootstrap, "acceptance", "sqlite-fs", "content")
+	fileSet, err := runtime.createManagedFileSet(ctx, bootstrap, "acceptance", "sqlite-fs", "content")
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create file set: %v", err)
 	}
-	fileSet, err = runtime.AddFileToManagedSet(ctx, bootstrap, fileSet.ID, fileID, fileSet.Revision)
+	fileSet, err = runtime.addFileToManagedSet(ctx, bootstrap, fileSet.ID, fileID, fileSet.Revision)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("add file to set: %v", err)
 	}
-	setFiles, _, err := runtime.ListFileSet(ctx, bootstrap, fileSet.ID, "", 10)
+	setFiles, _, err := runtime.listFileSet(ctx, bootstrap, fileSet.ID, "", 10)
 	if err != nil || len(setFiles) != 1 || setFiles[0].ID != fileID {
 		_ = runtime.Close()
 		t.Fatalf("list file set returned files=%+v err=%v", setFiles, err)
@@ -94,11 +94,11 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	stagedID := uuid.NewString()
 	stagedContent := []byte("temporary upload bytes")
 	stagedChecksum := sha256.Sum256(stagedContent)
-	if err := runtime.PutStagedObject(ctx, bootstrap, stagedID, []string{"content"}, int64(len(stagedContent)), hex.EncodeToString(stagedChecksum[:]), strings.NewReader(string(stagedContent))); err != nil {
+	if err := runtime.putStagedObject(ctx, bootstrap, stagedID, []string{"content"}, int64(len(stagedContent)), hex.EncodeToString(stagedChecksum[:]), strings.NewReader(string(stagedContent))); err != nil {
 		_ = runtime.Close()
 		t.Fatalf("put staged object: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
+	createdSession, err := runtime.createSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create credential-bound session: %v", err)
@@ -117,11 +117,11 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	persistedSession, _, err := restarted.AuthenticateSession(ctx, createdSession.Token)
+	persistedSession, _, err := restarted.authenticateSession(ctx, createdSession.Token)
 	if err != nil {
 		t.Fatalf("authenticate persisted session after restart: %v", err)
 	}
-	body, file, err := restarted.ReadFile(ctx, persistedSession, fileID)
+	body, file, err := restarted.readFile(ctx, persistedSession, fileID)
 	if err != nil {
 		t.Fatalf("read persisted file after restart: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		file.ContentType != "application/octet-stream" || file.Metadata["purpose"] != "updated" {
 		t.Fatalf("recovered file metadata=%+v content=%q readErr=%v closeErr=%v", file, content, err, closeErr)
 	}
-	rangeBody, rangedFile, err := restarted.ReadFileRange(ctx, persistedSession, fileID, 6, 11)
+	rangeBody, rangedFile, err := restarted.readFileRange(ctx, persistedSession, fileID, 6, 11)
 	if err != nil {
 		t.Fatalf("read file range after restart: %v", err)
 	}
@@ -140,11 +140,11 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	if readErr != nil || closeErr != nil || string(rangeContent) != "object" || rangedFile.ID != fileID {
 		t.Fatalf("recovered range file=%+v content=%q readErr=%v closeErr=%v", rangedFile, rangeContent, readErr, closeErr)
 	}
-	setFiles, _, err = restarted.ListFileSet(ctx, persistedSession, fileSet.ID, "", 10)
+	setFiles, _, err = restarted.listFileSet(ctx, persistedSession, fileSet.ID, "", 10)
 	if err != nil || len(setFiles) != 1 || setFiles[0].ID != fileID {
 		t.Fatalf("recovered file set returned files=%+v err=%v", setFiles, err)
 	}
-	stagedBody, stagedSize, stagedDigest, err := restarted.ReadStagedObject(ctx, persistedSession, stagedID)
+	stagedBody, stagedSize, stagedDigest, err := restarted.readStagedObject(ctx, persistedSession, stagedID)
 	if err != nil {
 		t.Fatalf("read staged object after restart: %v", err)
 	}
@@ -153,7 +153,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	if readErr != nil || closeErr != nil || string(stagedBytes) != string(stagedContent) || stagedSize != int64(len(stagedContent)) || stagedDigest != hex.EncodeToString(stagedChecksum[:]) {
 		t.Fatalf("recovered staged bytes=%q size=%d digest=%q readErr=%v closeErr=%v", stagedBytes, stagedSize, stagedDigest, readErr, closeErr)
 	}
-	if err := restarted.DeleteStagedObject(ctx, persistedSession, stagedID); err != nil {
+	if err := restarted.deleteStagedObject(ctx, persistedSession, stagedID); err != nil {
 		t.Fatalf("delete recovered staged object: %v", err)
 	}
 }
@@ -175,7 +175,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start SQLite+S3 Core runtime: %v", err)
 	}
-	bootstrap, err := runtime.Authenticate(ctx, bootstrapSecret)
+	bootstrap, err := runtime.authenticate(ctx, bootstrapSecret)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -186,13 +186,13 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 	content := []byte("sqlite database with S3 object")
 	checksum := sha256.Sum256(content)
-	fileID, err := runtime.CreateFileVerified(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "s3"},
+	fileID, err := runtime.createFileVerified(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "s3"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create S3-backed file: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
+	createdSession, err := runtime.createSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -211,11 +211,11 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	persistedSession, _, err := restarted.AuthenticateSession(ctx, createdSession.Token)
+	persistedSession, _, err := restarted.authenticateSession(ctx, createdSession.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, file, err := restarted.ReadFile(ctx, persistedSession, fileID)
+	body, file, err := restarted.readFile(ctx, persistedSession, fileID)
 	if err != nil {
 		t.Fatalf("read S3-backed file after restart: %v", err)
 	}
@@ -247,11 +247,11 @@ func TestSQLiteFilesystemRuntimeCoordinatorAcceptance(t *testing.T) {
 		}
 	}()
 	for _, component := range []string{"coordinator", "engine.local"} {
-		if err := runtime.Registry.Register(component); err != nil {
+		if err := runtime.Registry().Register(component); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := runtime.StartCoordinator(ctx, CoordinatorRuntimeConfig{
+	if err := runtime.startCoordinator(ctx, CoordinatorRuntimeConfig{
 		Fingerprint: strings.Repeat("d", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second, MaxAttempts: 2, MaxWorkflowTasks: 10,
 		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
@@ -264,13 +264,13 @@ func TestSQLiteFilesystemRuntimeCoordinatorAcceptance(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("start SQLite-backed Coordinator: %v", err)
 	}
-	if err := runtime.CoordinatorStartupReady(ctx); err != nil {
+	if err := runtime.coordinatorStartupReady(ctx); err != nil {
 		t.Fatalf("SQLite Coordinator lease did not recover: %v", err)
 	}
-	if err := runtime.ActivateCoordinator(ctx); err != nil {
+	if err := runtime.activateCoordinator(ctx); err != nil {
 		t.Fatalf("activate SQLite Coordinator: %v", err)
 	}
-	client, err := runtime.NewWorkflowClient("engine.local")
+	client, err := runtime.newWorkflowClient("engine.local")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,19 +350,19 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start PostgreSQL+FS Core runtime: %v", err)
 	}
-	bootstrap, err := runtime.Authenticate(ctx, bootstrapSecret)
+	bootstrap, err := runtime.authenticate(ctx, bootstrapSecret)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
 	}
 	content := []byte("PostgreSQL database with local objects")
-	fileID, err := runtime.CreateFile(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "fs"},
+	fileID, err := runtime.createFile(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "fs"},
 		"application/octet-stream", int64(len(content)), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create FS-backed file: %v", err)
 	}
-	createdSession, err := runtime.CreateSession(ctx, bootstrapSecret, SessionPersistent)
+	createdSession, err := runtime.createSession(ctx, bootstrapSecret, SessionPersistent)
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatal(err)
@@ -385,11 +385,11 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	persistedSession, _, err := restarted.AuthenticateSession(ctx, createdSession.Token)
+	persistedSession, _, err := restarted.authenticateSession(ctx, createdSession.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, file, err := restarted.ReadFile(ctx, persistedSession, fileID)
+	body, file, err := restarted.readFile(ctx, persistedSession, fileID)
 	if err != nil {
 		t.Fatalf("read FS-backed file after restart: %v", err)
 	}
@@ -402,11 +402,10 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 
 func localStorageRuntimeConfig(databasePath string, objectStore ObjectStoreConfig) RuntimeConfig {
 	return RuntimeConfig{
-		Resources:     ResourceConfig{Total: 3, Critical: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:      DatabaseConfig{Type: DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
-		ObjectStore:   objectStore,
-		AccessGroups:  map[string]access.Level{"content": access.LevelWrite},
-		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
+		Resources:        ResourceConfig{Total: 3, Critical: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Database:         DatabaseConfig{Type: DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
+		ObjectStore:      objectStore,
+		AccessGroups:     map[string]access.Level{"content": access.LevelWrite},
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
 		EphemeralSessionCapacity: 1024, SessionRenewInterval: time.Minute, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
@@ -431,46 +430,46 @@ func TestSessionHandlesUseCurrentCredentialAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	manager, err := rt.Authenticate(ctx, secret)
+	manager, err := rt.authenticate(ctx, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, credential, err := rt.CreatePrincipalWithAccess(ctx, manager, "Session manager", nil, true, map[string]access.Level{"content": access.LevelRead})
+	id, credential, err := rt.createPrincipalWithAccess(ctx, manager, "Session manager", nil, true, map[string]access.Level{"content": access.LevelRead})
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, err := rt.ListCredentials(ctx, manager, id)
+	credentials, err := rt.listCredentials(ctx, manager, id)
 	if err != nil || len(credentials) != 1 {
 		t.Fatalf("credentials: %v", err)
 	}
 	var handles []Session
 	for _, mode := range []SessionMode{SessionPersistent, SessionEphemeral} {
-		created, err := rt.CreateSession(ctx, credential, mode)
+		created, err := rt.createSession(ctx, credential, mode)
 		if err != nil {
 			t.Fatal(err)
 		}
-		handle, _, err := rt.AuthenticateSession(ctx, created.Token)
+		handle, _, err := rt.authenticateSession(ctx, created.Token)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := rt.ListPrincipals(ctx, handle); err != nil {
+		if _, err := rt.listPrincipals(ctx, handle); err != nil {
 			t.Fatal(err)
 		}
 		handles = append(handles, handle)
 	}
-	if err := rt.SetPrincipalManagement(ctx, manager, id, false); err != nil {
+	if err := rt.setPrincipalManagement(ctx, manager, id, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, handle := range handles {
-		if _, err := rt.ListPrincipals(ctx, handle); !errors.Is(err, ErrForbidden) {
+		if _, err := rt.listPrincipals(ctx, handle); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("stale management permission: %v", err)
 		}
 	}
-	if err := rt.RevokeCredential(ctx, manager, credentials[0].ID); err != nil {
+	if err := rt.revokeCredential(ctx, manager, credentials[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, handle := range handles {
-		if _, err := rt.CurrentPrincipal(ctx, handle); !errors.Is(err, ErrUnauthorized) {
+		if _, err := rt.currentPrincipal(ctx, handle); !errors.Is(err, ErrUnauthorized) {
 			t.Fatalf("revoked credential handle: %v", err)
 		}
 	}

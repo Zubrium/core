@@ -82,10 +82,10 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 		{Name: "persistent", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}},
 		{Name: "ephemeral", Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}},
 	}}
-	if err = rt.Registry.Register(desc.ModuleID); err != nil {
+	if err = rt.Registry().Register(desc.ModuleID); err != nil {
 		t.Fatal(err)
 	}
-	store, err := rt.RegisterDataModule(desc)
+	store, err := rt.registerDataModule(desc)
 	if err != nil {
 		t.Fatal(err)
 	}

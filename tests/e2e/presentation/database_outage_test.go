@@ -141,11 +141,11 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 		t.Fatal("start:", err)
 	}
 	defer rt.Close()
-	session, err := rt.CreateSession(ctx, secret, SessionPersistent)
+	session, err := rt.createSession(ctx, secret, SessionPersistent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, _, err := rt.AuthenticateSession(ctx, session.Token)
+	handle, _, err := rt.authenticateSession(ctx, session.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,11 +153,11 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 	digest := sha256.Sum256([]byte(body))
 	key := uuid.NewString()
 	upload := func(callCtx context.Context) (string, error) {
-		return rt.CreateFileVerified(callCtx, handle, key, []string{"content"}, nil, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(body))
+		return rt.createFileVerified(callCtx, handle, key, []string{"content"}, nil, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(body))
 	}
 	proxy.setOffline(true)
 	outageCtx, stop := context.WithTimeout(ctx, 3*time.Second)
-	if _, _, err := rt.AuthenticateSession(outageCtx, session.Token); err == nil {
+	if _, _, err := rt.authenticateSession(outageCtx, session.Token); err == nil {
 		t.Error("session authenticated during database outage")
 	}
 	if _, err := upload(outageCtx); err == nil {
@@ -168,7 +168,7 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 	var recovered Session
 	for ctx.Err() == nil {
 		attempt, stop := context.WithTimeout(ctx, 2*time.Second)
-		recovered, _, err = rt.AuthenticateSession(attempt, session.Token)
+		recovered, _, err = rt.authenticateSession(attempt, session.Token)
 		stop()
 		if err == nil {
 			break
@@ -187,7 +187,7 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 	if err != nil || replay != id {
 		t.Fatalf("upload replay: %v", err)
 	}
-	stream, _, err := rt.ReadFile(ctx, handle, id)
+	stream, _, err := rt.readFile(ctx, handle, id)
 	if err != nil {
 		t.Fatal(err)
 	}

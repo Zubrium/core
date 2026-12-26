@@ -11,6 +11,7 @@ import (
 	"time"
 
 	appaccess "github.com/Zubrium/core/v2/application/access"
+	appcache "github.com/Zubrium/core/v2/application/cache"
 	"github.com/Zubrium/core/v2/domain/access"
 	"github.com/Zubrium/core/v2/infrastructure/cache"
 )
@@ -145,7 +146,36 @@ func (d *fakeDeleter) Delete(context.Context, access.Principal, string, int64) e
 	return d.err
 }
 
-func testService() (Service, *fakeMetadata, *fakeBytes, *fakeCreator, *fakeWriter, *fakeDeleter, *cache.Cache) {
+type testCacheAdapter struct{ metadata *fakeMetadata }
+
+func (a testCacheAdapter) AccessState(_ context.Context, _ string, _ string) (int64, int64, error) {
+	if a.metadata.groupErr != nil {
+		return 0, 0, a.metadata.groupErr
+	}
+	var epoch int64 = 1
+	for _, g := range a.metadata.assignments {
+		epoch = epoch*3 + int64(g.Level)
+	}
+	return epoch, a.metadata.object.Revision, nil
+}
+func (a testCacheAdapter) Revision(_ context.Context, _ string) (int64, error) {
+	return a.metadata.object.Revision, nil
+}
+func (a testCacheAdapter) Authorize(ctx context.Context, principal, id, action string) (appcache.Authorization, error) {
+	revision, groups, err := a.metadata.Authorize(ctx, principal, id, access.Action(action))
+	if err != nil {
+		return appcache.Authorization{}, err
+	}
+	epoch, _, err := a.AccessState(ctx, principal, id)
+	return appcache.Authorization{PrincipalID: principal, FileID: id, Action: action, Revision: revision, AccessEpoch: epoch, Groups: groups}, err
+}
+
+type testCacheObserver struct{}
+
+func (testCacheObserver) IncCounter(context.Context, string, float64, ...appcache.Label)       {}
+func (testCacheObserver) SetGauge(context.Context, string, float64, ...appcache.Label)         {}
+func (testCacheObserver) ObserveHistogram(context.Context, string, float64, ...appcache.Label) {}
+func testService() (Service, *fakeMetadata, *fakeBytes, *fakeCreator, *fakeWriter, *fakeDeleter, *appcache.Store) {
 	metadata := &fakeMetadata{
 		object:      Object{ID: "file-id", Key: "object-key", Groups: []string{"assets"}, Metadata: map[string]string{"name": "asset.txt"}, Revision: 3, Size: 3, ContentType: "text/plain", Ready: true, State: "ready"},
 		principal:   access.Principal{ID: "user-id", Active: true},
@@ -155,9 +185,16 @@ func testService() (Service, *fakeMetadata, *fakeBytes, *fakeCreator, *fakeWrite
 	creator := &fakeCreator{id: "new-file"}
 	writer := &fakeWriter{}
 	deleter := &fakeDeleter{}
-	byteCache := cache.NewByteBudget(1024, nil)
-	service := NewService(metadata, bytes, creator, writer, deleter, byteCache, 100, 128, 8, time.Minute)
-	return service, metadata, bytes, creator, writer, deleter, byteCache
+	adapter := testCacheAdapter{metadata}
+	store, err := appcache.NewStore(appcache.StoreConfig{BytesMaxBytes: 1024, MetadataMaxBytes: 4096, MaxObjectBytes: 8,
+		BytesTTL: time.Minute, MetadataTTL: time.Minute, Shards: 1, PromotionInterval: 1, CoalesceMaxWaiters: 8, CoalesceTimeout: time.Second,
+		AccessMaxEntries: 32, AccessMaxBytes: 4096, AccessTTL: time.Minute, InvalidationBatchSize: 32, InvalidationBatchWindow: time.Second,
+		Epoch: adapter, Observer: testCacheObserver{}, CacheFactory: cache.Factory{}})
+	if err != nil {
+		panic(err)
+	}
+	service := NewService(metadata, bytes, creator, writer, deleter, 100, 128, 8).WithAuthorizationCache(store, adapter)
+	return service, metadata, bytes, creator, writer, deleter, store
 }
 
 func TestCreateRequiresEveryConfiguredGroupAndPassesCopiedMetadata(t *testing.T) {
@@ -241,8 +278,10 @@ func TestReadRechecksDatabaseBeforeCacheAndStreamsLargeObjects(t *testing.T) {
 	if err != nil || string(data) != "abc" || object.ID != "file-id" || bytes.reads != 1 {
 		t.Fatalf("cache miss read: bytes=%q object=%+v reads=%d err=%v", data, object, bytes.reads, err)
 	}
-	if _, ok := byteCache.Get("file-id"); !ok {
+	if view, ok := byteCache.GetBytes(context.Background(), "file-id"); !ok {
 		t.Fatal("small object was not cached")
+	} else {
+		_ = view.Close()
 	}
 	body, _, err = service.Read(context.Background(), actor, "file-id")
 	if err != nil {
@@ -253,7 +292,7 @@ func TestReadRechecksDatabaseBeforeCacheAndStreamsLargeObjects(t *testing.T) {
 	if bytes.reads != 1 {
 		t.Fatal("cache hit read the object store again")
 	}
-	if metadata.finds != 1 || metadata.authorizations != 2 {
+	if metadata.finds != 1 || metadata.authorizations != 1 {
 		t.Fatalf("metadata cache missed or skipped database authorization: finds=%d authorizations=%d", metadata.finds, metadata.authorizations)
 	}
 	metadata.assignments[0].Level = access.LevelNone
@@ -314,29 +353,37 @@ func TestReadRejectsStoredLengthMismatchAndRangeValidatesBoundaries(t *testing.T
 func TestMutationsRequireWriteAndInvalidateByteCache(t *testing.T) {
 	service, metadata, _, _, writer, deleter, byteCache := testService()
 	actor := access.Principal{ID: "user-id", Active: true}
-	byteCache.Put("file-id", []byte("abc"), time.Minute)
+	seed := func() {
+		body, _, err := service.Read(context.Background(), actor, "file-id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = body.Close()
+	}
+	assertEmpty := func() {
+		if view, ok := byteCache.GetBytes(context.Background(), "file-id"); ok {
+			_ = view.Close()
+			t.Fatal("mutation did not invalidate bytes")
+		}
+	}
+	seed()
 	if err := service.Update(context.Background(), actor, "file-id", 3, map[string]string{"name": "renamed.txt"}); err != nil || writer.updates != 1 {
 		t.Fatalf("metadata update: %d %v", writer.updates, err)
 	}
-	if _, ok := byteCache.Get("file-id"); ok {
-		t.Fatal("metadata update did not invalidate local bytes")
-	}
-	byteCache.Put("file-id", []byte("abc"), time.Minute)
+	assertEmpty()
+	seed()
 	if err := service.AddToGroup(context.Background(), actor, "file-id", "archive", 3); err != nil || writer.adds != 1 {
 		t.Fatalf("add group: %d %v", writer.adds, err)
 	}
-	if _, ok := byteCache.Get("file-id"); ok {
-		t.Fatal("group update did not invalidate local bytes")
-	}
+	assertEmpty()
 	if err := service.RemoveFromGroup(context.Background(), actor, "file-id", "assets", 3); err != nil || writer.removes != 1 {
 		t.Fatalf("remove group: %d %v", writer.removes, err)
 	}
+	seed()
 	if err := service.Delete(context.Background(), actor, "file-id", 3); err != nil || deleter.calls != 1 {
 		t.Fatalf("delete: %d %v", deleter.calls, err)
 	}
-	if _, ok := byteCache.Get("file-id"); ok {
-		t.Fatal("delete did not invalidate local bytes")
-	}
+	assertEmpty()
 	metadata.assignments[0].Level = access.LevelRead
 	if err := service.Update(context.Background(), actor, "file-id", 3, map[string]string{"name": "denied.txt"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("read access allowed update: %v", err)

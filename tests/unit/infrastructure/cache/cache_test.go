@@ -10,7 +10,7 @@ import (
 )
 
 func TestGetReturnsCopiesOfCachedBytes(t *testing.T) {
-	cache := New(4, 64, nil)
+	cache := NewSharded(1, 4, 64, 1, nil)
 	input := []byte("asset")
 	cache.Put("file", input, time.Minute)
 	input[0] = 'X'
@@ -27,7 +27,7 @@ func TestGetReturnsCopiesOfCachedBytes(t *testing.T) {
 
 func TestExpiredEntriesAreNeverReturned(t *testing.T) {
 	now := time.Unix(100, 0)
-	cache := New(4, 64, func() time.Time { return now })
+	cache := NewSharded(1, 4, 64, 1, func() time.Time { return now })
 	cache.Put("file", []byte("asset"), time.Second)
 	if _, ok := cache.Get("file"); !ok {
 		t.Fatal("live entry missed")
@@ -39,7 +39,7 @@ func TestExpiredEntriesAreNeverReturned(t *testing.T) {
 }
 
 func TestCapacityEvictsLeastRecentlyUsedEntry(t *testing.T) {
-	cache := New(2, 64, nil)
+	cache := NewSharded(1, 2, 64, 1, nil)
 	cache.Put("a", []byte("one"), time.Minute)
 	cache.Put("b", []byte("two"), time.Minute)
 	if _, ok := cache.Get("a"); !ok {
@@ -58,7 +58,7 @@ func TestCapacityEvictsLeastRecentlyUsedEntry(t *testing.T) {
 }
 
 func TestByteLimitEvictsUntilEntriesFit(t *testing.T) {
-	cache := New(10, 12, nil)
+	cache := NewSharded(1, 10, 12, 1, nil)
 	cache.Put("a", []byte("1234"), time.Minute) // 5 bytes
 	cache.Put("b", []byte("5678"), time.Minute) // 5 bytes
 	cache.Put("c", []byte("90ab"), time.Minute) // 5 bytes
@@ -74,7 +74,7 @@ func TestByteLimitEvictsUntilEntriesFit(t *testing.T) {
 }
 
 func TestInvalidOrOversizedEntriesAreNotCached(t *testing.T) {
-	cache := New(2, 8, nil)
+	cache := NewSharded(1, 2, 8, 1, nil)
 	cache.Put("", []byte("x"), time.Minute)
 	cache.Put("zero-ttl", []byte("x"), 0)
 	cache.Put("negative-ttl", []byte("x"), -time.Second)
@@ -88,7 +88,7 @@ func TestInvalidOrOversizedEntriesAreNotCached(t *testing.T) {
 }
 
 func TestDeleteRemovesCachedEntry(t *testing.T) {
-	cache := New(1, 64, nil)
+	cache := NewSharded(1, 1, 64, 1, nil)
 	cache.Put("file", []byte("asset"), time.Minute)
 	cache.Delete("file")
 	if _, ok := cache.Get("file"); ok {
@@ -98,7 +98,7 @@ func TestDeleteRemovesCachedEntry(t *testing.T) {
 }
 
 func TestByteBudgetUsesBytesWithoutEntryCountLimitAndCanClear(t *testing.T) {
-	cache := NewByteBudget(24, nil)
+	cache := NewSharded(1, 0, 24, 1, nil)
 	for _, key := range []string{"a", "b", "c", "d", "e"} {
 		cache.Put(key, []byte("x"), time.Minute)
 	}
@@ -116,7 +116,7 @@ func TestByteBudgetUsesBytesWithoutEntryCountLimitAndCanClear(t *testing.T) {
 }
 
 func TestConcurrentCacheOperationsRemainSafe(t *testing.T) {
-	cache := New(64, 1<<16, nil)
+	cache := NewSharded(1, 64, 1<<16, 1, nil)
 	const goroutines, iterations = 12, 500
 	var group sync.WaitGroup
 	for worker := 0; worker < goroutines; worker++ {
@@ -136,4 +136,24 @@ func TestConcurrentCacheOperationsRemainSafe(t *testing.T) {
 		}(worker)
 	}
 	group.Wait()
+}
+
+func TestAdmissionRejectsPinnedBudget(t *testing.T) {
+	c := NewSharded(2, 0, 10, 1, nil)
+	c.Put("a", []byte("123456789"), time.Minute)
+	view, ok := c.GetView("a")
+	if !ok {
+		t.Fatal("missing initial entry")
+	}
+	if c.CanStore("b", 1) {
+		t.Fatal("pinned buffer exceeded budget")
+	}
+	c.Delete("a")
+	if c.CanStore("b", 1) {
+		t.Fatal("evicted pinned buffer was not charged")
+	}
+	_ = view.Close()
+	if !c.CanStore("b", 1) {
+		t.Fatal("released buffer still charged")
+	}
 }

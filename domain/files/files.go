@@ -87,12 +87,6 @@ type Deleter interface {
 	Delete(context.Context, access.Principal, string, int64) error
 }
 
-type ByteCache interface {
-	Get(string) ([]byte, bool)
-	Put(string, []byte, time.Duration)
-	Delete(string)
-}
-
 // FileIndexRepository persists search sets and applies their group policy in
 // the same transaction as each membership or metadata change.
 type FileIndexRepository interface {

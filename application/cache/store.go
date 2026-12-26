@@ -179,6 +179,12 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 	return store, nil
 }
 
+// CanCacheBytes checks the current budget before the source is buffered.
+// PutBytes still rechecks admission when concurrent readers change the budget.
+func (s *Store) CanCacheBytes(fileID string, size int64) bool {
+	return size > 0 && size <= int64(s.cfg.MaxObjectBytes) && s.bytes.CanStore(fileID, int(size))
+}
+
 // MaxObjectBytes exposes the explicit byte-object ceiling to the warm-up
 // runner so oversized objects are never buffered into the byte cache.
 func (s *Store) MaxObjectBytes() int { return s.cfg.MaxObjectBytes }

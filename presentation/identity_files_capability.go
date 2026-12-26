@@ -9,6 +9,7 @@ import (
 // only its opaque session and public principal summary.
 type IdentityCapability interface {
 	Authenticate(context.Context, string) (Session, Principal, error)
+	CurrentPrincipal(context.Context, Session) (Principal, error)
 }
 
 // FilesCapability exposes authorized file and FileSet operations without
@@ -71,7 +72,7 @@ func (c *filesCapability) CreateFile(ctx context.Context, session Session, reque
 	if err != nil {
 		return "", err
 	}
-	return r.CreateFile(ctx, session, requestKey, groups, metadata, contentType, size, body)
+	return r.createFile(ctx, session, requestKey, groups, metadata, contentType, size, body)
 }
 
 func (c *filesCapability) CreateFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
@@ -79,7 +80,7 @@ func (c *filesCapability) CreateFileVerified(ctx context.Context, session Sessio
 	if err != nil {
 		return "", err
 	}
-	return r.CreateFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, checksum, body)
+	return r.createFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, checksum, body)
 }
 
 func (c *filesCapability) ReadFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {
@@ -87,7 +88,7 @@ func (c *filesCapability) ReadFile(ctx context.Context, session Session, id stri
 	if err != nil {
 		return nil, File{}, err
 	}
-	return r.ReadFile(ctx, session, id)
+	return r.readFile(ctx, session, id)
 }
 
 func (c *filesCapability) ReadFileRange(ctx context.Context, session Session, id string, start, end int64) (io.ReadCloser, File, error) {
@@ -95,7 +96,7 @@ func (c *filesCapability) ReadFileRange(ctx context.Context, session Session, id
 	if err != nil {
 		return nil, File{}, err
 	}
-	return r.ReadFileRange(ctx, session, id, start, end)
+	return r.readFileRange(ctx, session, id, start, end)
 }
 
 func (c *filesCapability) StatFile(ctx context.Context, session Session, id string) (File, error) {
@@ -103,7 +104,7 @@ func (c *filesCapability) StatFile(ctx context.Context, session Session, id stri
 	if err != nil {
 		return File{}, err
 	}
-	return r.StatFile(ctx, session, id)
+	return r.statFile(ctx, session, id)
 }
 
 func (c *filesCapability) SearchFiles(ctx context.Context, session Session, query, group, cursor, setID string, limit int) ([]File, string, error) {
@@ -111,7 +112,7 @@ func (c *filesCapability) SearchFiles(ctx context.Context, session Session, quer
 	if err != nil {
 		return nil, "", err
 	}
-	return r.SearchFiles(ctx, session, query, group, cursor, setID, limit)
+	return r.searchFiles(ctx, session, query, group, cursor, setID, limit)
 }
 
 func (c *filesCapability) UpdateFileWithContentType(ctx context.Context, session Session, id string, expected int64, metadata map[string]string, contentType string) error {
@@ -131,7 +132,7 @@ func (c *filesCapability) AddFileToGroup(ctx context.Context, session Session, i
 	if err != nil {
 		return err
 	}
-	return r.AddFileToGroup(ctx, session, id, group, expected)
+	return r.addFileToGroup(ctx, session, id, group, expected)
 }
 
 func (c *filesCapability) RemoveFileFromGroup(ctx context.Context, session Session, id, group string, expected int64) error {
@@ -139,7 +140,7 @@ func (c *filesCapability) RemoveFileFromGroup(ctx context.Context, session Sessi
 	if err != nil {
 		return err
 	}
-	return r.RemoveFileFromGroup(ctx, session, id, group, expected)
+	return r.removeFileFromGroup(ctx, session, id, group, expected)
 }
 
 func (c *filesCapability) DeleteFile(ctx context.Context, session Session, id string, expected int64) error {
@@ -147,7 +148,7 @@ func (c *filesCapability) DeleteFile(ctx context.Context, session Session, id st
 	if err != nil {
 		return err
 	}
-	return r.DeleteFile(ctx, session, id, expected)
+	return r.deleteFile(ctx, session, id, expected)
 }
 
 func (c *filesCapability) CreateManagedFileSet(ctx context.Context, session Session, namespace, name, managementGroup string) (FileSet, error) {
@@ -155,7 +156,7 @@ func (c *filesCapability) CreateManagedFileSet(ctx context.Context, session Sess
 	if err != nil {
 		return FileSet{}, err
 	}
-	return r.CreateManagedFileSet(ctx, session, namespace, name, managementGroup)
+	return r.createManagedFileSet(ctx, session, namespace, name, managementGroup)
 }
 
 func (c *filesCapability) GetManagedFileSet(ctx context.Context, session Session, id string) (FileSet, error) {
@@ -163,7 +164,7 @@ func (c *filesCapability) GetManagedFileSet(ctx context.Context, session Session
 	if err != nil {
 		return FileSet{}, err
 	}
-	return r.GetManagedFileSet(ctx, session, id)
+	return r.getManagedFileSet(ctx, session, id)
 }
 
 func (c *filesCapability) UpdateManagedFileSet(ctx context.Context, session Session, id string, expected int64, name string) (FileSet, error) {
@@ -171,7 +172,7 @@ func (c *filesCapability) UpdateManagedFileSet(ctx context.Context, session Sess
 	if err != nil {
 		return FileSet{}, err
 	}
-	return r.UpdateManagedFileSet(ctx, session, id, expected, name)
+	return r.updateManagedFileSet(ctx, session, id, expected, name)
 }
 
 func (c *filesCapability) DeleteManagedFileSet(ctx context.Context, session Session, id string, expected int64) error {
@@ -179,7 +180,7 @@ func (c *filesCapability) DeleteManagedFileSet(ctx context.Context, session Sess
 	if err != nil {
 		return err
 	}
-	return r.DeleteManagedFileSet(ctx, session, id, expected)
+	return r.deleteManagedFileSet(ctx, session, id, expected)
 }
 
 func (c *filesCapability) AddFileToManagedSet(ctx context.Context, session Session, setID, fileID string, expected int64) (FileSet, error) {
@@ -187,7 +188,7 @@ func (c *filesCapability) AddFileToManagedSet(ctx context.Context, session Sessi
 	if err != nil {
 		return FileSet{}, err
 	}
-	return r.AddFileToManagedSet(ctx, session, setID, fileID, expected)
+	return r.addFileToManagedSet(ctx, session, setID, fileID, expected)
 }
 
 func (c *filesCapability) RemoveFileFromManagedSet(ctx context.Context, session Session, setID, fileID string, expected int64) (FileSet, error) {
@@ -195,7 +196,7 @@ func (c *filesCapability) RemoveFileFromManagedSet(ctx context.Context, session 
 	if err != nil {
 		return FileSet{}, err
 	}
-	return r.RemoveFileFromManagedSet(ctx, session, setID, fileID, expected)
+	return r.removeFileFromManagedSet(ctx, session, setID, fileID, expected)
 }
 
 func (c *filesCapability) ListManagedFileSets(ctx context.Context, session Session, namespace, query, cursor string, limit int) ([]FileSet, string, error) {
@@ -203,7 +204,7 @@ func (c *filesCapability) ListManagedFileSets(ctx context.Context, session Sessi
 	if err != nil {
 		return nil, "", err
 	}
-	return r.ListManagedFileSets(ctx, session, namespace, query, cursor, limit)
+	return r.listManagedFileSets(ctx, session, namespace, query, cursor, limit)
 }
 
 func (c *filesCapability) ListFileSet(ctx context.Context, session Session, setID, cursor string, limit int) ([]File, string, error) {
@@ -211,8 +212,15 @@ func (c *filesCapability) ListFileSet(ctx context.Context, session Session, setI
 	if err != nil {
 		return nil, "", err
 	}
-	return r.ListFileSet(ctx, session, setID, cursor, limit)
+	return r.listFileSet(ctx, session, setID, cursor, limit)
 }
 
 var _ IdentityCapability = (*identityCapability)(nil)
 var _ FilesCapability = (*filesCapability)(nil)
+
+func (c *identityCapability) CurrentPrincipal(ctx context.Context, session Session) (Principal, error) {
+	if c == nil || c.runtime == nil {
+		return Principal{}, ErrUnavailable
+	}
+	return c.runtime.currentPrincipal(ctx, session)
+}
