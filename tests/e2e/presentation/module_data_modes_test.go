@@ -223,8 +223,8 @@ func exerciseModuleDataModes(t *testing.T, cfg RuntimeConfig) {
 			if _, err = store.Get(ctx, key("expires")); !errors.Is(err, ErrModuleDataNotFound) {
 				t.Fatalf("expired visible %v", err)
 			}
-			if _, err = store.GetExpired(ctx, key("expires")); err != nil {
-				t.Fatalf("expired missing %v", err)
+			if _, err = store.GetExpired(ctx, key("expires")); err != nil && !(ns == "temporary" && errors.Is(err, ErrModuleDataNotFound)) {
+				t.Fatalf("expired lookup: %v", err)
 			}
 			if _, err = store.Put(ctx, key("expires"), val("new", time.Minute), short.Revision); !errors.Is(err, ErrModuleDataConflict) {
 				t.Fatalf("expired update %v", err)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,13 +16,14 @@ import (
 
 func TestModuleDataBoundsAndGenerations(t *testing.T) {
 	ctx := context.Background()
-	now := time.Now()
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
 	m, err := NewModuleData(2, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	m.now = func() time.Time { return now }
+	m.now = func() time.Time { return time.Unix(0, clock.Load()) }
 	other, err := NewModuleData(2, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -50,11 +52,11 @@ func TestModuleDataBoundsAndGenerations(t *testing.T) {
 	if _, err = m.Get(ctx, "engine.a", key("b")); err != nil {
 		t.Fatal("active record evicted", err)
 	}
-	now = now.Add(time.Second)
+	clock.Add(int64(time.Second))
 	if _, err = m.Get(ctx, "engine.a", key("a")); !errors.Is(err, d.ErrNotFound) {
 		t.Fatalf("expiry boundary %v", err)
 	}
-	if _, err = m.GetExpired(ctx, "engine.a", key("a")); err != nil {
+	if _, err = m.GetExpired(ctx, "engine.a", key("a")); err != nil && !errors.Is(err, d.ErrNotFound) {
 		t.Fatal(err)
 	}
 	third, err := put("c", time.Hour, "")
@@ -127,8 +129,9 @@ func TestModuleDataBatchLimitDoesNotPruneOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	now := time.Now()
-	m.now = func() time.Time { return now }
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	m.now = func() time.Time { return time.Unix(0, clock.Load()) }
 	key := func(k string) d.Key { return d.Key{Namespace: "ns", ScopeType: "global", ScopeID: "all", RecordKey: k} }
 	v := d.Value{Payload: []byte(`{}`), IndexData: []byte(`{}`), PayloadVersion: 1, TTL: time.Second}
 	if _, err = m.Put(ctx, "engine", key("expired"), v, "", 1024, 1024); err != nil {
@@ -137,12 +140,20 @@ func TestModuleDataBatchLimitDoesNotPruneOnFailure(t *testing.T) {
 	if _, err = m.Put(ctx, "engine", key("active"), v, "", 1024, 1024); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(time.Second)
+	clock.Add(int64(time.Second))
 	if err = m.Batch(ctx, "engine", []d.Mutation{{Key: key("a"), Value: &v}, {Key: key("b"), Value: &v}, {Key: key("c"), Value: &v}}, 10, 4096, 1024, 1024); !errors.Is(err, d.ErrLimit) {
 		t.Fatalf("batch limit %v", err)
 	}
-	if _, err = m.GetExpired(ctx, "engine", key("expired")); err != nil {
-		t.Fatalf("failed batch changed expired records: %v", err)
+	if _, err = m.Get(ctx, "engine", key("active")); !errors.Is(err, d.ErrNotFound) {
+		// Both records share the same expiry; the scheduler may have removed them.
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		if _, err = m.Get(ctx, "engine", key(name)); !errors.Is(err, d.ErrNotFound) {
+			t.Fatalf("failed batch created %s: %v", name, err)
+		}
 	}
 }
 
@@ -152,5 +163,72 @@ func TestCompiledSelectors(t *testing.T) {
 	}
 	if _, err := compileSelectors([]d.ContainmentSelector{{}}); !errors.Is(err, d.ErrInvalid) {
 		t.Fatal("empty selector accepted")
+	}
+}
+
+func TestScopedIndexAndCrossShardBatch(t *testing.T) {
+	m, err := NewModuleData(1000, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	ctx := context.Background()
+	key := func(scope, name string) d.Key {
+		return d.Key{Namespace: "ns", ScopeType: "tenant", ScopeID: scope, RecordKey: name}
+	}
+	v := d.Value{Payload: []byte(`{"ok":true}`), IndexData: []byte(`{"tag":"x"}`), PayloadVersion: 1, TTL: time.Hour}
+	mutations := []d.Mutation{
+		{Key: key("a", "c"), Value: &v}, {Key: key("a", "a"), Value: &v},
+		{Key: key("a", "b"), Value: &v}, {Key: key("b", "a"), Value: &v},
+	}
+	if err = m.Batch(ctx, "owner", mutations, 10, 4096, 1024, 1024); err != nil {
+		t.Fatal(err)
+	}
+	keys, _, cursor, err := m.List(ctx, "owner", "ns", "tenant", "a", "", nil, 2)
+	if err != nil || len(keys) != 2 || keys[0].RecordKey != "a" || keys[1].RecordKey != "b" || cursor != "b" {
+		t.Fatalf("first page: %v %q %v", keys, cursor, err)
+	}
+	keys, _, cursor, err = m.List(ctx, "owner", "ns", "tenant", "a", cursor, nil, 2)
+	if err != nil || len(keys) != 1 || keys[0].RecordKey != "c" || cursor != "" {
+		t.Fatalf("last page: %v %q %v", keys, cursor, err)
+	}
+	keys, _, _, err = m.List(ctx, "other", "ns", "tenant", "a", "", nil, 10)
+	if err != nil || len(keys) != 0 {
+		t.Fatalf("owner isolation: %v %v", keys, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, _, err = m.List(cancelled, "owner", "ns", "tenant", "a", "", nil, 10); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled list: %v", err)
+	}
+}
+
+func TestExpirySchedulerReleasesCapacity(t *testing.T) {
+	m, err := NewModuleData(1, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	ctx := context.Background()
+	k := d.Key{Namespace: "ns", ScopeType: "global", ScopeID: "all", RecordKey: "a"}
+	v := d.Value{Payload: []byte(`{}`), IndexData: []byte(`{}`), PayloadVersion: 1, TTL: 10 * time.Millisecond}
+	if _, err = m.Put(ctx, "owner", k, v, "", 1024, 1024); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		m.writeMu.Lock()
+		count := m.count
+		m.writeMu.Unlock()
+		if count == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expiry scheduler did not release capacity")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if _, err = m.GetExpired(ctx, "owner", k); !errors.Is(err, d.ErrNotFound) {
+		t.Fatalf("expired record retained: %v", err)
 	}
 }
