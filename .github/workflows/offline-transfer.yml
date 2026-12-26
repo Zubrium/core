@@ -60,7 +60,7 @@ jobs:
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
           export TEST_ATLAS_BINARY="$RUNNER_TEMP/atlas"
-          export TEST_CORE_TRANSFER_RUN_ID="$(printf '%x%x' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")"
+          export TEST_CORE_TRANSFER_RUN_ID="$(printf '%s' "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-16)"
           python3 tests/run.py e2e --verbose --run '^TestOfflineTransferMatrix$'
       - name: Install pinned MinIO
         run: |
