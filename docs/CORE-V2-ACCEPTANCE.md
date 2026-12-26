@@ -35,6 +35,26 @@ The old SQLite baseline failed at 50 RPS on CI. The paired comparison at 10 RPS 
 | sqlite-minio | 10 | 49.02 | 17.767 | 108.305 | 47.909 |
 | postgres-minio | 50 | 35.659 | 22.429 | 94.9 | 25.1 |
 
+## RC.3 two-hour endurance
+
+[Run 51973890905](https://github.com/Zubrium/core/actions/runs/51973890905).
+Latency in ms from summary.json. Heap (bytes) and goroutines are medians
+of metrics.jsonl samples 601–1200 and the final 600 samples (about 20 min
+per window). Queue is the largest observed queued task count.
+
+| Backend | Offered RPS | Requests | p95 | p99 | Heap start → end | Goroutines start → end | Queue |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite/FS | 80 | 575942 | 15 | 20 | 3332552 → 3325716 | 55 → 55 | 1 |
+| SQLite/MinIO | 80 | 575925 | 27 | 38 | 3412028 → 3420332 | 59 → 59 | 1 |
+| PostgreSQL/FS | 80 | 575915 | 18 | 22 | 4245912 → 4465524 | 56 → 56 | 1 |
+| PostgreSQL/MinIO | 240 | 1722786 | 38 | 177 | 5152728 → 5142828 | 92 → 94 | 3 |
+| MariaDB/FS | 80 | 575890 | 50 | 84 | 3390060 → 3508316 | 60 → 60 | 2 |
+| MariaDB/MinIO | 80 | 575939 | 26 | 29 | 3530428 → 3461164 | 64 → 63 | 1 |
+
+All six profiles recorded zero request and runtime errors. Final submitted
+and completed workflow counts matched. No expired running leases appeared
+in the database samples. Sampling can miss transient events between reads.
+
 ## Earlier RC.2 local diagnostic comparison
 
 macOS arm64, Go 1.26.4, `GOMAXPROCS=2`, SQLite/FS, 50 offered RPS,
