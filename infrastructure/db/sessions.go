@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Zubrium/core/application/resource"
 	"github.com/Zubrium/core/domain/access"
 	"github.com/google/uuid"
 )
@@ -81,6 +82,7 @@ func AuthenticateSession(ctx context.Context, pool Pool, sessionHash []byte, now
 	if now.Before(session.LastSeenAt.Add(renewInterval)) {
 		return session, nil
 	}
+	ctx = resource.WithClass(ctx, resource.Critical)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return access.CredentialSession{}, err

@@ -74,6 +74,7 @@ func TestCacheStoreWiringInjectsDeployedObserver(t *testing.T) {
 
 func validCacheEnabledRuntimeConfig(observer appcache.Observer) RuntimeConfig {
 	return RuntimeConfig{
+		Resources: ResourceConfig{Total: 3, Critical: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database: DatabaseConfig{
 			Type:           DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",

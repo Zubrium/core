@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/application/resource"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,11 @@ func (p sqlitePool) Exec(ctx context.Context, query string, args ...any) (Comman
 	if err != nil {
 		return nil, err
 	}
+	release, err := p.database.acquireWriter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return sqliteGORMExec(ctx, p.database.orm, rewritten, bound...)
 }
 
@@ -130,6 +136,16 @@ func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {
 	}
 	wait, cancel := context.WithTimeout(ctx, d.busyTimeout)
 	defer cancel()
+	if d.writerManager != nil {
+		release, err := d.writerManager.Acquire(wait, resource.ClassOf(ctx))
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("%w: %w", ErrBusy, err)
+		}
+		return release, nil
+	}
 	select {
 	case d.writerGate <- struct{}{}:
 		return func() { <-d.writerGate }, nil
@@ -297,6 +313,11 @@ func (c *sqliteConn) Exec(ctx context.Context, query string, args ...any) (Comma
 	if err != nil {
 		return nil, err
 	}
+	release, err := c.database.acquireWriter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	return sqliteGORMExec(ctx, c.orm, rewritten, bound...)
 }
 

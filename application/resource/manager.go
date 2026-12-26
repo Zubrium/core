@@ -1,0 +1,248 @@
+// Package resource bounds Core work across priority classes.
+package resource
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+var (
+	ErrInvalid    = errors.New("invalid resource configuration")
+	ErrOverloaded = errors.New("core resource queue is full or timed out")
+	ErrClosed     = errors.New("core resource manager is closed")
+)
+
+type Class uint8
+
+const (
+	Critical Class = iota
+	Interactive
+	Background
+	classCount
+)
+
+// Lane bounds active work and waiting requests. Reserved slots cannot be used
+// by other classes. All remaining slots are shared.
+type Lane struct {
+	MaxConcurrent int
+	Reserved      int
+	Queue         int
+	Wait          time.Duration
+}
+type Config struct {
+	Total                             int
+	Critical, Interactive, Background Lane
+}
+type waiter struct {
+	ready   chan struct{}
+	granted bool
+}
+type Manager struct {
+	mu                sync.Mutex
+	lanes             [classCount]Lane
+	active            [classCount]int
+	queues            [classCount][]*waiter
+	total, used, turn int
+	closed            bool
+}
+
+// Critical and interactive work receive more turns for shared capacity.
+// Background work retains its reservation and a turn in every cycle.
+var schedule = [...]Class{Critical, Interactive, Critical, Background, Interactive}
+
+func New(cfg Config) (*Manager, error) {
+	lanes := [classCount]Lane{cfg.Critical, cfg.Interactive, cfg.Background}
+	if cfg.Total < 1 {
+		return nil, ErrInvalid
+	}
+	reserved := 0
+	for _, l := range lanes {
+		if l.MaxConcurrent < 1 || l.MaxConcurrent > cfg.Total || l.Reserved < 0 || l.Reserved > l.MaxConcurrent ||
+			l.Queue < 0 || l.Wait <= 0 || l.Reserved > cfg.Total-reserved {
+			return nil, ErrInvalid
+		}
+		reserved += l.Reserved
+	}
+	if cfg.Critical.Reserved < 1 || cfg.Interactive.Reserved < 1 ||
+		(cfg.Background.Reserved == 0 && reserved == cfg.Total) {
+		return nil, ErrInvalid
+	}
+	return &Manager{lanes: lanes, total: cfg.Total}, nil
+}
+
+func (m *Manager) eligible(c Class) bool {
+	if m.used >= m.total || m.active[c] >= m.lanes[c].MaxConcurrent {
+		return false
+	}
+	free := m.total - m.used - 1
+	for other := Class(0); other < classCount; other++ {
+		if other != c && m.active[other] < m.lanes[other].Reserved {
+			free -= m.lanes[other].Reserved - m.active[other]
+		}
+	}
+	return free >= 0
+}
+
+// dispatch grants queued requests in weighted round-robin order.
+func (m *Manager) dispatch() {
+	for {
+		found := false
+		for n := 0; n < len(schedule); n++ {
+			c := schedule[m.turn]
+			m.turn = (m.turn + 1) % len(schedule)
+			if len(m.queues[c]) == 0 || !m.eligible(c) {
+				continue
+			}
+			w := m.queues[c][0]
+			m.queues[c][0] = nil
+			m.queues[c] = m.queues[c][1:]
+			m.active[c]++
+			m.used++
+			w.granted = true
+			close(w.ready)
+			found = true
+			break
+		}
+		if !found {
+			return
+		}
+	}
+}
+func (m *Manager) release(c Class) {
+	m.mu.Lock()
+	m.active[c]--
+	m.used--
+	if !m.closed {
+		m.dispatch()
+	}
+	m.mu.Unlock()
+}
+func (m *Manager) lease(c Class) func() {
+	var once sync.Once
+	return func() { once.Do(func() { m.release(c) }) }
+}
+
+func (m *Manager) Acquire(ctx context.Context, c Class) (func(), error) {
+	if m == nil || ctx == nil || c >= classCount {
+		return nil, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return nil, ErrClosed
+	}
+	m.dispatch()
+	if len(m.queues[c]) == 0 && m.eligible(c) {
+		m.active[c]++
+		m.used++
+		m.mu.Unlock()
+		return m.lease(c), nil
+	}
+	if len(m.queues[c]) >= m.lanes[c].Queue {
+		m.mu.Unlock()
+		return nil, ErrOverloaded
+	}
+	w := &waiter{ready: make(chan struct{})}
+	m.queues[c] = append(m.queues[c], w)
+	m.dispatch()
+	timeout := m.lanes[c].Wait
+	m.mu.Unlock()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	var failure error
+	select {
+	case <-w.ready:
+	case <-ctx.Done():
+		failure = ctx.Err()
+	case <-timer.C:
+		failure = ErrOverloaded
+	}
+	m.mu.Lock()
+	if w.granted {
+		if failure != nil {
+			m.active[c]--
+			m.used--
+			if !m.closed {
+				m.dispatch()
+			}
+			m.mu.Unlock()
+			return nil, failure
+		}
+		m.mu.Unlock()
+		return m.lease(c), nil
+	}
+	// A shutdown closes the channel without granting the request.
+	for i, queued := range m.queues[c] {
+		if queued == w {
+			copy(m.queues[c][i:], m.queues[c][i+1:])
+			m.queues[c][len(m.queues[c])-1] = nil
+			m.queues[c] = m.queues[c][:len(m.queues[c])-1]
+			break
+		}
+	}
+	if m.closed {
+		failure = ErrClosed
+	}
+	m.mu.Unlock()
+	if failure == nil {
+		failure = ErrClosed
+	}
+	return nil, failure
+}
+
+// Close rejects new work and wakes all queued callers. Existing leases can
+// still be released safely.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return
+	}
+	m.closed = true
+	for c := range m.queues {
+		for _, w := range m.queues[c] {
+			close(w.ready)
+		}
+		m.queues[c] = nil
+	}
+}
+
+type classKey struct{}
+
+// WithClass labels an internal operation before it reaches the resource gate.
+func WithClass(ctx context.Context, class Class) context.Context {
+	if ctx == nil {
+		return nil
+	}
+	return context.WithValue(ctx, classKey{}, class)
+}
+func ClassOf(ctx context.Context) Class {
+	if ctx != nil {
+		if c, ok := ctx.Value(classKey{}).(Class); ok {
+			return c
+		}
+	}
+	return Interactive
+}
+
+// NewSerial uses the configured queue and wait bounds for a single
+// non-preemptible writer. The weighted scheduler selects the next writer.
+func NewSerial(cfg Config) (*Manager, error) {
+	if _, err := New(cfg); err != nil {
+		return nil, err
+	}
+	lanes := [classCount]Lane{cfg.Critical, cfg.Interactive, cfg.Background}
+	for i := range lanes {
+		lanes[i].MaxConcurrent = 1
+		lanes[i].Reserved = 0
+	}
+	return &Manager{lanes: lanes, total: 1}, nil
+}

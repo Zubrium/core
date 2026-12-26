@@ -13,6 +13,7 @@ import (
 	appcoord "github.com/Zubrium/core/application/coordination"
 	appidentity "github.com/Zubrium/core/application/identity"
 	appmaintenance "github.com/Zubrium/core/application/maintenance"
+	"github.com/Zubrium/core/application/resource"
 	"github.com/Zubrium/core/application/storage"
 	"github.com/Zubrium/core/domain/access"
 	"github.com/Zubrium/core/domain/data"
@@ -24,16 +25,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// StorageConcurrencyRuntime carries the explicit process-local read and
-// authorization limits applied before any repository call reaches pgxpool.
-type StorageConcurrencyRuntime struct {
-	Enabled                     bool
-	MaxConcurrentReads          int
-	MaxConcurrentAuthorizations int
-	OperationTimeout            time.Duration
-}
+// ResourceConfig and ResourceLane configure the shared SQL admission budget.
+type ResourceConfig = resource.Config
+type ResourceLane = resource.Lane
 
 type RuntimeConfig struct {
+	Resources                ResourceConfig
 	Database                 DatabaseConfig
 	MigrationDatabaseURL     string
 	ObjectStore              ObjectStoreConfig
@@ -54,7 +51,6 @@ type RuntimeConfig struct {
 	CacheStore               appcache.StoreConfig
 	CacheObserver            appcache.Observer
 	Warmup                   appcache.Config
-	StorageConcurrency       StorageConcurrencyRuntime
 	MaxMetadataBytes         int64
 	MaxObjectBytes           int64
 	MaxCachedObjectBytes     int64
@@ -212,6 +208,8 @@ type S3Config struct {
 }
 
 type Runtime struct {
+	resources                  *resource.Manager
+	writerResources            *resource.Manager
 	database                   db.Pool
 	pgDatabase                 *pgxpool.Pool
 	sqliteDatabase             *db.SQLiteDatabase
@@ -290,9 +288,27 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	resources, err := resource.New(cfg.Resources)
+	if err != nil {
+		_ = database.Close()
+		return nil, "", err
+	}
+	var writerResources *resource.Manager
+	if sqliteDatabase != nil {
+		writerResources, err = resource.NewSerial(cfg.Resources)
+		if err != nil {
+			resources.Close()
+			_ = database.Close()
+			return nil, "", err
+		}
+		sqliteDatabase.SetWriterAdmission(writerResources)
+	}
+	database = db.LimitedPool{Pool: database, Manager: resources}
 	failed := true
 	defer func() {
 		if failed {
+			resources.Close()
+			writerResources.Close()
 			_ = database.Close()
 		}
 	}()
@@ -345,12 +361,6 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 			return nil, "", fmt.Errorf("warm Core caches: %w", runErr)
 		}
 	}
-	if cfg.StorageConcurrency.Enabled {
-		files = files.WithConcurrency(
-			cfg.StorageConcurrency.MaxConcurrentReads,
-			cfg.StorageConcurrency.MaxConcurrentAuthorizations,
-			cfg.StorageConcurrency.OperationTimeout, cfg.CacheObserver)
-	}
 
 	fileIndex := storage.NewIndexService(db.FileIndexRepository{Pool: database})
 	staging := storage.NewStagingService(db.StagingRepository{Pool: database, Store: objects, MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
@@ -371,6 +381,7 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	}
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
+		resources: resources, writerResources: writerResources,
 		database: database, pgDatabase: pool, sqliteDatabase: sqliteDatabase, mariaDatabase: mariaDatabase, objects: objects, files: files, fileIndex: fileIndex, staging: staging,
 		moduleDataRepository: moduleDataRepository, moduleDataMemory: moduleDataMemory,
 		identities: identities, sessions: sessions, maintenance: maintenanceService,
@@ -470,6 +481,19 @@ func postgresPoolConfig(cfg DatabaseConfig) db.PostgreSQLPoolConfig {
 }
 
 func validateRuntimeConfig(cfg RuntimeConfig) error {
+	manager, resourceErr := resource.New(cfg.Resources)
+	if resourceErr != nil {
+		return resourceErr
+	}
+	manager.Close()
+	maxSQL := int(cfg.Database.MaxConnections)
+	if cfg.Database.Type == DatabaseTypePostgres {
+		maxSQL--
+	} // dedicated LISTEN connection
+	if cfg.Resources.Total > maxSQL {
+		return errors.New("resource budget exceeds database connection capacity")
+	}
+
 	if cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
 		cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes || cfg.MaxCachedObjectBytes > cfg.CacheMaxBytes ||
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
@@ -526,15 +550,7 @@ func validateRuntimeConfig(cfg RuntimeConfig) error {
 			return fmt.Errorf("invalid core cache warm-up configuration: %w", err)
 		}
 	}
-	if cfg.StorageConcurrency.Enabled {
-		limits := cfg.StorageConcurrency
-		if limits.MaxConcurrentReads <= 0 || limits.MaxConcurrentAuthorizations <= 0 || limits.OperationTimeout <= 0 {
-			return errors.New("invalid core storage concurrency configuration")
-		}
-		if int64(limits.MaxConcurrentReads) > int64(cfg.Database.MaxConnections) || int64(limits.MaxConcurrentAuthorizations) > int64(cfg.Database.MaxConnections) {
-			return errors.New("core storage concurrency exceeds the database connection budget")
-		}
-	}
+
 	return nil
 }
 
@@ -612,6 +628,8 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 		}
 		r.objects = nil
 	}
+	r.resources.Close()
+	r.writerResources.Close()
 	if err := r.database.Close(); err != nil {
 		return fmt.Errorf("close Core database: %w", err)
 	}

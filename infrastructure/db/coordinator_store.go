@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zubrium/core/application/resource"
 	"github.com/Zubrium/core/domain/coordination"
 	"github.com/google/uuid"
 )
@@ -20,20 +21,23 @@ func (s CoordinatorStore) valid() bool { return s.Pool != nil }
 // Convert the infrastructure-only contention signal into the Coordinator's
 // storage-neutral contract while retaining the driver error for callers.
 func coordinatorStoreError(err error) error {
-	if errors.Is(err, ErrBusy) {
+	if errors.Is(err, ErrBusy) || errors.Is(err, resource.ErrOverloaded) {
 		return fmt.Errorf("%w: %w", coordination.ErrStoreBusy, err)
 	}
 	return err
 }
 
 func (s CoordinatorStore) RegisterInstance(ctx context.Context, id uuid.UUID, fingerprint string, lease, retention time.Duration) (int64, error) {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return 0, coordination.ErrInvalid
 	}
-	return RegisterCoordinatorInstance(ctx, s.Pool, id, fingerprint, lease, retention)
+	epoch, err := RegisterCoordinatorInstance(ctx, s.Pool, id, fingerprint, lease, retention)
+	return epoch, coordinatorStoreError(err)
 }
 
 func (s CoordinatorStore) RenewInstance(ctx context.Context, id uuid.UUID, epoch int64, lease time.Duration) error {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
@@ -41,10 +45,11 @@ func (s CoordinatorStore) RenewInstance(ctx context.Context, id uuid.UUID, epoch
 }
 
 func (s CoordinatorStore) ReleaseInstance(ctx context.Context, id uuid.UUID, epoch int64) error {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
-	return ReleaseCoordinatorInstance(ctx, s.Pool, id, epoch)
+	return coordinatorStoreError(ReleaseCoordinatorInstance(ctx, s.Pool, id, epoch))
 }
 
 func (s CoordinatorStore) StartWorkflow(ctx context.Context, request coordination.WorkflowRequest) (coordination.Workflow, bool, error) {
@@ -76,6 +81,7 @@ func (s CoordinatorStore) GetTaskResult(ctx context.Context, ownerClassID string
 }
 
 func (s CoordinatorStore) Claim(ctx context.Context, owner uuid.UUID, epoch int64, taskClasses []string, limit int, lease, retention time.Duration) ([]coordination.Task, error) {
+	ctx = resource.WithClass(ctx, resource.Background)
 	if !s.valid() {
 		return nil, coordination.ErrInvalid
 	}
@@ -84,6 +90,7 @@ func (s CoordinatorStore) Claim(ctx context.Context, owner uuid.UUID, epoch int6
 }
 
 func (s CoordinatorStore) Extend(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, lease time.Duration) error {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
@@ -91,6 +98,7 @@ func (s CoordinatorStore) Extend(ctx context.Context, taskID, owner uuid.UUID, e
 }
 
 func (s CoordinatorStore) Complete(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, maxTasks, maxChildren int, retention time.Duration, outcome coordination.TaskOutcome) error {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}
@@ -98,6 +106,7 @@ func (s CoordinatorStore) Complete(ctx context.Context, taskID, owner uuid.UUID,
 }
 
 func (s CoordinatorStore) Fail(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64, errorCode string, retryable bool, retryAfter, retention time.Duration) error {
+	ctx = resource.WithClass(ctx, resource.Critical)
 	if !s.valid() {
 		return coordination.ErrInvalid
 	}

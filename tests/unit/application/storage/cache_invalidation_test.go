@@ -105,3 +105,9 @@ func TestReadDuringCacheInvalidation(t *testing.T) {
 		})
 	}
 }
+
+type noopCacheObserver struct{}
+
+func (noopCacheObserver) IncCounter(context.Context, string, float64, ...appcache.Label)       {}
+func (noopCacheObserver) SetGauge(context.Context, string, float64, ...appcache.Label)         {}
+func (noopCacheObserver) ObserveHistogram(context.Context, string, float64, ...appcache.Label) {}

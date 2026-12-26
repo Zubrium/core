@@ -48,7 +48,6 @@ type Service struct {
 	cache                ByteCache
 	cacheStore           *appcache.Store
 	cacheAuthorizer      appcache.Authorizer
-	concurrency          *storageConcurrency
 	maxObjectBytes       int64
 	maxMetadataBytes     int64
 	maxCachedObjectBytes int64
@@ -120,11 +119,6 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
 	}
-	release, err := s.acquire(ctx, false)
-	if err != nil {
-		return nil, Object{}, err
-	}
-	defer release()
 	object, err := s.Stat(ctx, actor, id)
 	if err != nil {
 		return nil, Object{}, err
@@ -200,11 +194,6 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
 	}
-	release, err := s.acquire(ctx, false)
-	if err != nil {
-		return nil, Object{}, err
-	}
-	defer release()
 	object, err := s.Stat(ctx, actor, id)
 	if err != nil {
 		return nil, Object{}, err
@@ -347,11 +336,6 @@ func (s Service) authorizedObject(ctx context.Context, actor access.Principal, i
 	if !appaccess.ValidAction(action) {
 		return Object{}, errors.New("invalid file action")
 	}
-	release, err := s.acquire(ctx, true)
-	if err != nil {
-		return Object{}, err
-	}
-	defer release()
 	for attempt := 0; attempt < 3; attempt++ {
 		if s.cacheStore != nil && s.cacheAuthorizer != nil {
 			object, err := s.authorizedObjectCached(ctx, actor.ID, id, action)

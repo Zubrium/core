@@ -28,3 +28,13 @@ renewal. Requests before the interval still read the authoritative credential
 and principal without acquiring a SQL writer. At the interval, a guarded
 update renews the idle deadline up to the absolute deadline. Revoked or
 expired sessions cannot be renewed.
+
+The shared SQL admission budget is configured by `RuntimeConfig.Resources`.
+Critical and interactive reservations must be positive. Background receives a
+reservation or a share of the remaining capacity. Each class has explicit
+concurrency, queue and wait bounds. A weighted scheduler grants shared slots;
+shutdown and cancellation wake waiters. The PostgreSQL listener uses a
+separate connection. SQLite uses a second scheduler with one non-preemptible
+writer and the same queue and wait bounds. Coordinator lease renewal, fencing,
+completion and persistent session renewal use Critical admission. Claims and
+maintenance use Background admission. Ordinary SQL requests use Interactive.

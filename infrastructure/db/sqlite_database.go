@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zubrium/core/application/resource"
 	"github.com/Zubrium/core/infrastructure/storage/lock"
 	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -25,16 +26,17 @@ type SQLiteConfig struct {
 }
 
 type SQLiteDatabase struct {
-	SQL         *sql.DB
-	orm         *gorm.DB
-	path        string
-	busyTimeout time.Duration
-	writerGate  chan struct{}
-	lock        *lock.Lock
-	mu          sync.Mutex
-	closed      bool
-	advisory    advisoryLocks
-	bus         invalidationBus
+	SQL           *sql.DB
+	orm           *gorm.DB
+	path          string
+	busyTimeout   time.Duration
+	writerGate    chan struct{}
+	writerManager *resource.Manager
+	lock          *lock.Lock
+	mu            sync.Mutex
+	closed        bool
+	advisory      advisoryLocks
+	bus           invalidationBus
 }
 
 func OpenSQLite(ctx context.Context, cfg SQLiteConfig) (*SQLiteDatabase, error) {
@@ -187,4 +189,10 @@ func (d *SQLiteDatabase) Close() error {
 	}
 	d.closed = true
 	return nil
+}
+
+// SetWriterAdmission installs the runtime's single-writer scheduler before
+// the database is shared with services.
+func (d *SQLiteDatabase) SetWriterAdmission(manager *resource.Manager) {
+	d.writerManager = manager
 }

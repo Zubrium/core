@@ -402,6 +402,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 
 func localStorageRuntimeConfig(databasePath string, objectStore ObjectStoreConfig) RuntimeConfig {
 	return RuntimeConfig{
+		Resources:     ResourceConfig{Total: 3, Critical: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database:      DatabaseConfig{Type: DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
 		ObjectStore:   objectStore,
 		AccessGroups:  map[string]access.Level{"content": access.LevelWrite},

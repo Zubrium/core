@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/application/resource"
 	"github.com/Zubrium/core/infrastructure/db"
 	"time"
 )
@@ -21,7 +22,7 @@ func (r *Runtime) maintain(ctx context.Context, cfg RuntimeConfig) {
 		case now := <-ticker.C:
 			r.sessions.Prune(now)
 			operation, cancel := context.WithTimeout(ctx, cfg.MaintenanceTimeout)
-			err := r.maintenance.Run(operation, now)
+			err := r.maintenance.Run(resource.WithClass(operation, resource.Background), now)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				r.report(fmt.Errorf("core maintenance: %w", err))
