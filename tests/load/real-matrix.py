@@ -84,6 +84,9 @@ def main():
             raise RuntimeError("resource name already exists")
     for port in [*(ports[kind] for kind in (dbtype, storage) if kind in ports), *([19001] if storage == "minio" else [])]:
         with socket.socket() as sock:
+            # Permit TIME_WAIT from the preceding owned sample. A listening
+            # socket still prevents the bind.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", port))
     created, net_id, minio = [], None, None
     password = secrets.token_hex(24)

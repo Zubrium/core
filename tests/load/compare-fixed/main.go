@@ -112,8 +112,9 @@ func main() {
 	start := time.Now()
 	end := start.Add(time.Duration(seconds) * time.Second)
 	type result struct {
-		lat    []int64
-		errors int
+		lat         []int64
+		errors      int
+		byOperation map[string][]int64
 	}
 	type job struct {
 		scheduled time.Time
@@ -124,6 +125,7 @@ func main() {
 	results := make([]result, workers)
 	var wg sync.WaitGroup
 	for i := range results {
+		results[i].byOperation = make(map[string][]int64)
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -131,7 +133,9 @@ func main() {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				err := f.Execute(ctx, j.operation)
 				cancel()
-				results[i].lat = append(results[i].lat, time.Since(j.scheduled).Microseconds())
+				latency := time.Since(j.scheduled).Microseconds()
+				results[i].lat = append(results[i].lat, latency)
+				results[i].byOperation[j.operation] = append(results[i].byOperation[j.operation], latency)
 				if err != nil {
 					results[i].errors++
 				}
@@ -164,10 +168,14 @@ func main() {
 	}
 	syscall.Getrusage(syscall.RUSAGE_SELF, &after)
 	var lat []int64
+	byOperation := make(map[string][]int64)
 	errors := 0
 	for _, result := range results {
 		lat = append(lat, result.lat...)
 		errors += result.errors
+		for op, values := range result.byOperation {
+			byOperation[op] = append(byOperation[op], values...)
+		}
 	}
 	if len(lat) == 0 {
 		panic("no completed samples")
@@ -193,6 +201,13 @@ func main() {
 	}
 	report["os"] = runtime.GOOS
 	report["operation"] = "mixed"
+	operations := make(map[string]any)
+	for op, values := range byOperation {
+		sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+		operations[op] = map[string]any{"samples": len(values), "p95_ms": float64(values[int(float64(len(values)-1)*.95)]) / 1000,
+			"p99_ms": float64(values[int(float64(len(values)-1)*.99)]) / 1000}
+	}
+	report["operations"] = operations
 	report["max_rss_unit"] = "KiB"
 	if runtime.GOOS == "darwin" {
 		report["max_rss_unit"] = "bytes"

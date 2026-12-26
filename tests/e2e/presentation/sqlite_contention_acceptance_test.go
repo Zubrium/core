@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/Zubrium/core/v2/infrastructure/db"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,7 +16,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/core/v2/application/resource"
 	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"github.com/google/uuid"
 )
 
@@ -175,11 +176,12 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 }
 
 // Requests retain their idempotency key and use a fresh body on each attempt.
-// Only explicit SQLite contention is retried, within the test deadline.
+// SQLite contention and admission rejection are safe to retry for these
+// idempotent requests, within the test deadline.
 func retryTestStorageBusy[T any](ctx context.Context, call func() (T, error)) (T, error) {
 	for {
 		value, err := call()
-		if !errors.Is(err, db.ErrBusy) && !errors.Is(err, corecoord.ErrStoreBusy) {
+		if !errors.Is(err, db.ErrBusy) && !errors.Is(err, corecoord.ErrStoreBusy) && !errors.Is(err, resource.ErrOverloaded) {
 			return value, err
 		}
 		select {
