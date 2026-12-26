@@ -145,3 +145,12 @@ func TestModuleDataBatchLimitDoesNotPruneOnFailure(t *testing.T) {
 		t.Fatalf("failed batch changed expired records: %v", err)
 	}
 }
+
+func TestCompiledSelectors(t *testing.T) {
+	if ok, err := matches(nil, nil); !ok || err != nil {
+		t.Fatal("unfiltered listing decoded JSON")
+	}
+	if _, err := compileSelectors([]d.ContainmentSelector{{}}); !errors.Is(err, d.ErrInvalid) {
+		t.Fatal("empty selector accepted")
+	}
+}

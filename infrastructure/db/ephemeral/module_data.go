@@ -247,13 +247,20 @@ func (m *ModuleData) list(ctx context.Context, owner, namespace, scopeType, scop
 	if limit < 1 || limit > 1000 {
 		return nil, nil, "", d.ErrInvalid
 	}
+	compiled, err := compileSelectors(selectors)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	now := m.now()
 	keys := make([]d.Key, 0)
 	for k, e := range m.records {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, "", err
+		}
 		if k.owner != owner || k.Namespace != namespace || k.ScopeType != scopeType || k.ScopeID != scopeID || k.RecordKey <= after || expired(e.record, now) != onlyExpired {
 			continue
 		}
-		match, err := matches(e.record.IndexData, selectors)
+		match, err := matches(e.record.IndexData, compiled)
 		if err != nil {
 			return nil, nil, "", err
 		}
@@ -283,21 +290,39 @@ func decode(b []byte) (map[string]any, error) {
 	}
 	return v, nil
 }
-func matches(index []byte, selectors []d.ContainmentSelector) (bool, error) {
+
+type compiledSelectors [][]map[string]any
+
+func compileSelectors(selectors []d.ContainmentSelector) (compiledSelectors, error) {
+	var result compiledSelectors
+	for _, selector := range selectors {
+		if len(selector.Alternatives) == 0 {
+			return nil, d.ErrInvalid
+		}
+		alternatives := make([]map[string]any, 0, len(selector.Alternatives))
+		for _, raw := range selector.Alternatives {
+			fragment, err := decode(raw)
+			if err != nil {
+				return nil, err
+			}
+			alternatives = append(alternatives, fragment)
+		}
+		result = append(result, alternatives)
+	}
+	return result, nil
+}
+
+func matches(index []byte, selectors compiledSelectors) (bool, error) {
+	if len(selectors) == 0 {
+		return true, nil
+	}
 	object, err := decode(index)
 	if err != nil {
 		return false, err
 	}
-	for _, selector := range selectors {
+	for _, alternatives := range selectors {
 		found := false
-		if len(selector.Alternatives) == 0 {
-			return false, d.ErrInvalid
-		}
-		for _, alternative := range selector.Alternatives {
-			fragment, err := decode(alternative)
-			if err != nil {
-				return false, err
-			}
+		for _, fragment := range alternatives {
 			ok := true
 			for k, want := range fragment {
 				actual, exists := object[k]
