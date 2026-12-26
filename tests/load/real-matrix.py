@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -12,17 +13,24 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+REDACTIONS = set()
 BACKENDS = ("sqlite-fs", "sqlite-minio", "postgres-fs", "postgres-minio", "mariadb-fs", "mariadb-minio")
 TABLES = """access_users access_bootstrap access_credentials access_sessions access_groups access_grants
 files_objects files_memberships uploads_requests uploads_staged file_index_sets file_index_members
 data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
 coordination_tasks coordination_dependencies core_schema_state coordination_transfer_state""".split()
 IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
-          "minio": "quay.io/minio/minio:RELEASE.2024-12-18T13-15-44Z"}
+          "minio": "RELEASE.2025-09-07T16-13-09Z"}
 
 
 def command(args, *, env=None, data=None, check=True):
-    return subprocess.run(args, input=data, text=True, capture_output=True, env=env, check=check)
+    result = subprocess.run(args, input=data, text=True, capture_output=True, env=env, cwd=ROOT, check=False)
+    if check and result.returncode:
+        # Never include arguments or SQL, which may contain disposable credentials.
+        message = result.stderr[-1500:]
+        for secret in REDACTIONS: message = message.replace(secret, "[redacted]")
+        raise RuntimeError(f"{Path(args[0]).name} failed ({result.returncode}): {message}")
+    return result
 
 
 def docker(*args, **kwargs):
@@ -37,19 +45,23 @@ def main():
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
     parser.add_argument("--target-rps", type=int)
+    parser.add_argument("--minio-binary", type=Path)
     args = parser.parse_args()
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
         parser.error("release profiles require a positive confirmed --target-rps")
     run = secrets.token_hex(8)
     dbtype, storage = args.backend.split("-", 1)
     ports = {"postgres": 15432, "mariadb": 13306, "minio": 19000}
-    names = {kind: f"zubrium-core-qa-{run}-{kind}" for kind in (dbtype, storage) if kind in ports}
+    names = {kind: f"zubrium-core-qa-{run}-{kind}" for kind in (dbtype, storage) if kind in ports and kind != "minio"}
     network = f"zubrium-core-qa-{run}"
     report = args.report_root.resolve() / run
     report.mkdir(parents=True, mode=0o700, exist_ok=False)
     manifest = {"run_id": run, "checkout": str(ROOT), "sha": command(["git", "rev-parse", "HEAD"]).stdout.strip(),
                 "backend": args.backend, "profile": args.profile, "network": network, "containers": names,
-                "ports": {k: ports[k] for k in names}, "images": {k: IMAGES[k] for k in names},
+                "ports": {**{k: ports[k] for k in (dbtype, storage) if k in ports}, **({"minio_console": 19001} if storage == "minio" else {})},
+                "images": {k: IMAGES[k] for k in names},
+                "minio_binary": str(args.minio_binary) if storage == "minio" else None,
+                "minio_data": str(report / "minio-data") if storage == "minio" else None,
                 "database": f"zubrium_core_load_{run}" if dbtype != "sqlite" else "fixture SQLite",
                 "bucket": f"zubrium-core-load-{run}" if storage == "minio" else None,
                 "volumes": [], "storage": "container tmpfs and private fixture temporary directory",
@@ -60,12 +72,13 @@ def main():
     for name in [network, *names.values()]:
         if docker("inspect", name, check=False).returncode == 0:
             raise RuntimeError("resource name already exists")
-    for kind in names:
+    for port in [*(ports[kind] for kind in (dbtype, storage) if kind in ports), *([19001] if storage == "minio" else [])]:
         with socket.socket() as sock:
-            sock.bind(("127.0.0.1", ports[kind]))
-    created, net_id = [], None
+            sock.bind(("127.0.0.1", port))
+    created, net_id, minio = [], None, None
     password = secrets.token_hex(24)
     runtime_password = secrets.token_hex(24)
+    REDACTIONS.update((password, runtime_password))
     env = {**os.environ, "CORE_LOAD_RUN_ID": run, "CORE_LOAD_CONFIRM": run}
     try:
         if names:
@@ -90,8 +103,18 @@ def main():
             cid = docker(*options, *tail).stdout.strip()
             created.append((name, cid))
             docker("start", cid)
+        if storage == "minio":
+            if args.minio_binary is None or not args.minio_binary.is_file():
+                raise RuntimeError("verified --minio-binary is required")
+            data_dir = report / "minio-data"
+            data_dir.mkdir(mode=0o700)
+            minio_env = {**env, "MINIO_ROOT_USER": "qa" + run, "MINIO_ROOT_PASSWORD": password, "MINIO_BROWSER": "off"}
+            with (report / "minio.log").open("w") as log:
+                minio = subprocess.Popen([str(args.minio_binary.resolve()), "server", str(data_dir),
+                    "--address", "127.0.0.1:19000", "--console-address", "127.0.0.1:19001"],
+                    env=minio_env, stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 120
-        for kind in names:
+        for kind in [*names, *(["minio"] if storage == "minio" else [])]:
             while True:
                 if kind == "postgres":
                     ready = docker("exec", names[kind], "pg_isready", "-U", "qa", check=False).returncode == 0
@@ -116,12 +139,19 @@ def main():
             env["CORE_LOAD_MIGRATION_URL"] = f"postgres://qa:{password}@127.0.0.1:{ports[dbtype]}/{db}?sslmode=disable"
         elif dbtype == "mariadb":
             sql = f"CREATE DATABASE {db} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; CREATE USER 'core_runtime'@'%' IDENTIFIED BY '{runtime_password}';"
+            migration_url = f"mariadb://root:{password}@127.0.0.1:{ports[dbtype]}/{db}"
+            docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)
+            init_env = {**env, "CORE_QA_INIT": json.dumps({"type": "mariadb", "url": migration_url})}
+            command(["go", "run", "./cmd/core-db-init", "--destination-env", "CORE_QA_INIT", "--atlas", args.atlas,
+                     "--timeout", "60s", "--confirm-new-offline"], env=init_env)
+            sql = ""
             for table in [*TABLES, "atlas_schema_revisions"]:
                 privileges = "SELECT" if table in ("core_schema_state", "coordination_transfer_state", "atlas_schema_revisions") else "SELECT, INSERT, UPDATE, DELETE"
                 sql += f" GRANT {privileges} ON {db}.{table} TO 'core_runtime'@'%';"
             docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)
             env["CORE_LOAD_DATABASE_URL"] = f"mariadb://core_runtime:{runtime_password}@127.0.0.1:{ports[dbtype]}/{db}"
-            env["CORE_LOAD_MIGRATION_URL"] = f"mariadb://root:{password}@127.0.0.1:{ports[dbtype]}/{db}"
+            env["CORE_LOAD_MIGRATION_URL"] = migration_url
+            env["CORE_LOAD_MARIA_INITIALIZED"] = "1"
         if storage == "minio":
             bucket = "zubrium-core-load-" + run
             endpoint = f"http://127.0.0.1:{ports['minio']}"
@@ -138,6 +168,17 @@ def main():
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
     finally:
         cleaned = []
+        if minio is not None:
+            minio.terminate()
+            try: minio.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                minio.kill()
+                minio.wait(timeout=10)
+            cleaned.append("minio-process")
+            data_dir = report / "minio-data"
+            if data_dir.is_dir() and not data_dir.is_symlink():
+                shutil.rmtree(data_dir)
+                cleaned.append("minio-data")
         for name, cid in reversed(created):
             label = docker("inspect", "--format", '{{ index .Config.Labels "zubrium.qa.run" }}', cid, check=False)
             if label.returncode == 0 and label.stdout.strip() == run:
@@ -148,8 +189,8 @@ def main():
             if label.returncode == 0 and label.stdout.strip() == run:
                 docker("network", "rm", net_id)
                 cleaned.append(network)
-        (report / "cleanup.json").write_text(json.dumps({"removed": cleaned, "expected": len(created) + bool(net_id)}, indent=2) + "\n")
-        if len(cleaned) != len(created) + bool(net_id):
+        (report / "cleanup.json").write_text(json.dumps({"removed": cleaned, "expected": len(created) + bool(net_id) + 2 * bool(minio)}, indent=2) + "\n")
+        if len(cleaned) != len(created) + bool(net_id) + 2 * bool(minio):
             raise RuntimeError("run-owned resources were not fully cleaned")
 
 

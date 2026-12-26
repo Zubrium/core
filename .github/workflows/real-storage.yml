@@ -45,6 +45,9 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/core-qa-atlas"
           python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-qa-jmeter"
           aws --version
+          curl -fsSL --retry 3 https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z -o "$RUNNER_TEMP/core-qa-minio"
+          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/core-qa-minio" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/core-qa-minio"
       - name: Run isolated real storage profile
         env:
           BACKEND: ${{ matrix.backend }}
@@ -55,7 +58,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           case "$PROFILE" in smoke|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
           set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
-            --atlas "$RUNNER_TEMP/core-qa-atlas" \
+            --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
             --report-root "$RUNNER_TEMP/core-real-evidence"
           case "$PROFILE" in

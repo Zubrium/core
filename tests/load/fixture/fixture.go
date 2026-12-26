@@ -166,7 +166,11 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		var tables int
 		err = observer.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE()").Scan(&tables)
 		_ = observer.Close()
-		if err != nil || tables != 0 {
+		if os.Getenv("CORE_LOAD_MARIA_INITIALIZED") == "1" {
+			if err != nil || tables != 22 {
+				return fail(errors.New("initialized disposable MariaDB inventory is invalid"))
+			}
+		} else if err != nil || tables != 0 {
 			return fail(errors.New("disposable MariaDB database must be fresh"))
 		}
 		if opts.Faults {
