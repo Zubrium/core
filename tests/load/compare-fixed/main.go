@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/go-sql-driver/mysql"
 	"net/url"
@@ -115,6 +116,7 @@ func main() {
 		lat         []int64
 		errors      int
 		byOperation map[string][]int64
+		errorKinds  map[string]int
 	}
 	type job struct {
 		scheduled time.Time
@@ -126,6 +128,7 @@ func main() {
 	var wg sync.WaitGroup
 	for i := range results {
 		results[i].byOperation = make(map[string][]int64)
+		results[i].errorKinds = make(map[string]int)
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -138,6 +141,20 @@ func main() {
 				results[i].byOperation[j.operation] = append(results[i].byOperation[j.operation], latency)
 				if err != nil {
 					results[i].errors++
+					kind := "other"
+					switch {
+					case errors.Is(err, context.DeadlineExceeded):
+						kind = "deadline"
+					case errors.Is(err, context.Canceled):
+						kind = "cancelled"
+					case strings.Contains(err.Error(), "queue is full or timed out"):
+						kind = "overloaded"
+					case strings.Contains(err.Error(), "database is locked"):
+						kind = "sqlite_busy"
+					case strings.Contains(err.Error(), "mismatch"):
+						kind = "result_mismatch"
+					}
+					results[i].errorKinds[j.operation+":"+kind]++
 				}
 			}
 		}(i)
@@ -170,7 +187,11 @@ func main() {
 	var lat []int64
 	byOperation := make(map[string][]int64)
 	errors := 0
+	errorKinds := make(map[string]int)
 	for _, result := range results {
+		for kind, n := range result.errorKinds {
+			errorKinds[kind] += n
+		}
 		lat = append(lat, result.lat...)
 		errors += result.errors
 		for op, values := range result.byOperation {
@@ -188,6 +209,7 @@ func main() {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	report := map[string]any{"backend": backend, "workers": workers, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql": telemetry.Snapshot()}
+	report["error_kinds"] = errorKinds
 	report["target_rps"] = rate
 	report["scheduled"] = total
 	report["missed"] = missed

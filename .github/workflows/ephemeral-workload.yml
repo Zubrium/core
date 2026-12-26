@@ -1,0 +1,30 @@
+name: Core ephemeral workload matrix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Run process-local workload and expiry pressure
+        env:
+          CORE_EPHEMERAL_WORKLOAD: '1'
+        run: |
+          set -o pipefail
+          python3 tests/run.py e2e --verbose --run '^TestEphemeral(WorkloadMatrix|MassExpiryUnderCapacity)$' | tee "$RUNNER_TEMP/ephemeral-workload.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ephemeral-workload-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ephemeral-workload.log
+          if-no-files-found: warn
+          retention-days: 7
