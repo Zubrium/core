@@ -41,6 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=(*SUITES, "lint"))
     parser.add_argument("--run", help="Run entries matching this regular expression")
+    parser.add_argument("--verbose", action="store_true", help="Print individual test results and preflight logs")
     args = parser.parse_args()
     overlay, entries = sources()
     # List ordinary packages before enabling the test-source build constraint.
@@ -61,7 +62,7 @@ def main():
                 raise SystemExit("No matching test entries")
             pattern = "^(" + "|".join(selected) + ")$"
             print(f"{args.suite}: {len(selected)} test entries", flush=True)
-            run("go", "test", "-count=1", *flags, "-run", pattern, *packages)
+            run("go", "test", "-count=1", *(["-v"] if args.verbose else []), *flags, "-run", pattern, *packages)
 
 
 if __name__ == "__main__":

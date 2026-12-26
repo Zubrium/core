@@ -5,6 +5,7 @@ package db
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -56,5 +57,12 @@ func TestRewritePostgreSQLFunctionsAndQuotedText(t *testing.T) {
 	}
 	if want := []any{int64(2500)}; !reflect.DeepEqual(gotArgs, want) {
 		t.Fatalf("args = %#v, want %#v", gotArgs, want)
+	}
+}
+
+func TestSQLitePersistentTimestampPortablePrecision(t *testing.T) {
+	input := time.Date(2025, 1, 1, 0, 0, 0, 123456789, time.UTC)
+	if got := formatSQLiteTime(input); got != "2025-01-01T00:00:00.123456000Z" {
+		t.Fatalf("timestamp = %s", got)
 	}
 }

@@ -1,0 +1,81 @@
+name: Core offline transfer acceptance
+
+on:
+  push:
+    paths:
+      - 'infrastructure/db/**'
+      - 'migrations/**'
+      - 'tests/e2e/infrastructure/db/**'
+      - '.github/workflows/offline-transfer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: transfer-ci-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: transfer-ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - name: Install pinned Atlas
+        run: |
+          set -eu
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/atlas"
+      - name: Provision PostgreSQL runtime role in disposable service
+        env:
+          PGPASSWORD: transfer-ci-only
+        run: psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE zubrium_core_runtime NOLOGIN"
+      - name: Verify six transfers and six interruptions
+        env:
+          TEST_CORE_TRANSFER_REQUIRED: '1'
+          TEST_CORE_TRANSFER_POSTGRES_URL: postgres://qa:transfer-ci-only@127.0.0.1:5432/postgres?sslmode=disable
+          TEST_CORE_TRANSFER_MARIADB_URL: mariadb://root:transfer-ci-only@127.0.0.1:3306/mysql
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          export TEST_ATLAS_BINARY="$RUNNER_TEMP/atlas"
+          export TEST_CORE_TRANSFER_RUN_ID="$(printf '%x%x' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")"
+          python3 tests/run.py e2e --verbose --run '^TestOfflineTransferMatrix$'
+      - name: Install pinned MinIO
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z/minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z -o "$RUNNER_TEMP/minio"
+          echo "7c5bd8512c6e966455b1d198209358b2d191c77a83ab377c4073281065fb855f  $RUNNER_TEMP/minio" | sha256sum --check
+          chmod 0755 "$RUNNER_TEMP/minio"
+          aws --version
+      - name: Verify FS and real MinIO offline copy
+        run: python3 tests/load/run-object-transfer.py --minio "$RUNNER_TEMP/minio" --report-root "$RUNNER_TEMP/core-transfer-evidence"
+      - name: Upload transfer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-offline-transfer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/core-transfer-evidence/
+          if-no-files-found: warn
+          retention-days: 7

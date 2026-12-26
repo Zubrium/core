@@ -15,7 +15,9 @@ The operator supplies endpoint JSON through secret environment variables.
 Supported shapes are `{"type":"sqlite","path":"/absolute/private/core.db"}`,
 `{"type":"postgres","url":"<migration URL>"}` and
 `{"type":"mariadb","url":"<migration URL>"}`. The source must have the
-current Core format and the destination must use the same format.
+current Core format and the destination must use the same format. Persistent
+timestamps use microsecond precision across dialects. A source containing
+sub-microsecond timestamps is rejected for server destinations without modification.
 
 Initialize the destination without creating an administrator or application
 records. The SQLite destination file must not exist and its parent must be

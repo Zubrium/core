@@ -629,7 +629,7 @@ func transferValue(kind string, raw any, target string) (any, any, error) {
 		t = t.UTC()
 		canonical := t.Format(time.RFC3339Nano)
 		if target == "sqlite" {
-			return canonical, formatSQLiteTime(t), nil
+			return canonical, t.Format("2006-01-02T15:04:05.000000000Z"), nil
 		}
 		// Server databases store microseconds. Never silently discard precision.
 		if t.Nanosecond()%1000 != 0 {

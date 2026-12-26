@@ -272,5 +272,7 @@ func normalizeArgument(value any, jsonValue bool) any {
 }
 
 func formatSQLiteTime(value time.Time) string {
-	return value.UTC().Format("2006-01-02T15:04:05.000000000Z")
+	// Persistent timestamps use the microsecond precision shared by all three
+	// database dialects. This keeps offline transfers lossless.
+	return value.UTC().Truncate(time.Microsecond).Format("2006-01-02T15:04:05.000000000Z")
 }
