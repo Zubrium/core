@@ -367,13 +367,25 @@ func (s *Service) NewWorkflowClient(taskClass string) (*WorkflowClient, error) {
 	// required once the outer runtime starts dispatching work.
 	s.mu.RLock()
 	instance, closing, failed := s.instance, s.closing, s.failed
+	var wake *taskWake
+	for i, class := range s.poolClasses {
+		if class == taskClass {
+			wake = s.executors[i].wake
+			break
+		}
+	}
 	s.mu.RUnlock()
 	if instance == nil || closing || failed || !instance.Ready() {
 		return nil, ErrInstanceNotReady
 	}
-	return NewWorkflowClient(WorkflowClientConfig{Store: s.cfg.Store, TaskClass: taskClass, TaskClasses: s.cfg.TaskClasses,
+	client, err := NewWorkflowClient(WorkflowClientConfig{Store: s.cfg.Store, TaskClass: taskClass, TaskClasses: s.cfg.TaskClasses,
 		InstanceID: instance.ID(), ConfigEpoch: instance.Epoch(), MaxAttempts: s.cfg.MaxAttempts,
 		Retention: s.cfg.WorkflowRetention})
+	if err != nil {
+		return nil, err
+	}
+	client.wake = wake
+	return client, nil
 }
 
 func containsTaskClass(classes []string, candidate string) bool {

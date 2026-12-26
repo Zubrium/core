@@ -51,6 +51,7 @@ type WorkflowClient struct {
 	configEpoch int64
 	maxAttempts int
 	retention   time.Duration
+	wake        *taskWake
 }
 
 func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
@@ -104,6 +105,9 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	}
 	if workflow.ID == uuid.Nil || workflow.RootTaskID == uuid.Nil || workflow.OwnerClassID != c.taskClass {
 		return WorkflowReceipt{}, ErrInvalid
+	}
+	if created && c.wake != nil {
+		c.wake.notify()
 	}
 	return WorkflowReceipt{WorkflowID: workflow.ID, RootTaskID: workflow.RootTaskID, State: workflow.State, Created: created}, nil
 }

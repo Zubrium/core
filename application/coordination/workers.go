@@ -82,6 +82,7 @@ type TaskExecutor struct {
 	store    TaskStore
 	cfg      TaskExecutorConfig
 	executor OperationExecutor
+	wake     *taskWake
 
 	mu      sync.Mutex
 	started bool
@@ -107,7 +108,7 @@ func NewTaskExecutor(store TaskStore, cfg TaskExecutorConfig, executor Operation
 		return nil, ErrInvalid
 	}
 	cfg.TaskClasses = append([]string(nil), cfg.TaskClasses...)
-	return &TaskExecutor{store: store, cfg: cfg, executor: executor, done: make(chan struct{}), errors: make(chan error, 1)}, nil
+	return &TaskExecutor{store: store, cfg: cfg, executor: executor, wake: newTaskWake(), done: make(chan struct{}), errors: make(chan error, 1)}, nil
 }
 
 func (p *TaskExecutor) Start(ctx context.Context) error {
@@ -184,6 +185,9 @@ func (p *TaskExecutor) Close(ctx context.Context) error {
 
 func (p *TaskExecutor) run(ctx context.Context) {
 	for ctx.Err() == nil {
+		// Subscribe before claiming so a commit between the claim and the wait
+		// cannot be missed. Polling still discovers work from other processes.
+		wake := p.wake.subscribe()
 		tasks, err := p.store.Claim(ctx, p.cfg.Owner, p.cfg.ConfigEpoch, p.cfg.TaskClasses, 1, p.cfg.LeaseDuration, p.cfg.WorkflowRetention)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -203,7 +207,7 @@ func (p *TaskExecutor) run(ctx context.Context) {
 			return
 		}
 		if len(tasks) == 0 {
-			if !waitContext(ctx, p.cfg.PollInterval) {
+			if !waitForTask(ctx, wake, p.cfg.PollInterval) {
 				return
 			}
 			continue
