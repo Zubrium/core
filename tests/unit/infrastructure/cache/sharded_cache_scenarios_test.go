@@ -65,14 +65,17 @@ func TestCoreCacheScenario(t *testing.T) {
 		if !smallView.Intact() || !largeView.Intact() {
 			t.Fatal("fresh views must be intact")
 		}
-		allocsSmall := testing.AllocsPerRun(100, func() { _, _ = sharded.GetView("small") })
-		allocsLarge := testing.AllocsPerRun(100, func() { _, _ = sharded.GetView("large") })
+		allocsSmall := testing.AllocsPerRun(100, func() { v, _ := sharded.GetView("small"); _ = v.Close() })
+		allocsLarge := testing.AllocsPerRun(100, func() { v, _ := sharded.GetView("large"); _ = v.Close() })
 		if allocsLarge > allocsSmall+2 {
 			t.Fatalf("zero-copy view allocations scale with object size: small=%f large=%f", allocsSmall, allocsLarge)
 		}
-		largeView.Bytes()[0] = 'X'
-		if largeView.Intact() {
-			t.Fatal("mutation of cache.View was not detected")
+		defer smallView.Close()
+		defer largeView.Close()
+		copyOfValue := largeView.Bytes()
+		copyOfValue[0] = 'X'
+		if !largeView.Intact() || largeView.Bytes()[0] != 'b' {
+			t.Fatal("cache view exposes mutable data")
 		}
 	})
 
@@ -109,4 +112,77 @@ func TestCoreCacheScenario(t *testing.T) {
 			t.Fatalf("sharded cache exceeded byte budget: %d", stats.Bytes)
 		}
 	})
+}
+
+func TestCachePinnedBudgetAndInvalidation(t *testing.T) {
+	c := NewSharded(4, 0, 12, 1, time.Now)
+	c.Put("a", []byte("12345"), time.Minute)
+	first, ok := c.GetView("a")
+	if !ok {
+		t.Fatal("missing first view")
+	}
+	second, ok := c.GetView("a")
+	if !ok {
+		t.Fatal("missing second view")
+	}
+	c.Delete("a")
+	if got := c.Stats().Bytes; got != 6 {
+		t.Fatalf("pinned bytes = %d", got)
+	}
+	c.Put("b", []byte("123456"), time.Minute)
+	if _, ok := c.Get("b"); ok {
+		t.Fatal("admitted buffer beyond pinned budget")
+	}
+	_ = first.Close()
+	if got := c.Stats().Bytes; got != 6 {
+		t.Fatalf("shared buffer charged incorrectly: %d", got)
+	}
+	_ = second.Close()
+	_ = second.Close()
+	if got := c.Stats().Bytes; got != 0 {
+		t.Fatalf("released bytes = %d", got)
+	}
+	c.Put("b", []byte("123456"), time.Minute)
+	view, ok := c.GetView("b")
+	if !ok {
+		t.Fatal("buffer not admitted after release")
+	}
+	c.Clear()
+	if got := c.Stats().Bytes; got != 7 {
+		t.Fatalf("clear lost active pin: %d", got)
+	}
+	var buf [3]byte
+	if n, err := view.ReadAt(buf[:], 2); n != 3 || err != nil || string(buf[:]) != "345" {
+		t.Fatalf("pinned range: %q, %v", buf, err)
+	}
+	_ = view.Close()
+	if got := c.Stats().Bytes; got != 0 {
+		t.Fatalf("clear leaked bytes: %d", got)
+	}
+}
+
+func TestCacheInvalidationDuringLoad(t *testing.T) {
+	for _, coalesce := range []bool{false, true} {
+		c := NewSharded(2, 0, 1024, 1, time.Now)
+		c.ConfigureCoalescing(coalesce, 8, time.Second)
+		started, resume := make(chan struct{}), make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			_, err := c.GetOrLoad("key", time.Minute, func() ([]byte, error) {
+				close(started)
+				<-resume
+				return []byte("old"), nil
+			})
+			done <- err
+		}()
+		<-started
+		c.Delete("key")
+		close(resume)
+		if err := <-done; err != ErrInvalidated {
+			t.Fatalf("coalesce=%v: %v", coalesce, err)
+		}
+		if _, ok := c.Get("key"); ok {
+			t.Fatal("stale load repopulated cache")
+		}
+	}
 }

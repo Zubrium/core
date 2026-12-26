@@ -1,32 +1,19 @@
 package cache
 
 import (
-	"hash/fnv"
+	"io"
 	"time"
 )
 
-// ByteView is a zero-copy handle to an immutable cached value. Intact detects
-// illegal mutation of the exposed buffer without depending on an outward layer.
-type ByteView struct {
-	data   []byte
-	digest uint64
-}
-
-// NewByteView takes a view over data and records its integrity digest.
-func NewByteView(data []byte) ByteView {
-	hash := fnv.New64a()
-	_, _ = hash.Write(data)
-	return ByteView{data: data, digest: hash.Sum64()}
-}
-
-// Bytes exposes the immutable cached buffer without allocating a copy.
-func (v ByteView) Bytes() []byte { return v.data }
-
-// Intact reports whether the exposed buffer is unchanged.
-func (v ByteView) Intact() bool {
-	hash := fnv.New64a()
-	_, _ = hash.Write(v.data)
-	return hash.Sum64() == v.digest
+// ByteView pins an immutable cached buffer until Close. Read and ReadAt do
+// not copy the whole buffer. Bytes returns an independent copy. Callers must
+// close every successful view, including on error paths.
+type ByteView interface {
+	io.ReadCloser
+	io.ReaderAt
+	Bytes() []byte
+	Len() int
+	Intact() bool
 }
 
 // CacheStats is the low-cardinality cache inventory needed by Core's metrics.

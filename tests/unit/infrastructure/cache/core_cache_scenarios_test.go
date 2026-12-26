@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -899,12 +900,16 @@ func TestCoreCacheScenarios(t *testing.T) {
 		if !ok {
 			t.Fatal("second byte view is unavailable")
 		}
-		if &first.Bytes()[0] != &second.Bytes()[0] {
-			t.Fatal("cache hit allocated a new byte buffer instead of returning a view")
+		defer first.Close()
+		defer second.Close()
+		copied := first.Bytes()
+		copied[0] ^= 0xff
+		if !first.Intact() || !second.Intact() || bytes.Equal(copied, second.Bytes()) {
+			t.Fatal("Bytes exposed the cached buffer")
 		}
-		first.Bytes()[0] ^= 0xff
-		if first.Intact() || second.Intact() {
-			t.Fatal("illegal mutation of a cache view was not detected")
+		got, err := io.ReadAll(first)
+		if err != nil || !bytes.Equal(got, second.Bytes()) {
+			t.Fatalf("reader returned incorrect data: %v", err)
 		}
 	})
 

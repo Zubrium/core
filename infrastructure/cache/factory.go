@@ -31,9 +31,9 @@ var _ appcache.BoundedCache = (*boundedCacheAdapter)(nil)
 func (a *boundedCacheAdapter) GetView(key string) (appcache.ByteView, bool) {
 	view, ok := a.sharded.GetView(key)
 	if !ok {
-		return appcache.ByteView{}, false
+		return nil, false
 	}
-	return appcache.NewByteView(view.Bytes()), true
+	return view, true
 }
 
 func (a *boundedCacheAdapter) GetOrLoad(key string, ttl time.Duration, source func() ([]byte, error)) ([]byte, error) {

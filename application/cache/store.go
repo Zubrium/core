@@ -211,6 +211,7 @@ func (s *Store) Authorize(ctx context.Context, principalID, fileID, action strin
 	}
 	key := authorizationKey(principalID, fileID, action)
 	if view, ok := s.authorization.GetView(key); ok {
+		defer view.Close()
 		var cached Authorization
 		valid := json.Unmarshal(view.Bytes(), &cached) == nil
 		if valid {
@@ -265,6 +266,7 @@ func (s *Store) GetMetadata(ctx context.Context, fileID string) (Metadata, bool)
 		s.operation(cacheMetadata, "MISS")
 		return Metadata{}, false
 	}
+	defer view.Close()
 	var metadata Metadata
 	if err := json.Unmarshal(view.Bytes(), &metadata); err != nil || metadata.FileID != fileID {
 		s.metadata.Delete(fileID)
@@ -289,16 +291,17 @@ func (s *Store) GetBytes(ctx context.Context, fileID string) (ByteView, bool) {
 	metadata, ok := s.GetMetadata(ctx, fileID)
 	if !ok {
 		s.bytes.Delete(fileID)
-		return ByteView{}, false
+		return nil, false
 	}
 	view, ok := s.bytes.GetView(fileID)
 	if !ok {
 		s.operation(cacheBytes, "MISS")
-		return ByteView{}, false
+		return nil, false
 	}
-	if len(view.Bytes()) != metadata.Size {
+	if view.Len() != metadata.Size {
+		_ = view.Close()
 		s.invalidateFile(fileID)
-		return ByteView{}, false
+		return nil, false
 	}
 	s.operation(cacheBytes, "HIT")
 	return view, true

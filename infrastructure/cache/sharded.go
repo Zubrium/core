@@ -1,9 +1,11 @@
 package cache
 
 import (
+	"bytes"
 	"container/list"
 	"errors"
 	"hash/fnv"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,17 +15,79 @@ import (
 // coalescing deadline. The caller may retry through its normal failure path.
 var ErrCoalesceTimeout = errors.New("cache coalescing timeout")
 
-// View is a zero-copy handle to an immutable cached value. Bytes exposes the
-// stored buffer without allocating; Intact lets internal tests detect illegal
-// mutation of that buffer.
-type View struct {
-	data   []byte
+// ErrInvalidated prevents an in-flight load from repopulating an invalidated cache.
+var ErrInvalidated = errors.New("cache invalidated during load")
+
+// cachedBuffer remains charged to its shard after eviction while views pin it.
+type cachedBuffer struct {
+	key    string
+	value  []byte
+	expiry time.Time
 	digest uint64
+	refs   int
+	cached bool
 }
 
-func (v View) Bytes() []byte { return v.data }
+// View pins an immutable buffer. Close releases its budget reservation.
+type View struct {
+	mu     sync.Mutex
+	reader *bytes.Reader
+	buffer *cachedBuffer
+	shard  *shard
+}
 
-func (v View) Intact() bool { return viewDigest(v.data) == v.digest }
+func (v *View) Read(p []byte) (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.buffer == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return v.reader.Read(p)
+}
+func (v *View) ReadAt(p []byte, off int64) (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.buffer == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return v.reader.ReadAt(p, off)
+}
+func (v *View) Bytes() []byte {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.buffer == nil {
+		return nil
+	}
+	return bytes.Clone(v.buffer.value)
+}
+func (v *View) Len() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.buffer == nil {
+		return 0
+	}
+	return len(v.buffer.value)
+}
+func (v *View) Intact() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.buffer != nil && viewDigest(v.buffer.value) == v.buffer.digest
+}
+func (v *View) Close() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.buffer == nil {
+		return nil
+	}
+	v.shard.mu.Lock()
+	v.buffer.refs--
+	if !v.buffer.cached && v.buffer.refs == 0 {
+		v.shard.budget.used.Add(-int64(len(v.buffer.key) + len(v.buffer.value)))
+	}
+	v.shard.mu.Unlock()
+	v.buffer, v.reader, v.shard = nil, nil, nil
+	return nil
+}
 
 func viewDigest(data []byte) uint64 {
 	hash := fnv.New64a()
@@ -32,12 +96,18 @@ func viewDigest(data []byte) uint64 {
 }
 
 type shard struct {
-	mu       sync.RWMutex
-	items    map[string]*list.Element
-	lru      *list.List
-	bytes    int
-	max      int
-	maxBytes int
+	mu     sync.RWMutex
+	items  map[string]*list.Element
+	lru    *list.List
+	budget *cacheBudget
+}
+
+// cacheBudget charges each buffer once, including evicted buffers pinned by readers.
+type cacheBudget struct {
+	used       atomic.Int64
+	entries    atomic.Int64
+	maxBytes   int64
+	maxEntries int64
 }
 
 type flight struct {
@@ -64,9 +134,11 @@ type Stats struct {
 	Overflow int64
 }
 
-// ShardedCache is a bounded LRU split into deterministic shards. A shard has
-// its own RWMutex and exactly allocated share of the global byte budget.
+// ShardedCache is a bounded LRU with independent read locks and a shared budget.
 type ShardedCache struct {
+	putMu             sync.Mutex
+	epoch             uint64
+	budget            *cacheBudget
 	shards            []*shard
 	now               func() time.Time
 	promotionInterval int
@@ -99,26 +171,13 @@ func NewSharded(shards, max, maxBytes, promotionInterval int, now func() time.Ti
 	if now == nil {
 		now = time.Now
 	}
-	perShardMax := max / shards
-	byteShare := maxBytes / shards
-	remainder := maxBytes % shards
+	budget := &cacheBudget{maxBytes: int64(maxBytes), maxEntries: int64(max)}
 	entries := make([]*shard, shards)
 	for index := range entries {
-		allocation := byteShare
-		if index < remainder {
-			allocation++
-		}
-		entryMax := perShardMax
-		if perShardMax > 0 && index < max%shards {
-			entryMax++
-		}
-		entries[index] = &shard{
-			items: make(map[string]*list.Element), lru: list.New(),
-			maxBytes: allocation, max: entryMax,
-		}
+		entries[index] = &shard{items: make(map[string]*list.Element), lru: list.New(), budget: budget}
 	}
 	return &ShardedCache{
-		shards: entries, now: now, promotionInterval: promotionInterval,
+		shards: entries, budget: budget, now: now, promotionInterval: promotionInterval,
 		flights: make(map[string]*flight),
 	}
 }
@@ -149,69 +208,94 @@ func (c *ShardedCache) Get(key string) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	return append([]byte(nil), view.Bytes()...), true
+	defer view.Close()
+	return view.Bytes(), true
 }
 
-// GetView returns an immutable zero-copy handle to the cached value.
-func (c *ShardedCache) GetView(key string) (View, bool) {
+// GetView pins the buffer without copying or hashing it on the hit path.
+func (c *ShardedCache) GetView(key string) (*View, bool) {
 	s := c.shardFor(key)
-	promote := c.promote()
-	if promote {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-	} else {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	element, ok := s.items[key]
 	if !ok {
-		return View{}, false
+		return nil, false
 	}
-	cached := element.Value.(entry)
+	cached := element.Value.(*cachedBuffer)
 	if !c.now().Before(cached.expiry) {
-		if !promote {
-			s.mu.RUnlock()
-			s.mu.Lock()
-			if current, exists := s.items[key]; exists && !c.now().Before(current.Value.(entry).expiry) {
-				s.remove(current)
-			}
-			s.mu.Unlock()
-			s.mu.RLock()
-		} else {
-			s.remove(element)
-		}
-		return View{}, false
+		s.remove(element)
+		return nil, false
 	}
-	if promote {
+	if c.promote() {
 		s.lru.MoveToFront(element)
 	}
-	return View{data: cached.value, digest: viewDigest(cached.value)}, true
+	cached.refs++
+	return &View{reader: bytes.NewReader(cached.value), buffer: cached, shard: s}, true
 }
 
 func (c *ShardedCache) Put(key string, value []byte, ttl time.Duration) {
 	if key == "" || len(value) == 0 || ttl <= 0 {
 		return
 	}
-	s := c.shardFor(key)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if existing, ok := s.items[key]; ok {
-		s.remove(existing)
-	}
-	if s.maxBytes == 0 || len(key) > s.maxBytes || len(value) > s.maxBytes-len(key) {
+	needed := int64(len(key)) + int64(len(value))
+	if needed > c.budget.maxBytes {
 		return
 	}
-	stored := append([]byte(nil), value...)
-	cached := entry{key: key, value: stored, expiry: c.now().Add(ttl)}
-	element := s.lru.PushFront(cached)
-	s.items[key] = element
-	s.bytes += len(key) + len(stored)
-	for (s.max > 0 && s.lru.Len() > s.max) || s.bytes > s.maxBytes {
-		s.remove(s.lru.Back())
+	// Serialize admissions, while reads and releases remain shard-local.
+	c.putMu.Lock()
+	defer c.putMu.Unlock()
+	c.putLocked(key, value, ttl)
+}
+
+func (c *ShardedCache) putLocked(key string, value []byte, ttl time.Duration) {
+	if key == "" || len(value) == 0 || ttl <= 0 {
+		return
 	}
+	needed := int64(len(key)) + int64(len(value))
+	if needed > c.budget.maxBytes {
+		return
+	}
+	target := c.shardFor(key)
+	target.mu.Lock()
+	if old, ok := target.items[key]; ok {
+		target.remove(old)
+	}
+	target.mu.Unlock()
+	for c.budget.used.Load() > c.budget.maxBytes-needed ||
+		(c.budget.maxEntries > 0 && c.budget.entries.Load() >= c.budget.maxEntries) {
+		removed := false
+		// Prefer the target shard, then reclaim from other shards.
+		for _, shard := range append([]*shard{target}, c.shards...) {
+			shard.mu.Lock()
+			for item := shard.lru.Back(); item != nil; item = item.Prev() {
+				if item.Value.(*cachedBuffer).refs == 0 {
+					shard.remove(item)
+					removed = true
+					break
+				}
+			}
+			shard.mu.Unlock()
+			if removed {
+				break
+			}
+		}
+		if !removed {
+			return
+		}
+	}
+	stored := bytes.Clone(value)
+	cached := &cachedBuffer{key: key, value: stored, expiry: c.now().Add(ttl), digest: viewDigest(stored), cached: true}
+	target.mu.Lock()
+	target.items[key] = target.lru.PushFront(cached)
+	c.budget.used.Add(needed)
+	c.budget.entries.Add(1)
+	target.mu.Unlock()
 }
 
 func (c *ShardedCache) Delete(key string) {
+	c.putMu.Lock()
+	defer c.putMu.Unlock()
+	c.epoch++
 	s := c.shardFor(key)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -221,28 +305,33 @@ func (c *ShardedCache) Delete(key string) {
 }
 
 func (c *ShardedCache) Clear() {
+	c.putMu.Lock()
+	defer c.putMu.Unlock()
+	c.epoch++
 	for _, s := range c.shards {
 		s.mu.Lock()
-		s.items = make(map[string]*list.Element)
-		s.lru.Init()
-		s.bytes = 0
+		for s.lru.Len() > 0 {
+			s.remove(s.lru.Back())
+		}
 		s.mu.Unlock()
 	}
-	c.flightsMu.Lock()
-	c.flights = make(map[string]*flight)
-	c.flightsMu.Unlock()
 }
 
 func (s *shard) remove(element *list.Element) {
-	entry := element.Value.(entry)
-	delete(s.items, entry.key)
-	s.bytes -= len(entry.key) + len(entry.value)
+	cached := element.Value.(*cachedBuffer)
+	delete(s.items, cached.key)
+	cached.cached = false
+	s.budget.entries.Add(-1)
+	if cached.refs == 0 {
+		s.budget.used.Add(-int64(len(cached.key) + len(cached.value)))
+	}
 	s.lru.Remove(element)
 }
 
 // GetOrLoad coalesces concurrent misses for one key into a single leader load.
 func (c *ShardedCache) GetOrLoad(key string, ttl time.Duration, source func() ([]byte, error)) ([]byte, error) {
 	if view, ok := c.GetView(key); ok {
+		defer view.Close()
 		return view.Bytes(), nil
 	}
 	if !c.coalesce.enabled || source == nil {
@@ -260,23 +349,32 @@ func (c *ShardedCache) GetOrLoad(key string, ttl time.Duration, source func() ([
 		c.flightsMu.Unlock()
 		select {
 		case <-existing.done:
-			return existing.value, existing.err
+			return bytes.Clone(existing.value), existing.err
 		case <-time.After(c.coalesce.timeout):
 			c.failed.Add(1)
 			return nil, ErrCoalesceTimeout
 		}
 	}
+	c.putMu.Lock()
+	epoch := c.epoch
+	c.putMu.Unlock()
 	current := &flight{done: make(chan struct{})}
 	c.flights[key] = current
 	c.flightsMu.Unlock()
 	c.leader.Add(1)
 
 	value, err := source()
-	if err == nil {
-		c.Put(key, value, ttl)
+	c.putMu.Lock()
+	if err == nil && c.epoch != epoch {
+		err = ErrInvalidated
+		value = nil
 	}
+	if err == nil {
+		c.putLocked(key, value, ttl)
+	}
+	c.putMu.Unlock()
 	c.flightsMu.Lock()
-	current.value = value
+	current.value = bytes.Clone(value)
 	current.err = err
 	delete(c.flights, key)
 	close(current.done)
@@ -288,11 +386,20 @@ func (c *ShardedCache) loadDirect(key string, ttl time.Duration, source func() (
 	if source == nil {
 		return nil, errors.New("nil cache source")
 	}
+	c.putMu.Lock()
+	epoch := c.epoch
+	c.putMu.Unlock()
 	value, err := source()
-	if err == nil {
-		c.Put(key, value, ttl)
+	c.putMu.Lock()
+	if err == nil && c.epoch != epoch {
+		err = ErrInvalidated
+		value = nil
 	}
-	return value, err
+	if err == nil {
+		c.putLocked(key, value, ttl)
+	}
+	c.putMu.Unlock()
+	return bytes.Clone(value), err
 }
 
 // InvalidateBatch applies bounded batches of invalidation notifications. When
@@ -320,8 +427,8 @@ func (c *ShardedCache) Stats() Stats {
 	for _, s := range c.shards {
 		s.mu.RLock()
 		stats.Entries += len(s.items)
-		stats.Bytes += s.bytes
 		s.mu.RUnlock()
 	}
+	stats.Bytes = int(c.budget.used.Load())
 	return stats
 }

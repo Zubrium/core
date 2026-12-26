@@ -131,7 +131,7 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 	}
 	if object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
-			return io.NopCloser(bytes.NewReader(view.Bytes())), object, nil
+			return view, object, nil
 		}
 		reader, err := s.bytes.Read(ctx, object.Key)
 		if err != nil {
@@ -214,7 +214,7 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 	}
 	if object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
-			return io.NopCloser(bytes.NewReader(view.Bytes()[start : end+1])), object, nil
+			return &sectionReadCloser{SectionReader: io.NewSectionReader(view, start, end-start+1), closer: view}, object, nil
 		}
 	}
 	if object.Size <= s.maxCachedObjectBytes && s.cache != nil {
@@ -496,3 +496,11 @@ func cloneMetadata(source map[string]string) map[string]string {
 	}
 	return copy
 }
+
+// sectionReadCloser releases the cache pin when a range response completes.
+type sectionReadCloser struct {
+	*io.SectionReader
+	closer io.Closer
+}
+
+func (r *sectionReadCloser) Close() error { return r.closer.Close() }
