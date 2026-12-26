@@ -1,7 +1,7 @@
 // Package access contains Core use-case policy over domain access values.
 package access
 
-import domainaccess "github.com/Zubrium/core/domain/access"
+import domainaccess "github.com/Zubrium/core/v2/domain/access"
 
 func ValidGroupKey(value string) bool {
 	if value == "" || len(value) > 64 || value[0] < 'a' || value[0] > 'z' {

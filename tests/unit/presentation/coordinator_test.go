@@ -5,10 +5,10 @@ package presentation
 import (
 	"context"
 	"errors"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"testing"
 
-	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/v2/domain/access"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

@@ -14,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Zubrium/core/domain/coordination"
+	"github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )

@@ -3,7 +3,7 @@ package cache
 import (
 	"time"
 
-	appcache "github.com/Zubrium/core/application/cache"
+	appcache "github.com/Zubrium/core/v2/application/cache"
 )
 
 // Factory adapts the sharded process-local cache to Core application's

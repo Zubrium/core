@@ -3,11 +3,11 @@ package presentation
 import (
 	"context"
 	"errors"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"time"
 
-	appcoord "github.com/Zubrium/core/application/coordination"
-	corecoord "github.com/Zubrium/core/domain/coordination"
+	appcoord "github.com/Zubrium/core/v2/application/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
 )
 
 var (

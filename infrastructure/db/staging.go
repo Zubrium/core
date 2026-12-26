@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	appstorage "github.com/Zubrium/core/application/storage"
-	"github.com/Zubrium/core/domain/access"
-	storage "github.com/Zubrium/core/domain/files"
+	appstorage "github.com/Zubrium/core/v2/application/storage"
+	"github.com/Zubrium/core/v2/domain/access"
+	storage "github.com/Zubrium/core/v2/domain/files"
 	"github.com/google/uuid"
 )
 

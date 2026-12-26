@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	corecoord "github.com/Zubrium/core/domain/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 )
 

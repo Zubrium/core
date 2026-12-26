@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	coord "github.com/Zubrium/core/domain/coordination"
+	coord "github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

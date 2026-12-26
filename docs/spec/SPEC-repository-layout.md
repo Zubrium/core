@@ -2,10 +2,10 @@
 
 ## Ownership
 
-The Go module remains `github.com/Zubrium/core`. Domain models and ports live
+The Go module remains `github.com/Zubrium/core/v2`. Domain models and ports live
 in `domain/`, use cases in `application/`, adapters in `infrastructure/`, and
 the host-facing lifecycle and capabilities in `presentation/`. Consumers
-continue to import `github.com/Zubrium/core/presentation`.
+continue to import `github.com/Zubrium/core/v2/presentation`.
 
 All persisted schema assets live in `migrations/`. The target logical HCL
 source remains grouped under `schema/<group>.hcl`, including `schema/data.hcl`.

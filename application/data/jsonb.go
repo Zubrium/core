@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"unicode/utf8"
 
-	domainengine "github.com/Zubrium/core/domain/data"
+	domainengine "github.com/Zubrium/core/v2/domain/data"
 )
 
 // ValidateJSONBObject validates a bounded JSON object using the

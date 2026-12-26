@@ -3,12 +3,12 @@ package presentation
 import (
 	"context"
 	"errors"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"path/filepath"
 	"time"
 
-	objectstorage "github.com/Zubrium/core/infrastructure/storage"
-	"github.com/Zubrium/core/infrastructure/storage/lock"
+	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
+	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
 )
 
 // BackupSQLiteDatabase creates an offline image through Core's public

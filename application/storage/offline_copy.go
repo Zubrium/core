@@ -8,7 +8,7 @@ import (
 	"io"
 	"math"
 
-	objectdomain "github.com/Zubrium/core/domain/storage"
+	objectdomain "github.com/Zubrium/core/v2/domain/storage"
 )
 
 type ObjectInventory func(context.Context, func(objectdomain.ObjectMetadata) error) error

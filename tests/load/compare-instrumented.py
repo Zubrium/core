@@ -38,7 +38,8 @@ def overlay(source, destination):
             raise ValueError(f"expected exactly one {kind} implementation")
         path = paths[0]
         text = path.read_text()
-        text = replace_once(text, '"context"', '"context"\n "github.com/Zubrium/core/tests/load/telemetry"', path)
+        module = (source / "go.mod").read_text().splitlines()[0].split()[1]
+        text = replace_once(text, '"context"', '"context"\n "' + module + '/tests/load/telemetry"', path)
         if kind == "sqlite":
             text = replace_once(text, 'sql.Open("sqlite", dsn)', 'telemetry.OpenSQLite(dsn)', path)
         elif kind == "postgres":
@@ -67,7 +68,7 @@ def main():
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--backend", choices=["sqlite-fs", "postgres-fs"], required=True)
     parser.add_argument("--seconds", type=int, required=True)
-    parser.add_argument("--baseline", default="v1.3.1")
+    parser.add_argument("--baseline", default="v1.4.0-rc.6")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     if not workspace.is_dir() or stat.S_IMODE(workspace.stat().st_mode) & 0o077:
@@ -91,7 +92,10 @@ def main():
         subprocess.run(["tar", "-xf", str(archive), "-C", str(baseline)], check=True)
         shutil.copytree(ROOT / "tests/load/telemetry", baseline / "tests/load/telemetry", dirs_exist_ok=True)
         (baseline / "tests/load/compare").mkdir(exist_ok=True)
-        shutil.copyfile(ROOT / "tests/load/compare/main.go", baseline / "tests/load/compare/main.go")
+        harness = (ROOT / "tests/load/compare/main.go").read_text()
+        baseline_module = (baseline / "go.mod").read_text().splitlines()[0].split()[1]
+        current_module = (ROOT / "go.mod").read_text().splitlines()[0].split()[1]
+        (baseline / "tests/load/compare/main.go").write_text(harness.replace(current_module + "/", baseline_module + "/"))
         for label, source in (("old", baseline), ("new", ROOT)):
             ov = overlay(source, temp / (label + "-overlay"))
             binary = temp / (label + "-compare")

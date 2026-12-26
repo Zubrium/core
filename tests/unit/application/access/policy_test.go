@@ -5,7 +5,7 @@ package access
 import (
 	"testing"
 
-	domainaccess "github.com/Zubrium/core/domain/access"
+	domainaccess "github.com/Zubrium/core/v2/domain/access"
 )
 
 func TestEffectiveLevelUsesTheHighestActiveAssignmentAcrossGroups(t *testing.T) {

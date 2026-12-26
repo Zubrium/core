@@ -6,11 +6,11 @@ import (
 	"io"
 	"time"
 
-	appcache "github.com/Zubrium/core/application/cache"
-	"github.com/Zubrium/core/application/storage"
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/domain/files"
-	"github.com/Zubrium/core/infrastructure/cache"
+	appcache "github.com/Zubrium/core/v2/application/cache"
+	"github.com/Zubrium/core/v2/application/storage"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/files"
+	"github.com/Zubrium/core/v2/infrastructure/cache"
 )
 
 // newCacheStoreConfig is the single production wiring point for Core's bounded

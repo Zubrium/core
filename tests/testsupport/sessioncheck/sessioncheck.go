@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	app "github.com/Zubrium/core/application/identity"
-	"github.com/Zubrium/core/domain/access"
-	memory "github.com/Zubrium/core/infrastructure/identity"
+	app "github.com/Zubrium/core/v2/application/identity"
+	"github.com/Zubrium/core/v2/domain/access"
+	memory "github.com/Zubrium/core/v2/infrastructure/identity"
 )
 
 type Repository interface {

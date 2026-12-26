@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	platform "github.com/Zubrium/core/presentation"
+	platform "github.com/Zubrium/core/v2/presentation"
 )
 
 func TestPublicCoreFacadeProvidesAccessAndGenericCoordinatorContracts(t *testing.T) {
@@ -120,7 +120,7 @@ func TestCoreLayersLiveDirectlyUnderModuleRoot(t *testing.T) {
 
 func TestCoreLayerImportsFollowDependencyDirection(t *testing.T) {
 	coreRoot := coreQARoot(t)
-	modulePath := "github.com/Zubrium/core/"
+	modulePath := "github.com/Zubrium/core/v2/"
 	err := filepath.WalkDir(coreRoot, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr

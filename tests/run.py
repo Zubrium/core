@@ -45,7 +45,7 @@ def main():
     overlay, entries = sources()
     # List ordinary packages before enabling the test-source build constraint.
     packages = run("go", "list", "./...", capture=True).splitlines()
-    packages = [p for p in packages if not p.startswith("github.com/Zubrium/core/tests/")]
+    packages = [p for p in packages if not p.startswith("github.com/Zubrium/core/v2/tests/")]
     with tempfile.TemporaryDirectory(prefix="zubrium-core-tests-") as temp:
         path = Path(temp) / "overlay.json"
         path.write_text(json.dumps({"Replace": overlay}))

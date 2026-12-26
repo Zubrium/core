@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	corecoord "github.com/Zubrium/core/domain/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
 )
 
 // operationFailure only contains a fixed operation and a classified cause.

@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Zubrium/core/application/resource"
-	"github.com/Zubrium/core/domain/coordination"
+	"github.com/Zubrium/core/v2/application/resource"
+	"github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 )
 

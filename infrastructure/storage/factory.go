@@ -3,7 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
-	"github.com/Zubrium/core/domain/storage"
+	"github.com/Zubrium/core/v2/domain/storage"
 )
 
 type Type string

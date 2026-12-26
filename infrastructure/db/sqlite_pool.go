@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Zubrium/core/application/resource"
+	"github.com/Zubrium/core/v2/application/resource"
 	"strings"
 	"sync"
 	"time"

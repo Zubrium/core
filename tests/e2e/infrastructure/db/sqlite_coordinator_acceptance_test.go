@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/coordination"
+	"github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 )
 

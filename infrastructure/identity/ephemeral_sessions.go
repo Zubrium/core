@@ -1,7 +1,7 @@
 package identity
 
 import (
-	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/v2/domain/access"
 	"sync"
 	"time"
 )

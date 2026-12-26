@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Zubrium/core/domain/maintenance"
+	"github.com/Zubrium/core/v2/domain/maintenance"
 )
 
 type MaintenanceRepository struct {

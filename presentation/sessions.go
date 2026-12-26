@@ -2,7 +2,7 @@ package presentation
 
 import (
 	"context"
-	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/v2/domain/access"
 )
 
 var ErrSessionCapacity = access.ErrSessionCapacity

@@ -9,7 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"io"
 	"net"
 	"net/url"
@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/tests/testsupport/s3mock"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

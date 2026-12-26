@@ -11,10 +11,10 @@ import (
 	"io"
 	"time"
 
-	appaccess "github.com/Zubrium/core/application/access"
-	appcache "github.com/Zubrium/core/application/cache"
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/domain/files"
+	appaccess "github.com/Zubrium/core/v2/application/access"
+	appcache "github.com/Zubrium/core/v2/application/cache"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/files"
 )
 
 var ErrNotFound = files.ErrNotFound

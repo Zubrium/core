@@ -123,14 +123,15 @@ hero:
       '\n\nСмотрите [README](/reference/readme) и [архитектуру](/spec/core-architecture) для контракта этого релиза.')
     sections.guide.push({ text: 'Начало работы', link: '/guide/getting-started' })
   }
+  const modulePath = readFileSync(path.join(source, 'go.mod'), 'utf8').match(/^module\s+(\S+)/m)[1]
   const packages = run('go', ['list', '-f', '{{.ImportPath}}', './presentation/...'], source).split('\n')
   for (const pkg of packages) {
-    const suffix = pkg.replace('github.com/Zubrium/core/presentation', '')
+    const suffix = pkg.replace(modulePath + '/presentation', '')
     const slug = 'presentation' + suffix
     const output = run('go', ['doc', '-all', pkg], source)
     const apiLink = ref === 'main'
-      ? 'https://github.com/Zubrium/core/tree/main/' + pkg.replace('github.com/Zubrium/core/', '')
-      : 'https://pkg.go.dev/' + pkg.replace('github.com/Zubrium/core', 'github.com/Zubrium/core@' + ref)
+      ? 'https://github.com/Zubrium/core/tree/main/' + pkg.replace(modulePath + '/', '')
+      : 'https://pkg.go.dev/' + pkg.replace(modulePath, modulePath + '@' + ref)
     writePage('reference/api/' + slug, '# ' + pkg + '\n\n[Исходный пакет и справочник](' +
       apiLink + ')\n\n' + fence + 'text\n' + output + '\n' + fence)
     sections.api.push({ text: slug, link: '/reference/api/' + slug })

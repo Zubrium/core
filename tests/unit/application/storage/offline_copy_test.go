@@ -10,7 +10,7 @@ import (
 	"io"
 	"testing"
 
-	objects "github.com/Zubrium/core/domain/storage"
+	objects "github.com/Zubrium/core/v2/domain/storage"
 )
 
 type copyTestStore struct {

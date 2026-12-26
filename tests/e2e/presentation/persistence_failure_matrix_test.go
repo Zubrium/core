@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/coordination"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"github.com/google/uuid"
 )
 

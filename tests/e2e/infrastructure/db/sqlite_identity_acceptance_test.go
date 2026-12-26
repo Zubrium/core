@@ -5,16 +5,16 @@ package db
 import (
 	"context"
 	"encoding/json"
-	"github.com/Zubrium/core/tests/testsupport/sessioncheck"
+	"github.com/Zubrium/core/v2/tests/testsupport/sessioncheck"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/domain/data"
-	"github.com/Zubrium/core/infrastructure/identity"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/data"
+	"github.com/Zubrium/core/v2/infrastructure/identity"
 )
 
 func TestSQLiteIdentityAndSessionRepositoryAcceptance(t *testing.T) {

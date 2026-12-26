@@ -7,7 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	d "github.com/Zubrium/core/domain/data"
+	d "github.com/Zubrium/core/v2/domain/data"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

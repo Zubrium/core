@@ -1,6 +1,6 @@
 package presentation
 
-import appcache "github.com/Zubrium/core/application/cache"
+import appcache "github.com/Zubrium/core/v2/application/cache"
 
 // Cache configuration and observer contracts are re-exported through the
 // public Core facade. Composition modules must never import Core application

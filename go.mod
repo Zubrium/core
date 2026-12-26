@@ -1,4 +1,4 @@
-module github.com/Zubrium/core
+module github.com/Zubrium/core/v2
 
 go 1.26.4
 

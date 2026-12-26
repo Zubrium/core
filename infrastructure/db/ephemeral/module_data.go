@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	d "github.com/Zubrium/core/domain/data"
+	d "github.com/Zubrium/core/v2/domain/data"
 )
 
 const shardCount = 64

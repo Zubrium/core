@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	appcoord "github.com/Zubrium/core/application/coordination"
-	corecoord "github.com/Zubrium/core/domain/coordination"
+	appcoord "github.com/Zubrium/core/v2/application/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
 	"github.com/google/uuid"
 )
 

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	appaccess "github.com/Zubrium/core/application/access"
-	"github.com/Zubrium/core/domain/access"
+	appaccess "github.com/Zubrium/core/v2/application/access"
+	"github.com/Zubrium/core/v2/domain/access"
 )
 
 var ErrInvalid = errors.New("invalid identity operation")

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	domainengine "github.com/Zubrium/core/domain/data"
+	domainengine "github.com/Zubrium/core/v2/domain/data"
 )
 
 type recordingModuleDataRepository struct {

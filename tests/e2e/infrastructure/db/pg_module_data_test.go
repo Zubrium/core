@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	appengine "github.com/Zubrium/core/application/data"
+	appengine "github.com/Zubrium/core/v2/application/data"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

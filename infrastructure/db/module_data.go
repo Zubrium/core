@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	appengine "github.com/Zubrium/core/application/data"
-	"github.com/Zubrium/core/domain/data"
+	appengine "github.com/Zubrium/core/v2/application/data"
+	"github.com/Zubrium/core/v2/domain/data"
 )
 
 var (

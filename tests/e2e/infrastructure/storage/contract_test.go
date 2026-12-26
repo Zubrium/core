@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	objectdomain "github.com/Zubrium/core/domain/storage"
+	objectdomain "github.com/Zubrium/core/v2/domain/storage"
 	"github.com/google/uuid"
 )
 

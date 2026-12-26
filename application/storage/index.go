@@ -3,8 +3,8 @@ package storage
 import (
 	"context"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/domain/files"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/files"
 )
 
 type FileSet = files.FileSet

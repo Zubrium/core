@@ -8,7 +8,7 @@ import (
 	"io"
 	"math"
 
-	objectstorage "github.com/Zubrium/core/domain/storage"
+	objectstorage "github.com/Zubrium/core/v2/domain/storage"
 )
 
 type byteCounter int64

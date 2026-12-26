@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/core/application/cache"
-	"github.com/Zubrium/core/domain/access"
+	appcache "github.com/Zubrium/core/v2/application/cache"
+	"github.com/Zubrium/core/v2/domain/access"
 )
 
 type wiringEpoch struct{}

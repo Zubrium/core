@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Zubrium/core/application/resource"
-	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/v2/application/resource"
+	"github.com/Zubrium/core/v2/domain/access"
 	"github.com/google/uuid"
 )
 

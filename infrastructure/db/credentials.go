@@ -7,9 +7,9 @@ import (
 	"sort"
 	"time"
 
-	appaccess "github.com/Zubrium/core/application/access"
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/infrastructure/identity"
+	appaccess "github.com/Zubrium/core/v2/application/access"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/infrastructure/identity"
 	"github.com/google/uuid"
 )
 

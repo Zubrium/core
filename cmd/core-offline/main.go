@@ -1,6 +1,6 @@
 // Command core-offline transfers an explicitly selected offline database.
 package main
 
-import "github.com/Zubrium/core/presentation/offlinedb"
+import "github.com/Zubrium/core/v2/presentation/offlinedb"
 
 func main() { offlinedb.Run() }

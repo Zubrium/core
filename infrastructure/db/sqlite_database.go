@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zubrium/core/application/resource"
-	"github.com/Zubrium/core/infrastructure/storage/lock"
+	"github.com/Zubrium/core/v2/application/resource"
+	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
 	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

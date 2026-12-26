@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Zubrium/core/infrastructure/storage/lock"
+	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
 	"github.com/google/uuid"
 )
 

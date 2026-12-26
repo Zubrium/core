@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	appaccess "github.com/Zubrium/core/application/access"
+	appaccess "github.com/Zubrium/core/v2/application/access"
 	"github.com/google/uuid"
 )
 

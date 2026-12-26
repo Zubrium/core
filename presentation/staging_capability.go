@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/Zubrium/core/domain/access"
+	"github.com/Zubrium/core/v2/domain/access"
 )
 
 // GroupAuthorizationCapability authenticates a principal and checks access levels

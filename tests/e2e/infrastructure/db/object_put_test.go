@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	objects "github.com/Zubrium/core/domain/storage"
-	storage "github.com/Zubrium/core/infrastructure/storage"
+	objects "github.com/Zubrium/core/v2/domain/storage"
+	storage "github.com/Zubrium/core/v2/infrastructure/storage"
 	"github.com/google/uuid"
 )
 

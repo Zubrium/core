@@ -1,6 +1,6 @@
 # Начало работы
 
-Core подключается как Go-модуль `github.com/Zubrium/core`. Версию Go и зависимости определяет `go.mod` выбранного релиза.
+Core подключается как Go-модуль `github.com/Zubrium/core/v2`. Версию Go и зависимости определяет `go.mod` выбранного релиза.
 
 ```sh
 go get github.com/Zubrium/core@v1.3.1

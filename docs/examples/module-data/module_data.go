@@ -4,7 +4,7 @@ package moduledata
 import (
 	"context"
 
-	"github.com/Zubrium/core/presentation"
+	"github.com/Zubrium/core/v2/presentation"
 )
 
 // Update reads the current revision and writes the replacement using CAS.

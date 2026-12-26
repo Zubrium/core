@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/access"
-	coreidentity "github.com/Zubrium/core/infrastructure/identity"
+	"github.com/Zubrium/core/v2/domain/access"
+	coreidentity "github.com/Zubrium/core/v2/infrastructure/identity"
 )
 
 type sessionRepositoryStub struct {

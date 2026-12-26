@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Zubrium/core/application/storage"
+	"github.com/Zubrium/core/v2/application/storage"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 

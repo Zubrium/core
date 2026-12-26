@@ -3,7 +3,7 @@ package db
 import (
 	"context"
 
-	"github.com/Zubrium/core/domain/data"
+	"github.com/Zubrium/core/v2/domain/data"
 )
 
 // ModuleDataRepository implements the shared scoped JSON record port over

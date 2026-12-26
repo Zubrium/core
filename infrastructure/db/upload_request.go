@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	storage "github.com/Zubrium/core/domain/files"
+	storage "github.com/Zubrium/core/v2/domain/files"
 	"github.com/google/uuid"
 )
 

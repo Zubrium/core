@@ -24,8 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	core "github.com/Zubrium/core/presentation"
-	"github.com/Zubrium/core/tests/testsupport/s3mock"
+	core "github.com/Zubrium/core/v2/presentation"
+	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"

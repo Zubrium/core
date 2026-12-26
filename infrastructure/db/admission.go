@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Zubrium/core/application/resource"
-	"github.com/Zubrium/core/domain/files"
+	"github.com/Zubrium/core/v2/application/resource"
+	"github.com/Zubrium/core/v2/domain/files"
 )
 
 // ErrOverloaded is returned before an operation is submitted to the database.

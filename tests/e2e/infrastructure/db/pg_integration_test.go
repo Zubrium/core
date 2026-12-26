@@ -5,11 +5,11 @@ package db
 import (
 	"context"
 	"errors"
-	"github.com/Zubrium/core/tests/testsupport/sessioncheck"
+	"github.com/Zubrium/core/v2/tests/testsupport/sessioncheck"
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/infrastructure/identity"
+	"github.com/Zubrium/core/v2/infrastructure/identity"
 	"github.com/google/uuid"
 )
 

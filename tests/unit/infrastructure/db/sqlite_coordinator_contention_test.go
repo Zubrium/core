@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	coordinator "github.com/Zubrium/core/application/coordination"
-	corecoord "github.com/Zubrium/core/domain/coordination"
-	objectstorage "github.com/Zubrium/core/infrastructure/storage"
+	coordinator "github.com/Zubrium/core/v2/application/coordination"
+	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
 	"github.com/google/uuid"
 	modernsqlite "modernc.org/sqlite"
 )

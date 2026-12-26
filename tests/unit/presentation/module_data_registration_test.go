@@ -3,11 +3,11 @@
 package presentation
 
 import (
-	"github.com/Zubrium/core/infrastructure/db"
+	"github.com/Zubrium/core/v2/infrastructure/db"
 	"testing"
 
-	"github.com/Zubrium/core/domain/data"
-	"github.com/Zubrium/core/infrastructure/db/ephemeral"
+	"github.com/Zubrium/core/v2/domain/data"
+	"github.com/Zubrium/core/v2/infrastructure/db/ephemeral"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

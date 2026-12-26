@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/infrastructure/identity"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/infrastructure/identity"
 	"github.com/google/uuid"
 )
 

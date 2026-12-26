@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"ariga.io/atlas/sql/migrate"
-	"github.com/Zubrium/core/domain/storage"
-	"github.com/Zubrium/core/infrastructure/storage/lock"
+	"github.com/Zubrium/core/v2/domain/storage"
+	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"

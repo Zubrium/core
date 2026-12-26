@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	appcache "github.com/Zubrium/core/application/cache"
+	appcache "github.com/Zubrium/core/v2/application/cache"
 	"github.com/google/uuid"
 )
 

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/tests/testsupport/s3mock"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

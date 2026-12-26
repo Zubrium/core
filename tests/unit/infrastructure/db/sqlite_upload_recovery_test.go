@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/domain/access"
-	"github.com/Zubrium/core/domain/files"
-	objects "github.com/Zubrium/core/domain/storage"
-	objectstorage "github.com/Zubrium/core/infrastructure/storage"
+	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v2/domain/files"
+	objects "github.com/Zubrium/core/v2/domain/storage"
+	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
 	"github.com/google/uuid"
 )
 

@@ -4,7 +4,7 @@ package session
 import (
 	"context"
 
-	"github.com/Zubrium/core/presentation"
+	"github.com/Zubrium/core/v2/presentation"
 )
 
 // Authenticate resolves a session token using the host's scoped capability.

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	appaccess "github.com/Zubrium/core/application/access"
-	"github.com/Zubrium/core/domain/access"
-	storage "github.com/Zubrium/core/domain/files"
+	appaccess "github.com/Zubrium/core/v2/application/access"
+	"github.com/Zubrium/core/v2/domain/access"
+	storage "github.com/Zubrium/core/v2/domain/files"
 	"github.com/google/uuid"
 )
 

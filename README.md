@@ -10,7 +10,7 @@ typed operation bus. The host owns composition and HTTP transport.
 
 ## Integration
 
-Import `github.com/Zubrium/core/presentation` and start the runtime with
+Import `github.com/Zubrium/core/v2/presentation` and start the runtime with
 `presentation.Start(ctx, config)`. The host supplies an explicit
 `RuntimeConfig` and closes the returned runtime on shutdown.
 
