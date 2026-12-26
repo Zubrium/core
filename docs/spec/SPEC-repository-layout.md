@@ -34,6 +34,48 @@ Any native HCL needed by Atlas is temporary and run-owned. See
 for the target contracts. These are implementation targets until acceptance
 passes. No Go or Python programs belong in `migrations/`.
 
+## Source tree
+
+```text
+core/
+├── domain/
+├── application/
+├── infrastructure/
+│   ├── db/
+│   │   ├── adapters/
+│   │   │   ├── postgres/
+│   │   │   ├── sqlite/
+│   │   │   └── mariadb/
+│   │   ├── repositories/
+│   │   ├── ephemeral/
+│   │   └── transfer/
+│   ├── cache/
+│   ├── identity/
+│   └── storage/
+│       ├── fs/
+│       ├── s3/
+│       └── lock/
+├── presentation/
+│   ├── config/
+│   ├── handlers/
+│   └── bootstrap/
+├── migration_assets.go
+├── migrations/
+│   ├── atlas.hcl
+│   ├── schema/
+│   └── history/
+├── cmd/
+├── docs/
+├── tests/
+├── go.mod
+├── go.sum
+├── README.md
+└── LICENSE
+```
+
+The root `migration_assets.go` embeds Atlas inputs because Go embed patterns
+cannot traverse parent directories. Migration directories contain only data.
+
 ## Documentation and tools
 
 The `docs/` directory owns guides, operational documentation, specifications

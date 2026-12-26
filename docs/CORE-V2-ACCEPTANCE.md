@@ -2,11 +2,20 @@
 
 ## Candidate and scope
 
-The published candidate is `v2.0.0-rc.3` at
-`4899d08fbb6369dbe4e129f7ae4795e33782aa49`. Later commits currently change
-only test tooling and evidence. The baseline is `v1.4.0-rc.6`.
-The stable release is blocked until every mandatory gate passes. Results from
-different candidates are identified explicitly.
+The current candidate is [v2.0.0-rc.4](https://github.com/Zubrium/core/tree/v2.0.0-rc.4)
+at `3b63a49`. The baseline is `v1.4.0-rc.6`. Stable release requires fresh
+performance and CDN acceptance after the package split.
+
+| RC.4 check | Result |
+| --- | --- |
+| Local `python3 tests/run.py unit` and repeat with `GOFLAGS=-race` | 226/226 each |
+| Local `python3 tests/run.py e2e --verbose` | 42/81 passed, 39 skipped |
+| Local `python3 tests/run.py lint`, `go test ./...`, `go vet ./...`, `go build ./...` | 4/4 |
+| Hosted checks | [Go](https://github.com/Zubrium/core/actions/runs/51997642966), [integration](https://github.com/Zubrium/core/actions/runs/51997642946), [Atlas](https://github.com/Zubrium/core/actions/runs/51997642905), [transfer](https://github.com/Zubrium/core/actions/runs/51997642997) passed. Optional AWS S3 skipped |
+| Storage | [6/6 real smoke](https://github.com/Zubrium/core/actions/runs/51997643005), [load](https://github.com/Zubrium/core/actions/runs/51997643022) passed |
+| Performance | [Comparison](https://github.com/Zubrium/core/actions/runs/52026477737), [peak](https://github.com/Zubrium/core/actions/runs/52026474699), [endurance](https://github.com/Zubrium/core/actions/runs/52026471684) pending |
+
+## RC.3 reference results at `4899d08`
 
 | Gate | Input and expected result | Evidence and result |
 | --- | --- | --- |
@@ -19,8 +28,8 @@ different candidates are identified explicitly.
 | SQLite plans | 1,000 records, indexed point lookup and keyset page; WAL, 1s busy timeout and checkpoint | Local `python3 tests/run.py e2e --verbose --run '^TestSQLiteIndexedPlansAndWAL$'` PASS 2/2 plans, WAL and checkpoint |
 | Equal-rate comparison | Three 60s pairs per backend, 5% tolerance | [5/6](https://github.com/Zubrium/core/actions/runs/51973626466) plus [PostgreSQL/MinIO](https://github.com/Zubrium/core/actions/runs/51974844545) after TCP readiness fix, 6/6 at rates below |
 | Peak | 900 seconds, p95 ≤100ms, p99 ≤250ms, errors ≤0.1%, ≥95% offered | [First run](https://github.com/Zubrium/core/actions/runs/51973877351) 3/6. Repeat passed for [MariaDB/FS](https://github.com/Zubrium/core/actions/runs/51975275788) at 100 and [PostgreSQL/MinIO](https://github.com/Zubrium/core/actions/runs/51974847935) at 300. [Additional runs](https://github.com/Zubrium/core/actions/runs/51975818539) include SQLite/FS at 50 and PostgreSQL/FS at 300. [SQLite/FS 100 repeat](https://github.com/Zubrium/core/actions/runs/51991250855) PASS, 89738 samples at 99.78 RPS, p50/p95/p99 1/15/23 ms, zero errors |
-| Endurance | 7200 seconds at 80% | [6/6](https://github.com/Zubrium/core/actions/runs/51973890905) at 80 RPS except PostgreSQL/MinIO at 240. [PostgreSQL/FS 240](https://github.com/Zubrium/core/actions/runs/51991247208) pending |
-| CDN | Pin published candidate, native matrix and browser | [Native](https://github.com/Zubrium/cdn/actions/runs/51992167957) PASS 6/6 including two-CPU SQLite/FS upload, submit and replay. [Browser](https://github.com/Zubrium/cdn/actions/runs/51992354921) failed during media reconciliation, cleanup passed. [Contract fix rerun](https://github.com/Zubrium/cdn/actions/runs/51993342695) pending |
+| Endurance | 7200 seconds at 80% | [6/6](https://github.com/Zubrium/core/actions/runs/51973890905) at 80 RPS except PostgreSQL/MinIO at 240. [PostgreSQL/FS 240](https://github.com/Zubrium/core/actions/runs/51991247208) PASS |
+| CDN | Pin published candidate, native matrix and browser | [Native](https://github.com/Zubrium/cdn/actions/runs/51992167957) PASS 6/6 including two-CPU SQLite/FS upload, submit and replay. [Browser](https://github.com/Zubrium/cdn/actions/runs/51995218647) PASS 34/34 including media, WEB-038 PASS 1/1, cleanup PASS |
 
 ## Mixed workload medians in milliseconds
 

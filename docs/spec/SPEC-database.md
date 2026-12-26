@@ -14,11 +14,16 @@ Technical interfaces used solely inside an infrastructure adapter may remain
 private to infrastructure. Domain has no imports from other Core layers or
 SQL, ORM, driver or network packages. Application uses domain ports and owns
 policies and use cases. Infrastructure implements those ports. Core
-`presentation/runtime.go` creates and closes implementations and injects them.
+`presentation/bootstrap` constructs the services. After successful startup,
+`presentation/handlers` owns the lifecycle and closes resources.
 No SQL handle, driver or infrastructure type crosses into domain, application
 or the public capabilities.
 
-Use one `infrastructure/db/` package and one implementation per repository.
+Use one implementation per repository in `infrastructure/db/repositories`.
+The shared SQL interfaces live in `infrastructure/db`. Only bootstrapping,
+offline transfer and dialect adapters may select backend-specific behavior.
+Repositories cannot import a driver or dialect package. The adapter packages
+share binding, scan and Atlas helpers through their parent `db/adapters`.
 Use GORM for connection/transaction integration and parameter binding, with
 handwritten SQL through Raw/Exec. No ORM-generated persistence, hooks or
 AutoMigrate. Prefer portable SQL. Any necessary dialect-specific operation

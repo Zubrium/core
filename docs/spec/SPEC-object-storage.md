@@ -5,7 +5,8 @@
 Target contract for Core's S3 and filesystem refactoring. Database selection
 and object storage selection are independent. Core alone owns object access.
 The domain port lives in `domain/storage`; `infrastructure/storage` implements
-it using `s3.go`, `fs.go` and shared validation and error mapping. Runtime
+it through the `s3` and `fs` subpackages with shared stream validation and error mapping.
+The `lock` subpackage owns exclusive local resource locks. Runtime
 owns initialization, privacy checks and shutdown. Application owns
 authorization, upload/staging policy, checksums and durable reconciliation.
 No consumer receives a storage client, filesystem path or bucket credential.
