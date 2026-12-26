@@ -137,7 +137,7 @@ type Stats struct {
 // ShardedCache is a bounded LRU with independent read locks and a shared budget.
 type ShardedCache struct {
 	putMu             sync.Mutex
-	epoch             uint64
+	loads             map[string]*loadGeneration
 	budget            *cacheBudget
 	shards            []*shard
 	now               func() time.Time
@@ -150,6 +150,11 @@ type ShardedCache struct {
 	joined            atomic.Int64
 	failed            atomic.Int64
 	overflow          atomic.Int64
+}
+
+type loadGeneration struct {
+	users       int
+	invalidated bool
 }
 
 // NewSharded constructs a cache with deterministic shard budgets. A zero entry
@@ -178,7 +183,7 @@ func NewSharded(shards, max, maxBytes, promotionInterval int, now func() time.Ti
 	}
 	return &ShardedCache{
 		shards: entries, budget: budget, now: now, promotionInterval: promotionInterval,
-		flights: make(map[string]*flight),
+		flights: make(map[string]*flight), loads: make(map[string]*loadGeneration),
 	}
 }
 
@@ -325,7 +330,10 @@ func (c *ShardedCache) putLocked(key string, value []byte, ttl time.Duration) {
 func (c *ShardedCache) Delete(key string) {
 	c.putMu.Lock()
 	defer c.putMu.Unlock()
-	c.epoch++
+	if load := c.loads[key]; load != nil {
+		load.invalidated = true
+		delete(c.loads, key)
+	}
 	s := c.shardFor(key)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -337,7 +345,10 @@ func (c *ShardedCache) Delete(key string) {
 func (c *ShardedCache) Clear() {
 	c.putMu.Lock()
 	defer c.putMu.Unlock()
-	c.epoch++
+	for key, load := range c.loads {
+		load.invalidated = true
+		delete(c.loads, key)
+	}
 	for _, s := range c.shards {
 		s.mu.Lock()
 		for s.lru.Len() > 0 {
@@ -385,24 +396,12 @@ func (c *ShardedCache) GetOrLoad(key string, ttl time.Duration, source func() ([
 			return nil, ErrCoalesceTimeout
 		}
 	}
-	c.putMu.Lock()
-	epoch := c.epoch
-	c.putMu.Unlock()
 	current := &flight{done: make(chan struct{})}
 	c.flights[key] = current
 	c.flightsMu.Unlock()
 	c.leader.Add(1)
 
-	value, err := source()
-	c.putMu.Lock()
-	if err == nil && c.epoch != epoch {
-		err = ErrInvalidated
-		value = nil
-	}
-	if err == nil {
-		c.putLocked(key, value, ttl)
-	}
-	c.putMu.Unlock()
+	value, err := c.loadDirect(key, ttl, source)
 	c.flightsMu.Lock()
 	current.value = bytes.Clone(value)
 	current.err = err
@@ -417,11 +416,20 @@ func (c *ShardedCache) loadDirect(key string, ttl time.Duration, source func() (
 		return nil, errors.New("nil cache source")
 	}
 	c.putMu.Lock()
-	epoch := c.epoch
+	load := c.loads[key]
+	if load == nil {
+		load = &loadGeneration{}
+		c.loads[key] = load
+	}
+	load.users++
 	c.putMu.Unlock()
 	value, err := source()
 	c.putMu.Lock()
-	if err == nil && c.epoch != epoch {
+	load.users--
+	if load.users == 0 && c.loads[key] == load {
+		delete(c.loads, key)
+	}
+	if err == nil && load.invalidated {
 		err = ErrInvalidated
 		value = nil
 	}

@@ -186,3 +186,29 @@ func TestCacheInvalidationDuringLoad(t *testing.T) {
 		}
 	}
 }
+
+func TestCacheUnrelatedInvalidationDoesNotInterruptLoad(t *testing.T) {
+	for _, coalesce := range []bool{false, true} {
+		c := NewSharded(2, 10, 1024, 1, time.Now)
+		c.ConfigureCoalescing(coalesce, 8, time.Second)
+		started, resume := make(chan struct{}), make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			value, err := c.GetOrLoad("loading", time.Minute, func() ([]byte, error) {
+				close(started)
+				<-resume
+				return []byte("value"), nil
+			})
+			if err == nil && string(value) != "value" {
+				err = errors.New("unexpected loaded value")
+			}
+			done <- err
+		}()
+		<-started
+		c.Delete("other")
+		close(resume)
+		if err := <-done; err != nil {
+			t.Fatalf("coalesce=%v: unrelated invalidation interrupted load: %v", coalesce, err)
+		}
+	}
+}

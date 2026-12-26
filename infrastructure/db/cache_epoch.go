@@ -30,7 +30,7 @@ func (s CacheEpochSource) AccessState(ctx context.Context, principalID, fileID s
 	var epoch, revision int64
 	err = s.Pool.QueryRow(ctx, `SELECT users.access_epoch, objects.revision
 		FROM access.users AS users CROSS JOIN files.objects AS objects
-		WHERE users.id=$1 AND objects.id=$2`, principal, file).Scan(&epoch, &revision)
+		WHERE users.id=$1 AND objects.id=$2 AND objects.state='ready'`, principal, file).Scan(&epoch, &revision)
 	return epoch, revision, err
 }
 
@@ -44,7 +44,7 @@ func (s CacheEpochSource) Revision(ctx context.Context, fileID string) (int64, e
 		return 0, errors.New("invalid file ID")
 	}
 	var revision int64
-	err = s.Pool.QueryRow(ctx, `SELECT revision FROM files.objects WHERE id=$1`, file).Scan(&revision)
+	err = s.Pool.QueryRow(ctx, `SELECT revision FROM files.objects WHERE id=$1 AND state='ready'`, file).Scan(&revision)
 	return revision, err
 }
 
