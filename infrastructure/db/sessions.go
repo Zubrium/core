@@ -51,42 +51,56 @@ func CreateSession(ctx context.Context, pool Pool, credentialHash, sessionHash [
 		CreatedAt: now, LastSeenAt: now, IdleExpiresAt: idleExpiresAt, AbsoluteExpires: absoluteUntil}, nil
 }
 
-func AuthenticateSession(ctx context.Context, pool Pool, sessionHash []byte, now time.Time, idleTTL time.Duration) (access.CredentialSession, error) {
-	if pool == nil || len(sessionHash) != 32 || idleTTL <= 0 {
+// AuthenticateSession reads current credentials and permissions on every use.
+// LastSeenAt records the last renewal; reads inside the interval do not acquire
+// a writer. Renewal is guarded by the same live-session predicates as the read.
+func AuthenticateSession(ctx context.Context, pool Pool, sessionHash []byte, now time.Time, idleTTL, renewInterval time.Duration) (access.CredentialSession, error) {
+	if pool == nil || len(sessionHash) != 32 || idleTTL <= 0 || renewInterval <= 0 || renewInterval >= idleTTL {
 		return access.CredentialSession{}, access.ErrUnauthorized
 	}
-	nextIdleExpiry := now.Add(idleTTL)
+	const query = `SELECT s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
+        s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at
+        FROM access.sessions s JOIN access.credentials c ON c.id=s.credential_id
+        JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL
+        AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2 AND c.revoked_at IS NULL
+        AND (c.expires_at IS NULL OR c.expires_at>$2) AND p.active`
+	scan := func(row Row) (access.CredentialSession, error) {
+		var session access.CredentialSession
+		err := row.Scan(&session.ID, &session.CredentialID, &session.Principal.ID, &session.Principal.Name,
+			&session.Principal.Active, &session.Principal.CanManageAdministrators, &session.CreatedAt,
+			&session.LastSeenAt, &session.IdleExpiresAt, &session.AbsoluteExpires)
+		if errors.Is(err, ErrNoRows) {
+			return access.CredentialSession{}, access.ErrUnauthorized
+		}
+		return session, err
+	}
+	session, err := scan(pool.QueryRow(ctx, query, sessionHash, now))
+	if err != nil {
+		return access.CredentialSession{}, err
+	}
+	if now.Before(session.LastSeenAt.Add(renewInterval)) {
+		return session, nil
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return access.CredentialSession{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	_, err = tx.Exec(ctx, `UPDATE access.sessions s
-		SET last_seen_at=GREATEST(s.last_seen_at,$2),idle_expires_at=GREATEST(s.idle_expires_at,LEAST($3,s.absolute_expires_at))
-		WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2
-			AND EXISTS(SELECT 1 FROM access.credentials c JOIN access.users p ON p.id=c.user_id
-				WHERE c.id=s.credential_id AND p.active AND c.revoked_at IS NULL
-				AND (c.expires_at IS NULL OR c.expires_at>$2))`, sessionHash, now, nextIdleExpiry)
+        SET last_seen_at=GREATEST(s.last_seen_at,$2),idle_expires_at=GREATEST(s.idle_expires_at,LEAST($3,s.absolute_expires_at))
+        WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2
+          AND s.last_seen_at<=$4
+          AND EXISTS(SELECT 1 FROM access.credentials c JOIN access.users p ON p.id=c.user_id
+            WHERE c.id=s.credential_id AND p.active AND c.revoked_at IS NULL
+            AND (c.expires_at IS NULL OR c.expires_at>$2))`, sessionHash, now, now.Add(idleTTL), now.Add(-renewInterval))
 	if err != nil {
 		return access.CredentialSession{}, err
 	}
-	var session access.CredentialSession
-	err = tx.QueryRow(ctx, `SELECT s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
-		s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at
-		FROM access.sessions s JOIN access.credentials c ON c.id=s.credential_id
-		JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL
-		AND s.idle_expires_at>$2 AND s.absolute_expires_at>$2 AND c.revoked_at IS NULL
-		AND (c.expires_at IS NULL OR c.expires_at>$2) AND p.active`, sessionHash, now).
-		Scan(&session.ID, &session.CredentialID, &session.Principal.ID, &session.Principal.Name,
-			&session.Principal.Active, &session.Principal.CanManageAdministrators, &session.CreatedAt,
-			&session.LastSeenAt, &session.IdleExpiresAt, &session.AbsoluteExpires)
-	if errors.Is(err, ErrNoRows) {
-		return access.CredentialSession{}, access.ErrUnauthorized
-	}
+	session, err = scan(tx.QueryRow(ctx, query, sessionHash, now))
 	if err != nil {
 		return access.CredentialSession{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err = tx.Commit(ctx); err != nil {
 		return access.CredentialSession{}, err
 	}
 	return session, nil

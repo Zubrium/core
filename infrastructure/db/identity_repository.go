@@ -29,8 +29,8 @@ func (r IdentityRepository) CreateSession(ctx context.Context, credentialHash, s
 	return CreateSession(ctx, r.Pool, credentialHash, sessionHash, now, idleExpiresAt, absoluteUntil)
 }
 
-func (r IdentityRepository) AuthenticateSession(ctx context.Context, sessionHash []byte, now time.Time, idleTTL time.Duration) (access.CredentialSession, error) {
-	return AuthenticateSession(ctx, r.Pool, sessionHash, now, idleTTL)
+func (r IdentityRepository) AuthenticateSession(ctx context.Context, sessionHash []byte, now time.Time, idleTTL, renewInterval time.Duration) (access.CredentialSession, error) {
+	return AuthenticateSession(ctx, r.Pool, sessionHash, now, idleTTL, renewInterval)
 }
 
 func (r IdentityRepository) RevokeSession(ctx context.Context, sessionHash []byte, now time.Time) error {

@@ -408,7 +408,7 @@ func localStorageRuntimeConfig(databasePath string, objectStore ObjectStoreConfi
 		CacheMaxBytes: 1 << 20, CacheTTL: time.Minute,
 		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
-		EphemeralSessionCapacity: 1024, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
+		EphemeralSessionCapacity: 1024, SessionRenewInterval: time.Minute, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,
 			MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}

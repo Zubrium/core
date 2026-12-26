@@ -63,6 +63,7 @@ type RuntimeConfig struct {
 	PendingTTL               time.Duration
 	MaintenanceBatchSize     int
 	SessionIdleTTL           time.Duration
+	SessionRenewInterval     time.Duration
 	SessionAbsoluteTTL       time.Duration
 	EphemeralSessionCapacity int
 	ModuleData               ModuleDataLimits
@@ -303,7 +304,7 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize ephemeral sessions: %w", err)
 	}
-	sessions, err := appidentity.NewSessionService(db.IdentityRepository{Pool: database}, ephemeralSessions, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
+	sessions, err := appidentity.NewSessionService(db.IdentityRepository{Pool: database}, ephemeralSessions, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL, cfg.SessionRenewInterval)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core sessions service: %w", err)
 	}
@@ -472,7 +473,7 @@ func validateRuntimeConfig(cfg RuntimeConfig) error {
 	if cfg.CacheMaxBytes <= 0 || int64(int(cfg.CacheMaxBytes)) != cfg.CacheMaxBytes || cfg.CacheTTL <= 0 ||
 		cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes || cfg.MaxCachedObjectBytes > cfg.CacheMaxBytes ||
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
-		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
+		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionRenewInterval <= 0 || cfg.SessionRenewInterval >= cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")
 	}
 	switch cfg.Database.Type {

@@ -47,7 +47,7 @@ func Run(t *testing.T, countSessions func(context.Context) (int, error), expireC
 		if e != nil {
 			t.Fatal(e)
 		}
-		s, e := app.NewSessionService(repo, store, time.Hour, 2*time.Hour)
+		s, e := app.NewSessionService(repo, store, time.Hour, 2*time.Hour, time.Minute)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -108,7 +108,7 @@ func Run(t *testing.T, countSessions func(context.Context) (int, error), expireC
 	}
 	// Expiry is exclusive at the exact absolute deadline.
 	now := persistent.Session.AbsoluteExpires
-	if _, err := repo.AuthenticateSession(ctx, memory.HashSecret(persistent.Token), now, time.Hour); !errors.Is(err, access.ErrUnauthorized) {
+	if _, err := repo.AuthenticateSession(ctx, memory.HashSecret(persistent.Token), now, time.Hour, time.Minute); !errors.Is(err, access.ErrUnauthorized) {
 		t.Fatalf("absolute boundary accepted: %v", err)
 	}
 

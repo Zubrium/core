@@ -19,10 +19,10 @@ var ErrSessionInvalid = errors.New("invalid Core session")
 const maxSessionLifetime = 365 * 24 * time.Hour
 
 type SessionService struct {
-	repository           access.SessionRepository
-	ephemeral            access.EphemeralSessions
-	idleTTL, absoluteTTL time.Duration
-	now                  func() time.Time
+	repository                          access.SessionRepository
+	ephemeral                           access.EphemeralSessions
+	idleTTL, absoluteTTL, renewInterval time.Duration
+	now                                 func() time.Time
 }
 
 type IssuedSession struct {
@@ -35,11 +35,11 @@ func (IssuedSession) Format(state fmt.State, _ rune) {
 	_, _ = state.Write([]byte("[redacted session]"))
 }
 
-func NewSessionService(repository access.SessionRepository, ephemeral access.EphemeralSessions, idleTTL, absoluteTTL time.Duration) (*SessionService, error) {
-	if repository == nil || ephemeral == nil || idleTTL <= 0 || absoluteTTL < idleTTL || absoluteTTL > maxSessionLifetime {
+func NewSessionService(repository access.SessionRepository, ephemeral access.EphemeralSessions, idleTTL, absoluteTTL, renewInterval time.Duration) (*SessionService, error) {
+	if repository == nil || ephemeral == nil || idleTTL <= 0 || renewInterval <= 0 || renewInterval >= idleTTL || absoluteTTL < idleTTL || absoluteTTL > maxSessionLifetime {
 		return nil, ErrSessionInvalid
 	}
-	return &SessionService{repository: repository, ephemeral: ephemeral, idleTTL: idleTTL, absoluteTTL: absoluteTTL, now: time.Now}, nil
+	return &SessionService{repository: repository, ephemeral: ephemeral, idleTTL: idleTTL, absoluteTTL: absoluteTTL, renewInterval: renewInterval, now: time.Now}, nil
 }
 
 func (s *SessionService) Create(ctx context.Context, credential string, mode access.SessionMode) (IssuedSession, error) {
@@ -130,7 +130,7 @@ func (s *SessionService) ResolveHash(ctx context.Context, mode access.SessionMod
 	switch mode {
 	case access.SessionPersistent:
 		var err error
-		session, err = s.repository.AuthenticateSession(ctx, hash, now, s.idleTTL)
+		session, err = s.repository.AuthenticateSession(ctx, hash, now, s.idleTTL, s.renewInterval)
 		if err != nil {
 			return access.CredentialSession{}, err
 		}

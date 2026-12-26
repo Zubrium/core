@@ -89,8 +89,12 @@ func TestSQLiteIdentityAndSessionRepositoryAcceptance(t *testing.T) {
 	if createdSession.Principal.ID != createdID {
 		t.Fatalf("session principal=%s want=%s", createdSession.Principal.ID, createdID)
 	}
+	early, err := repository.AuthenticateSession(ctx, tokenHash, now.Add(30*time.Second), 10*time.Minute, time.Minute)
+	if err != nil || !early.LastSeenAt.Equal(now) || !early.IdleExpiresAt.Equal(idle) {
+		t.Fatalf("renewed before interval: %+v %v", early, err)
+	}
 	usedAt := now.Add(time.Minute)
-	authenticated, err := repository.AuthenticateSession(ctx, tokenHash, usedAt, 10*time.Minute)
+	authenticated, err := repository.AuthenticateSession(ctx, tokenHash, usedAt, 10*time.Minute, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +104,7 @@ func TestSQLiteIdentityAndSessionRepositoryAcceptance(t *testing.T) {
 	if err := repository.RevokeSession(ctx, tokenHash, usedAt.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repository.AuthenticateSession(ctx, tokenHash, usedAt.Add(2*time.Minute), 10*time.Minute); err == nil {
+	if _, err := repository.AuthenticateSession(ctx, tokenHash, usedAt.Add(2*time.Minute), 10*time.Minute, time.Minute); err == nil {
 		t.Fatal("revoked session authenticated")
 	}
 }

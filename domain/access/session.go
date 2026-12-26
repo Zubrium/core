@@ -33,7 +33,7 @@ type SessionCredential struct {
 // SessionRepository owns persistent sessions and authoritative credential lookups.
 type SessionRepository interface {
 	CreateSession(context.Context, []byte, []byte, time.Time, time.Time, time.Time) (CredentialSession, error)
-	AuthenticateSession(context.Context, []byte, time.Time, time.Duration) (CredentialSession, error)
+	AuthenticateSession(context.Context, []byte, time.Time, time.Duration, time.Duration) (CredentialSession, error)
 	RevokeSession(context.Context, []byte, time.Time) error
 	SessionCredentialByHash(context.Context, []byte, time.Time) (SessionCredential, error)
 	SessionCredentialByID(context.Context, string, time.Time) (SessionCredential, error)

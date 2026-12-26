@@ -98,6 +98,7 @@ func TestRuntimeConfigHasExplicitV2StorageAndCacheSettings(t *testing.T) {
 		"MaxCachedObjectBytes": reflect.TypeOf(int64(0)),
 		"PendingTTL":           reflect.TypeOf(time.Duration(0)),
 		"SessionIdleTTL":       reflect.TypeOf(time.Duration(0)),
+		"SessionRenewInterval": reflect.TypeOf(time.Duration(0)),
 		"SessionAbsoluteTTL":   reflect.TypeOf(time.Duration(0)),
 		"MaintenanceInterval":  reflect.TypeOf(time.Duration(0)),
 		"MaintenanceTimeout":   reflect.TypeOf(time.Duration(0)),
@@ -1658,6 +1659,7 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 		"InvalidationBatchWindow":  20 * time.Millisecond,
 		"EphemeralSessionCapacity": 1024,
 		"SessionIdleTTL":           8 * time.Hour,
+		"SessionRenewInterval":     time.Minute,
 		"SessionAbsoluteTTL":       7 * 24 * time.Hour,
 		"ModuleData":               ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 3 << 20, MaxSelectors: 16, MaxSelectorValues: 64, MaxPageSize: 100, MaxBatchOperations: 64},
 	}

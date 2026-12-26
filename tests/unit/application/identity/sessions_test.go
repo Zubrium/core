@@ -41,7 +41,7 @@ func (s *sessionRepositoryStub) CreateSession(_ context.Context, credentialHash,
 	return s.session, nil
 }
 
-func (s *sessionRepositoryStub) AuthenticateSession(_ context.Context, sessionHash []byte, now time.Time, idleTTL time.Duration) (access.CredentialSession, error) {
+func (s *sessionRepositoryStub) AuthenticateSession(_ context.Context, sessionHash []byte, now time.Time, idleTTL, renewInterval time.Duration) (access.CredentialSession, error) {
 	s.authCalls++
 	s.authHash = append([]byte(nil), sessionHash...)
 	s.authIdleTTL, s.authNow = idleTTL, now
@@ -154,7 +154,7 @@ func newTestSessionService(t *testing.T, repository access.SessionRepository, id
 		return nil, err
 	}
 	t.Cleanup(memory.Close)
-	return NewSessionService(repository, memory, idle, absolute)
+	return NewSessionService(repository, memory, idle, absolute, idle/2)
 }
 
 type failingSessionCredentials struct {
@@ -191,5 +191,21 @@ func TestSessionModesFailClosedOnAuthoritativeStorageFailure(t *testing.T) {
 	repo.authErr = outage
 	if _, err := service.Authenticate(context.Background(), "ss_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"); !errors.Is(err, outage) {
 		t.Fatalf("persistent outage: %v", err)
+	}
+}
+
+func TestSessionRenewalIntervalIsExplicit(t *testing.T) {
+	memory, err := coreidentity.NewEphemeralSessions(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memory.Close()
+	for _, interval := range []time.Duration{0, -1, time.Hour, 2 * time.Hour} {
+		if _, err := NewSessionService(&sessionRepositoryStub{}, memory, time.Hour, 2*time.Hour, interval); err == nil {
+			t.Fatalf("accepted renewal interval %s", interval)
+		}
+	}
+	if _, err := NewSessionService(&sessionRepositoryStub{}, memory, time.Hour, 2*time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
 	}
 }

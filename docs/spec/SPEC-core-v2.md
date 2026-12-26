@@ -21,3 +21,10 @@ Persistent-сессии получают явный интервал продл�
 Critical резервирует heartbeat, renewal, fencing и completion. Interactive обслуживает пользовательские операции. Background уступает первым при насыщении без голодания. Явные ограничения параллелизма, очереди и ожидания действуют для каждого класса. Переполнение возвращает ErrOverloaded до запуска операции. Учитывать отмену и shutdown. Серверные СУБД резервируют соединения, SQLite сохраняет одного writer. Повторы ограничены безопасными операциями.
 
 Метрики, события и трассировку получает хост через нейтральные интерфейсы. Ограничить кардинальность. Исключить секреты, пользовательские данные и SQL-параметры.
+
+Persistent session renewal is configured by `SessionRenewInterval`, strictly
+positive and shorter than `SessionIdleTTL`. `last_seen_at` records the last
+renewal. Requests before the interval still read the authoritative credential
+and principal without acquiring a SQL writer. At the interval, a guarded
+update renews the idle deadline up to the absolute deadline. Revoked or
+expired sessions cannot be renewed.

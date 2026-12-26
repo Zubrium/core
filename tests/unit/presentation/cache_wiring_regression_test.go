@@ -110,7 +110,7 @@ func validCacheEnabledRuntimeConfig(observer appcache.Observer) RuntimeConfig {
 		MaintenanceTimeout:       time.Second,
 		PendingTTL:               time.Hour,
 		MaintenanceBatchSize:     10,
-		EphemeralSessionCapacity: 1024, SessionIdleTTL: 8 * time.Hour,
+		EphemeralSessionCapacity: 1024, SessionRenewInterval: time.Minute, SessionIdleTTL: 8 * time.Hour,
 		SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20,
 			MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20,
