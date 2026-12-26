@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Zubrium/core/infrastructure/localstorage"
 	objectstorage "github.com/Zubrium/core/infrastructure/storage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 )
 
 // BackupSQLiteDatabase creates an offline image through Core's public
@@ -49,7 +49,7 @@ func withSQLiteOfflineConfig(cfg DatabaseConfig, objects ObjectStoreConfig, oper
 			return err
 		}
 		defer store.Close()
-		lock, err := localstorage.Acquire(filepath.Join(objects.Directory, ".website-engine.lock"))
+		lock, err := lock.Acquire(filepath.Join(objects.Directory, ".website-engine.lock"))
 		if err != nil {
 			return err
 		}

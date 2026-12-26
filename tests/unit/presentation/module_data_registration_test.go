@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/Zubrium/core/domain/data"
-	"github.com/Zubrium/core/infrastructure/memory"
+	"github.com/Zubrium/core/infrastructure/db/ephemeral"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -15,7 +15,7 @@ type testModuleDataRepository struct{ data.Repository }
 
 func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	mem, err := memory.NewModuleData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
+	mem, err := ephemeral.NewModuleData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 
 func TestRegisterModuleDataRejectsUnspecifiedAndUnknownModes(t *testing.T) {
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	mem, err := memory.NewModuleData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
+	mem, err := ephemeral.NewModuleData(limits.MaxEphemeralRecords, limits.MaxEphemeralBytes)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 //go:build aix || darwin || dragonfly || freebsd || linux || netbsd || openbsd
 
-package localstorage
+package lock
 
 import (
 	"errors"

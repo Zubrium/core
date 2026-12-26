@@ -1,6 +1,6 @@
 //go:build core_test_sources
 
-package localstorage
+package lock
 
 import (
 	"os"

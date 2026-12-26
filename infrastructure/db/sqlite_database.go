@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zubrium/core/infrastructure/localstorage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -30,7 +30,7 @@ type SQLiteDatabase struct {
 	path        string
 	busyTimeout time.Duration
 	writerGate  chan struct{}
-	lock        *localstorage.Lock
+	lock        *lock.Lock
 	mu          sync.Mutex
 	closed      bool
 	advisory    advisoryLocks
@@ -67,7 +67,7 @@ func open(ctx context.Context, cfg SQLiteConfig, allowCreate bool) (*SQLiteDatab
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	lock, err := localstorage.Acquire(cfg.Path + ".website-engine.lock")
+	lock, err := lock.Acquire(cfg.Path + ".website-engine.lock")
 	if err != nil {
 		return nil, err
 	}

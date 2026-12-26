@@ -219,7 +219,7 @@ func profileNanos(profile string, sqliteWriter bool) int64 {
 		match := false
 		for {
 			f, more := frames.Next()
-			if (sqliteWriter && strings.Contains(f.Function, "infrastructure/db.(*SQLiteDatabase).acquireWriter")) || (!sqliteWriter && strings.Contains(f.Function, "infrastructure/memory.")) {
+			if (sqliteWriter && strings.Contains(f.Function, "infrastructure/db.(*SQLiteDatabase).acquireWriter")) || (!sqliteWriter && strings.Contains(f.Function, "infrastructure/db/ephemeral.")) {
 				match = true
 			}
 			if !more {

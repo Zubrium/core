@@ -19,8 +19,8 @@ import (
 	appstorage "github.com/Zubrium/core/application/storage"
 	"github.com/Zubrium/core/domain/storage"
 	"github.com/Zubrium/core/infrastructure/db"
-	"github.com/Zubrium/core/infrastructure/localstorage"
 	store "github.com/Zubrium/core/infrastructure/storage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 )
 
 type endpoint struct {
@@ -80,7 +80,7 @@ func open(ctx context.Context, e endpoint, writable bool) (storage.Store, func()
 		if err != nil {
 			return nil, nil, errors.New("invalid filesystem store")
 		}
-		lock, err := localstorage.Acquire(filepath.Join(e.Directory, ".website-engine.lock"))
+		lock, err := lock.Acquire(filepath.Join(e.Directory, ".website-engine.lock"))
 		if err != nil {
 			_ = s.Close()
 			return nil, nil, errors.New("filesystem store is unavailable or in use")

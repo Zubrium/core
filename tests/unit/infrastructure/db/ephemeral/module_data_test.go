@@ -1,6 +1,6 @@
 //go:build core_test_sources
 
-package memory
+package ephemeral
 
 import (
 	"context"

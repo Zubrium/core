@@ -15,7 +15,7 @@ import (
 
 	"ariga.io/atlas/sql/migrate"
 	"github.com/Zubrium/core/domain/storage"
-	"github.com/Zubrium/core/infrastructure/localstorage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,7 +95,7 @@ func transferName(name, dialect string, old bool) string {
 type offlineConnection struct {
 	orm  *gorm.DB
 	sql  *sql.DB
-	lock *localstorage.Lock
+	lock *lock.Lock
 }
 
 func (c *offlineConnection) close() {
@@ -145,7 +145,7 @@ func openOffline(ctx context.Context, e OfflineEndpoint, source bool) (*offlineC
 		if err != nil {
 			return fail(err)
 		}
-		c.lock, err = localstorage.Acquire(path + ".website-engine.lock")
+		c.lock, err = lock.Acquire(path + ".website-engine.lock")
 		if err != nil {
 			return fail(errors.New("SQLite endpoint is in use"))
 		}

@@ -1,5 +1,5 @@
-// Package memory implements bounded, process-local Core record storage.
-package memory
+// Package ephemeral implements bounded, process-local Core record storage.
+package ephemeral
 
 import (
 	"bytes"

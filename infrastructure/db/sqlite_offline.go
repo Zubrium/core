@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Zubrium/core/infrastructure/localstorage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 	"github.com/google/uuid"
 )
 
@@ -74,12 +74,12 @@ func RestoreSQLite(ctx context.Context, backupPath string, destination SQLiteCon
 	if err != nil || !backupInfo.Mode().IsRegular() || backupInfo.Mode().Perm()&0077 != 0 {
 		return errors.New("SQLite restore source must be a private regular backup file")
 	}
-	destinationLock, err := localstorage.Acquire(destinationPath + ".website-engine.lock")
+	destinationLock, err := lock.Acquire(destinationPath + ".website-engine.lock")
 	if err != nil {
 		return fmt.Errorf("lock SQLite restore destination: %w", err)
 	}
 	defer destinationLock.Close()
-	sourceLock, err := localstorage.Acquire(sourcePath + ".website-engine.lock")
+	sourceLock, err := lock.Acquire(sourcePath + ".website-engine.lock")
 	if err != nil {
 		return fmt.Errorf("lock SQLite restore source: %w", err)
 	}

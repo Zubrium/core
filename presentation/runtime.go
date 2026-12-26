@@ -17,10 +17,10 @@ import (
 	"github.com/Zubrium/core/domain/access"
 	"github.com/Zubrium/core/domain/data"
 	objectdomain "github.com/Zubrium/core/domain/storage"
+	"github.com/Zubrium/core/infrastructure/db/ephemeral"
 	"github.com/Zubrium/core/infrastructure/identity"
-	"github.com/Zubrium/core/infrastructure/localstorage"
-	"github.com/Zubrium/core/infrastructure/memory"
 	objectstorage "github.com/Zubrium/core/infrastructure/storage"
+	"github.com/Zubrium/core/infrastructure/storage/lock"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -216,12 +216,12 @@ type Runtime struct {
 	sqliteDatabase             *db.SQLiteDatabase
 	mariaDatabase              *db.MariaDB
 	objects                    objectdomain.Store
-	localLocks                 []*localstorage.Lock
+	localLocks                 []*lock.Lock
 	files                      storage.Service
 	fileIndex                  storage.IndexService
 	staging                    storage.StagingService
 	moduleDataRepository       data.Repository
-	moduleDataMemory           *memory.ModuleData
+	moduleDataMemory           *ephemeral.ModuleData
 	identities                 *appidentity.Service
 	sessions                   *appidentity.SessionService
 	maintenance                *appmaintenance.Service
@@ -251,9 +251,9 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err := validateRuntimeConfig(cfg); err != nil {
 		return nil, "", err
 	}
-	var localLocks []*localstorage.Lock
+	var localLocks []*lock.Lock
 	if cfg.ObjectStore.Type == string(objectstorage.TypeFS) {
-		lock, err := localstorage.Acquire(filepath.Join(cfg.ObjectStore.Directory, ".website-engine.lock"))
+		lock, err := lock.Acquire(filepath.Join(cfg.ObjectStore.Directory, ".website-engine.lock"))
 		if err != nil {
 			return nil, "", err
 		}
@@ -299,11 +299,11 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core identity service: %w", err)
 	}
-	ephemeral, err := identity.NewEphemeralSessions(cfg.EphemeralSessionCapacity)
+	ephemeralSessions, err := identity.NewEphemeralSessions(cfg.EphemeralSessionCapacity)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize ephemeral sessions: %w", err)
 	}
-	sessions, err := appidentity.NewSessionService(db.IdentityRepository{Pool: database}, ephemeral, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
+	sessions, err := appidentity.NewSessionService(db.IdentityRepository{Pool: database}, ephemeralSessions, cfg.SessionIdleTTL, cfg.SessionAbsoluteTTL)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core sessions service: %w", err)
 	}
@@ -354,7 +354,7 @@ func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
 	fileIndex := storage.NewIndexService(db.FileIndexRepository{Pool: database})
 	staging := storage.NewStagingService(db.StagingRepository{Pool: database, Store: objects, MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
 	moduleDataRepository := db.ModuleDataRepository{Pool: database}
-	moduleDataMemory, err := memory.NewModuleData(cfg.ModuleData.MaxEphemeralRecords, cfg.ModuleData.MaxEphemeralBytes)
+	moduleDataMemory, err := ephemeral.NewModuleData(cfg.ModuleData.MaxEphemeralRecords, cfg.ModuleData.MaxEphemeralBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core ephemeral module data: %w", err)
 	}
