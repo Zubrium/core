@@ -177,7 +177,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			return fail(errors.New("MariaDB fault proxy is not implemented"))
 		}
 		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
-			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
+			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	} else {
 		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
