@@ -51,12 +51,12 @@ func project(schema, dialect, out string) error {
 	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
 		return fmt.Errorf("output directory must not exist")
 	}
-	files, err := filepath.Glob(filepath.Join(source, "*", "schema.hcl"))
+	files, err := filepath.Glob(filepath.Join(source, "*.hcl"))
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
-		return fmt.Errorf("no logical schemas")
+	if len(files) != len(groups) {
+		return fmt.Errorf("incomplete schema group set")
 	}
 	var output strings.Builder
 	if dialect == "postgres" {
@@ -70,7 +70,7 @@ func project(schema, dialect, out string) error {
 	}
 	seen := map[string]bool{}
 	for _, file := range files {
-		group := filepath.Base(filepath.Dir(file))
+		group := strings.TrimSuffix(filepath.Base(file), ".hcl")
 		if !groups[group] {
 			return fmt.Errorf("unknown schema group %q", group)
 		}
