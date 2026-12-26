@@ -1,9 +1,13 @@
 package cache
 
 import (
+	"errors"
 	"io"
 	"time"
 )
+
+// ErrInvalidated means a load raced with invalidation and was not cached.
+var ErrInvalidated = errors.New("cache invalidated during load")
 
 // ByteView pins an immutable cached buffer until Close. Read and ReadAt do
 // not copy the whole buffer. Bytes returns an independent copy. Callers must

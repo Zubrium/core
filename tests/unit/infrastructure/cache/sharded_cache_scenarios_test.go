@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	appcache "github.com/Zubrium/core/v2/application/cache"
 )
 
 func TestCoreCacheScenario(t *testing.T) {
@@ -179,7 +181,7 @@ func TestCacheInvalidationDuringLoad(t *testing.T) {
 		<-started
 		c.Delete("key")
 		close(resume)
-		if err := <-done; err != ErrInvalidated {
+		if err := <-done; err != appcache.ErrInvalidated {
 			t.Fatalf("coalesce=%v: %v", coalesce, err)
 		}
 		if _, ok := c.Get("key"); ok {

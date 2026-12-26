@@ -9,14 +9,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	appcache "github.com/Zubrium/core/v2/application/cache"
 )
 
 // ErrCoalesceTimeout is returned to a waiter that exceeds the configured
 // coalescing deadline. The caller may retry through its normal failure path.
 var ErrCoalesceTimeout = errors.New("cache coalescing timeout")
-
-// ErrInvalidated prevents an in-flight load from repopulating an invalidated cache.
-var ErrInvalidated = errors.New("cache invalidated during load")
 
 // cachedBuffer remains charged to its shard after eviction while views pin it.
 type cachedBuffer struct {
@@ -430,7 +429,7 @@ func (c *ShardedCache) loadDirect(key string, ttl time.Duration, source func() (
 		delete(c.loads, key)
 	}
 	if err == nil && load.invalidated {
-		err = ErrInvalidated
+		err = appcache.ErrInvalidated
 		value = nil
 	}
 	if err == nil {

@@ -973,3 +973,24 @@ func TestCoreCacheScenarios(t *testing.T) {
 		}
 	})
 }
+
+func TestAuthorizationRechecksAfterReconnectDuringLoad(t *testing.T) {
+	epoch := newScenarioEpoch()
+	store := scenarioStore(t, epoch, scenarioObserver(t))
+	authorizer := newScenarioAuthorizer(epoch)
+	var once sync.Once
+	authorizer.block = func(context.Context) error {
+		once.Do(store.OnReconnect)
+		return nil
+	}
+	auth, err := store.Authorize(context.Background(), scenarioPrincipalID, scenarioFileID, "read", authorizer)
+	if err != nil || auth.Revision != 1 {
+		t.Fatalf("authorization after reconnect = %+v, %v", auth, err)
+	}
+	if got := authorizer.callCount(); got != 2 {
+		t.Fatalf("authoritative checks = %d, want 2", got)
+	}
+	if store.Stats().AuthorizationEntries != 0 {
+		t.Fatal("racing authorization was cached")
+	}
+}

@@ -233,7 +233,7 @@ func (s *Store) Authorize(ctx context.Context, principalID, fileID, action strin
 		s.operation(cacheAuthorization, "INVALIDATED")
 	}
 	s.operation(cacheAuthorization, "MISS")
-	value, err := s.authorization.GetOrLoad(key, s.cfg.AccessTTL, func() ([]byte, error) {
+	load := func() ([]byte, error) {
 		auth, err := authorizer.Authorize(ctx, principalID, fileID, action)
 		if err != nil {
 			return nil, err
@@ -249,7 +249,22 @@ func (s *Store) Authorize(ctx context.Context, principalID, fileID, action strin
 			return nil, errors.New("authorization state changed during check")
 		}
 		return json.Marshal(auth)
-	})
+	}
+	value, err := s.authorization.GetOrLoad(key, s.cfg.AccessTTL, load)
+	// An invalidation raced with the load. Recheck authority without caching
+	// the result, so invalidation cannot turn an ordinary read into a failure.
+	if errors.Is(err, ErrInvalidated) {
+		value, err = load()
+		s.publishCoalescing()
+		if err != nil {
+			return Authorization{}, err
+		}
+		var auth Authorization
+		if err := json.Unmarshal(value, &auth); err != nil {
+			return Authorization{}, err
+		}
+		return auth, nil
+	}
 	s.publishCoalescing()
 	if err != nil {
 		return Authorization{}, err
