@@ -291,3 +291,12 @@ CREATE TABLE coordination.schema_state (
 );
 
 GRANT SELECT ON coordination.schema_state TO zubrium_core_runtime;
+
+CREATE TABLE coordination.placements (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  generation bigint NOT NULL,
+  manifest text NOT NULL,
+  PRIMARY KEY (engine_id, namespace)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.placements TO zubrium_core_runtime;

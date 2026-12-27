@@ -18,7 +18,7 @@ BACKENDS = ("sqlite-fs", "sqlite-minio", "postgres-fs", "postgres-minio", "maria
 TABLES = """access_users access_bootstrap access_credentials access_sessions access_groups access_grants
 files_objects files_memberships uploads_requests uploads_staged file_index_sets file_index_members
 data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
-coordination_tasks coordination_dependencies core_schema_state coordination_transfer_state""".split()
+coordination_tasks coordination_dependencies coordination_placements core_schema_state coordination_transfer_state""".split()
 IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
           "minio": "RELEASE.2025-09-07T16-13-09Z"}
 

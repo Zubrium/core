@@ -187,6 +187,7 @@ func TestFreshMigrationDefinesBoundedContextSchemas(t *testing.T) {
 		"coordination.instances":    {"instance_id", "config_epoch", "lease_until"},
 		"coordination.workflows":    {"workflow_id", "root_task_id", "owner_class_id", "idempotency_key", "input_hash", "state", "result"},
 		"coordination.tasks":        {"task_id", "workflow_id", "task_kind", "task_class_id", "operation_id", "contract_version", "payload", "result", "state", "fencing_token"},
+		"coordination.placements":   {"engine_id", "namespace", "generation", "manifest"},
 		"coordination.dependencies": {"workflow_id", "task_id", "depends_on"},
 	} {
 		definition := tableDefinition(t, schema, table)

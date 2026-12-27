@@ -165,6 +165,7 @@ func TestOpenRejectsUnsupportedMigrationVersionAndChecksum(t *testing.T) {
 		name  string
 		query string
 	}{
+		{name: "legacy format", query: `UPDATE core_schema_migrations SET format_id='zubrium-core/1'`},
 		{name: "future version", query: `UPDATE core_schema_migrations SET version=version+1`},
 		{name: "changed checksum", query: `UPDATE core_schema_migrations SET checksum='unsupported'`},
 	} {

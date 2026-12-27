@@ -251,3 +251,11 @@ CREATE TABLE coordination_transfer_state (
   PRIMARY KEY (singleton),
   CONSTRAINT transfer_state_singleton CHECK (singleton = 1)
 );
+
+CREATE TABLE coordination_placements (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  generation integer NOT NULL,
+  manifest text NOT NULL,
+  PRIMARY KEY (engine_id, namespace)
+);

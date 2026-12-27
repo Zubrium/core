@@ -20,3 +20,12 @@ These results cover logical partition selection and the existing single-database
 - python3 tests/run.py lint and go build ./... exited 0.
 - GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestTwoPhysicalSQLiteShards$' passed 1/1. The test bound 4096 partitions to two SQLite repositories in separate disposable runtimes. Checked exclusive placement of a and b, restart, pages ab and cd, continued lookup of a and rejection of an incomplete page after closing the right runtime. The temporary root /tmp/zb-v3-a67b021-shards was removed.
 - This test injects an immutable ownership snapshot at the application boundary. It does not exercise production catalog loading, fencing, rebalancing or dynamic pool lifecycle.
+
+## SQL placement catalog on 8753289 plus catalog changes
+
+The pinned Atlas library validated all three history checksums. The schema projector generated all three dialects. This does not verify server schema drift or privileges.
+
+- python3 tests/run.py unit passed (233 selected), lint and go build ./... exited 0.
+- GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(TwoPhysicalSQLiteShards|SQLiteFilesystemRuntimeAcceptanceSurvivesRestart|ModuleDataModesSQLite|PlacementCatalogSQLite)$' passed 4/4. The two-shard test read the SQLite catalog on both starts. Concurrent moves against generation 1 produced one success and one conflict. Corrupt manifests were rejected.
+- GOFLAGS=-race python3 tests/run.py unit --verbose --run '^TestOpenRejectsUnsupportedMigrationVersionAndChecksum$' passed 3/3 subcases including the old format marker. This test changes the marker on an isolated fresh database. It does not test offline transfer from an actual v2 deployment.
+- Removed the run directory /tmp/zb-v3-8753289-catalog. No external servers used. Catalog CAS is not a data-plane write fence.

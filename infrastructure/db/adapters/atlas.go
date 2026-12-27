@@ -21,7 +21,7 @@ const AtlasVersion = "v1.3.0"
 const BaselineVersion = "001"
 
 // SchemaFormatID identifies the clean-install format shared by all dialects.
-const SchemaFormatID = "zubrium-core/1"
+const SchemaFormatID = "zubrium-core/3"
 
 func IsPinnedAtlasVersion(output string) bool {
 	firstLine, _, _ := strings.Cut(strings.TrimSpace(output), "\n")

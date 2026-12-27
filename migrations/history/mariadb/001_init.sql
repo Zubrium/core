@@ -342,3 +342,11 @@ CREATE TABLE `coordination_transfer_state` (
   PRIMARY KEY (`singleton`),
   CONSTRAINT `transfer_state_singleton` CHECK (`singleton` = 1)
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE coordination_placements (
+  engine_id varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  namespace varchar(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  generation bigint NOT NULL,
+  manifest longtext NOT NULL,
+  PRIMARY KEY (engine_id, namespace)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;

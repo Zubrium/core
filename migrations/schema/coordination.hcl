@@ -1138,3 +1138,73 @@ table "schema_state" {
     check "schema_state_fingerprint" { expr = "fingerprint ~ '^[a-f0-9]{64}$'" }
   }
 }
+
+table "placements" {
+  column "engine_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "namespace" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(255)"
+    }
+  }
+  column "generation" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  column "manifest" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      type = "longtext"
+    }
+  }
+  postgres {
+    primary_key {
+      columns = [column.engine_id, column.namespace]
+    }
+  }
+  sqlite {
+    primary_key {
+      columns = [column.engine_id, column.namespace]
+    }
+  }
+  mariadb {
+    primary_key {
+      columns = [column.engine_id, column.namespace]
+    }
+  }
+}

@@ -83,6 +83,7 @@ var transferTables = []transferTable{
 	transferDefinition("coordination.instances", "instance_id:u config_epoch:i lease_until:t"),
 	transferDefinition("coordination.workflows", "workflow_id:u root_task_id:u owner_class_id:s idempotency_key:s input_hash:x config_epoch:i state:s result:j created_at:t updated_at:t expires_at:t"),
 	transferDefinition("coordination.tasks", "task_id:u workflow_id:u task_kind:s task_class_id:s operation_id:s contract_version:i parent_task_id:u emission_key:s payload:j result:j state:s attempts:i max_attempts:i available_at:t lease_owner:u lease_until:t fencing_token:i config_epoch:i error_code:s created_at:t updated_at:t"),
+	transferDefinition("coordination.placements", "engine_id:s namespace:s generation:i manifest:s"),
 	transferDefinition("coordination.dependencies", "workflow_id:u task_id:u depends_on:u"),
 }
 
