@@ -446,7 +446,11 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 		}
 		return f.rt.Sessions().RevokeSession(ctx, s.Token)
 	case "authorization":
-		level, err := f.rt.IdentityAdmin().GroupAccess(ctx, f.session, f.principalID(), "content")
+		principal, err := f.rt.Identity().CurrentPrincipal(ctx, f.session)
+		if err != nil {
+			return fmt.Errorf("resolve authorization principal: %w", err)
+		}
+		level, err := f.rt.IdentityAdmin().GroupAccess(ctx, f.session, principal.ID, "content")
 		if err == nil && level != core.AccessLevelWrite {
 			return errors.New("unexpected group access level")
 		}
@@ -562,15 +566,7 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 	}
 }
 
-// principalID resolves the authenticated bootstrap principal without exposing credentials.
-func (f *Fixture) principalID() string {
-	p, err := f.rt.Identity().CurrentPrincipal(context.Background(), f.session)
-	if err != nil {
-		return ""
-	}
-	return p.ID
-}
-
+// Snapshot collects runtime counters for the load report.
 func (f *Fixture) Snapshot() map[string]any {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
