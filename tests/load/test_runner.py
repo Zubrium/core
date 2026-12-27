@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 
 import run
@@ -46,6 +46,23 @@ class RunnerTests(unittest.TestCase):
                     {**slo, "max_error_rate": 2}, {**slo, "p99_ms": -1}):
             with self.assertRaises(ValueError):
                 run.check_slo(stage, bad)
+
+    def test_live_progress_distinguishes_stalled_samples(self):
+        process = Mock()
+        process.poll.side_effect = [None, None, 0]
+        event = Mock()
+        event.is_set.return_value = False
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "samples.jtl"
+            path.write_text("timeStamp,elapsed,success,label\n1000,1,false,private\n")
+            with patch.object(capacity, "process_usage", return_value=None), \
+                    patch.object(capacity.time, "sleep"), \
+                    patch.object(capacity.time, "monotonic", side_effect=[0, 59, 60, 120, 121]), \
+                    patch("builtins.print") as output:
+                capacity.monitor(process, path, Mock(), 7200, event)
+            self.assertEqual(output.call_count, 2)
+            output.assert_any_call("JMeter elapsed=60/7200s samples=1 new=1 errors=1 idle=1s", flush=True)
+            output.assert_any_call("JMeter elapsed=120/7200s samples=1 new=0 errors=1 idle=61s", flush=True)
 
     def test_capacity_process_tree_includes_java_child(self):
         with patch.object(capacity, "process_children", side_effect=lambda pid: [2] if pid == 1 else []), \

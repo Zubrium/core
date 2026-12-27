@@ -73,6 +73,9 @@ def monitor(process, path, stop, seconds, abort_event):
     header = None
     pending = ""
     window = ErrorWindow()
+    completed = errors = reported = 0
+    last_sample = start
+    next_report = start + 60
     peak_rss = 0
     cpu_seconds = None
     reason = None
@@ -99,14 +102,26 @@ def monitor(process, path, stop, seconds, abort_event):
                     if not {"timeStamp", "elapsed", "success"} <= row.keys():
                         raise ValueError("invalid JMeter sample columns")
                     second = (int(row["timeStamp"]) + int(row["elapsed"])) // 1000
-                    window.add(second, row["success"].lower() == "true")
+                    success = row["success"].lower() == "true"
+                    window.add(second, success)
+                    completed += 1
+                    errors += not success
+                    last_sample = time.monotonic()
                 if window.overloaded(int(time.time())):
                     reason = "error rate exceeded 1% in a 30-second window"
             if abort_event.is_set():
                 reason = "Core runtime error"
-            if time.monotonic() - start > seconds + 120:
+            now = time.monotonic()
+            if now >= next_report:
+                print(f"JMeter elapsed={int(now-start)}/{seconds}s samples={completed} "
+                      f"new={completed-reported} errors={errors} idle={int(now-last_sample)}s",
+                      flush=True)
+                reported = completed
+                next_report = now + 60
+            if now - start > seconds + 120:
                 reason = "JMeter stage exceeded its deadline"
             if reason:
+                print(f"JMeter abort: {reason}", flush=True)
                 stop(process)
                 break
             time.sleep(.5)
