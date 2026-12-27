@@ -85,3 +85,11 @@ Keep existing user session behavior, HTTP transport and security policy.
 Verify login, authenticated requests, credential revocation, logout and
 restart with disposable storage. Do not enable ephemeral sessions in user
 flows as part of this change.
+
+## SQL write budget
+
+On a fresh persistent session, 100 successful authentications before the
+renewal interval must perform 100 authoritative lookups and no writes.
+The first request at the interval must update exactly one row. Another
+request with the same timestamp must perform no additional write. Count
+executions at the repository boundary on SQLite, PostgreSQL and MariaDB.
