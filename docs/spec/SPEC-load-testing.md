@@ -52,3 +52,13 @@ manual or scheduled. A dedicated SSH host may run the same runner from an
 explicit checkout; the runner verifies the remote commit before execution.
 The JMeter CLI is used for load. Reports are ignored by Git. Never point the
 harness at a production resource or expose its listener publicly.
+
+## Real storage recovery
+
+The opt-in real-storage recovery profile runs smoke and an independent 90 s
+traffic window on all six disposable combinations. Restart the fixture,
+hold the SQLite writer or interrupt loopback PostgreSQL/MariaDB connections,
+and interrupt object requests on MinIO. Require failure during injection,
+successful retry after restoration, identical file ID on replay, readable
+seed bytes and module data, and no fatal runtime event. Record traffic errors
+separately. Never direct a fault proxy to a production endpoint.
