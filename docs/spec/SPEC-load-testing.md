@@ -91,3 +91,13 @@ samples alongside resource-class waits and JMeter response times. Treat
 nested measurements as overlapping. A slow commit is not proof of disk
 latency. Keep WAL, FULL synchronous and the existing queue bounds unchanged.
 Require populated probes for the selected backend before reporting success.
+
+## SQL plan and pool checks
+
+On fresh Atlas CI services seed 1,000 records in one scope. Check primary
+index access for exact lookup and the next 50 keys, without an extra sort,
+on PostgreSQL and MariaDB alongside SQLite. Roll back test inserts.
+For real diagnostic workloads sample the runtime pool, excluding the
+observer connection. Record pool acquisition waits, ready queue age and
+expired leases separately from application admission. Pool counters are
+per runtime and reset at restart.
