@@ -39,6 +39,16 @@ def request(info, path, method="GET", timeout=5):
         return json.load(response)
 
 
+def recovery_checks(info):
+    checks = {}
+    for operation in ("module-read", "file-read", "file-write", "workflow"):
+        try:
+            checks[operation] = request(info, "/run/" + operation, "POST", timeout=35) == {"ok": True}
+        except (OSError, ValueError):
+            checks[operation] = False
+    return checks
+
+
 def stop_load(process, force=False):
     # JMeter's shell launcher starts Java as a child. Stop the entire session.
     if process.poll() is None:
@@ -363,6 +373,13 @@ def main():
                         results.append(result)
                         if aborted:
                             break
+                    if args.profile in ("capacity", "capacity-extended"):
+                        time.sleep(5)
+                        checks = recovery_checks(info)
+                        results[-1]["recovery"] = checks
+                        results[-1]["runtime_errors"] = request(info, "/metrics")["runtime_errors"]
+                        if not all(checks.values()):
+                            results[-1]["slo_violations"].append("recovery")
                     if args.faults and not any(s.get("generator", {}).get("abort_reason") for s in results):
                         fault_stage = {"users": 10, "ramp_seconds": 2, "seconds": 90}
                         process, folder = start_jmeter(fault_stage, "faults")

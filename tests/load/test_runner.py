@@ -10,6 +10,13 @@ import capacity
 
 
 class RunnerTests(unittest.TestCase):
+    def test_recovery_keeps_each_result_and_probes_after_failure(self):
+        with patch.object(run, "request", side_effect=[{"ok": True}, TimeoutError(), {}, {"ok": True}]) as probe:
+            self.assertEqual(run.recovery_checks({}), {
+                "module-read": True, "file-read": False, "file-write": False, "workflow": True})
+            self.assertEqual([call.args[1] for call in probe.call_args_list],
+                             ["/run/module-read", "/run/file-read", "/run/file-write", "/run/workflow"])
+
     def test_summary_and_percentiles(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "samples.jtl"
