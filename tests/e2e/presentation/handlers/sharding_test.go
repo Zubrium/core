@@ -137,6 +137,23 @@ func TestPlacementCatalogSQLite(t *testing.T) {
 	if err = c.Create(ctx, m, ns, initial); !errors.Is(err, topology.ErrStaleMap) {
 		t.Fatal(err)
 	}
+	stale := repositories.ModuleDataRepository{Pool: repositories.GuardedPool{Pool: r.database, Module: m, Namespace: ns, Generation: 2}}
+	key := data.Key{Namespace: ns, ScopeType: "global", ScopeID: "all", RecordKey: "guarded"}
+	value := data.Value{Payload: []byte("{}"), PayloadVersion: 1}
+	if _, err := stale.Put(ctx, m, key, value, "", 4096, 1024); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("stale write: %v", err)
+	}
+	guarded := repositories.ModuleDataRepository{Pool: repositories.GuardedPool{Pool: r.database, Module: m, Namespace: ns, Generation: 1}}
+	if _, err := guarded.Put(ctx, m, key, value, "", 4096, 1024); err != nil {
+		t.Fatal(err)
+	}
+	gotRecord, err := guarded.Get(ctx, m, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.Delete(ctx, m, key, gotRecord.Revision); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("stale delete: %v", err)
+	}
 	tx, err := r.database.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
