@@ -20,21 +20,5 @@ func hash(parts ...string) uint64 {
 
 // Partition returns a namespace-local ID. Invalid policies never select a shard.
 func Partition(p topology.Placement, k data.Key) (uint32, error) {
-	if !p.Valid() {
-		return 0, data.ErrInvalid
-	}
-	switch p.Strategy {
-	case topology.Single, topology.Global:
-		return 0, nil
-	case topology.Hash:
-		return uint32(hash(k.ScopeType, k.ScopeID, k.RecordKey) % uint64(p.Partitions)), nil
-	case topology.Affinity, topology.Striped:
-		n := uint64(p.Partitions)
-		id := hash(k.ScopeType, k.ScopeID) % n
-		if p.Strategy == topology.Striped {
-			id = (id + hash(k.RecordKey)%uint64(p.Stripes)) % n
-		}
-		return uint32(id), nil
-	}
-	return 0, data.ErrInvalid
+	return topology.PartitionFor(p, k)
 }
