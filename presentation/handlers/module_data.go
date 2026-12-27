@@ -96,3 +96,5 @@ func (r *Runtime) registerDataModule(descriptor ModuleDataDescriptor) (*ModuleDa
 	r.moduleData[descriptor.ModuleID] = struct{}{}
 	return store, nil
 }
+
+type Placement = appengine.Placement

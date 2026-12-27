@@ -11,7 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Zubrium/core/v3/application/routing"
 	domainengine "github.com/Zubrium/core/v3/domain/data"
+	"github.com/Zubrium/core/v3/domain/topology"
 )
 
 var (
@@ -55,7 +57,10 @@ const (
 	StorageEphemeral  StorageMode = "ephemeral"
 )
 
+type Placement = topology.Placement
+
 type ModuleDataNamespace struct {
+	Placement  Placement
 	Mode       StorageMode
 	Name       string
 	ScopeTypes []string
@@ -95,9 +100,10 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
-	scopes map[string]struct{}
-	fields map[string]SelectorField
-	mode   StorageMode
+	placement Placement
+	scopes    map[string]struct{}
+	fields    map[string]SelectorField
+	mode      StorageMode
 }
 
 // Store is a capability bound to one registered owner ID and its
@@ -129,6 +135,9 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 	}
 	result := make(map[string]moduleDataNamespace, len(descriptor.Namespaces))
 	for _, namespace := range descriptor.Namespaces {
+		if !namespace.Placement.Valid() || namespace.Mode == StorageEphemeral && namespace.Placement.Strategy != topology.Single {
+			return nil, ErrModuleDataInvalid
+		}
 		if namespace.Mode != StoragePersistent && namespace.Mode != StorageEphemeral || len(namespace.Name) > 255 || !moduleNamespacePattern.MatchString(namespace.Name) || len(namespace.ScopeTypes) == 0 {
 			return nil, ErrModuleDataInvalid
 		}
@@ -152,7 +161,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			fields[name] = field
 		}
-		result[namespace.Name] = moduleDataNamespace{scopes: scopes, fields: fields, mode: namespace.Mode}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode}
 	}
 	return result, nil
 }
@@ -353,12 +362,19 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 	if err := validateModuleDataBatch(mutations); err != nil {
 		return err
 	}
+	policy := s.namespaces[mutations[0].Key.Namespace].placement
+	var partition uint32
 	converted := make([]domainengine.Mutation, 0, len(mutations))
 	batchBytes := 0
-	for _, mutation := range mutations {
+	for i, mutation := range mutations {
 		if !s.validateKey(mutation.Key) || !mutation.ExpectedRevision.Valid() {
 			return ErrModuleDataInvalid
 		}
+		id, err := routing.Partition(policy, mutation.Key)
+		if err != nil || i > 0 && id != partition {
+			return ErrModuleDataInvalid
+		}
+		partition = id
 		var value *domainengine.Value
 		if mutation.Value != nil {
 			convertedValue, valueBytes, err := s.validateValue(mutation.Key, *mutation.Value)

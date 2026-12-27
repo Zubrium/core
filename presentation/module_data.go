@@ -49,3 +49,5 @@ type ModuleDataStore = handlers.ModuleDataStore
 func ValidModuleDataLimits(limits ModuleDataLimits) bool {
 	return handlers.ValidModuleDataLimits(limits)
 }
+
+type Placement = handlers.Placement

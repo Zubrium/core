@@ -127,7 +127,7 @@ func TestDisposablePostgresModuleDataPersistenceVariants(t *testing.T) {
 		MaxPageBytes: 1 << 20, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
 	store, err := appengine.NewStore(ModuleDataRepository{Pool: relational}, ModuleDataRepository{Pool: relational}, appengine.ModuleDataDescriptor{
 		ModuleID: moduleID,
-		Namespaces: []appengine.ModuleDataNamespace{{Mode: appengine.StoragePersistent,
+		Namespaces: []appengine.ModuleDataNamespace{{Placement: appengine.Placement{Strategy: "single", Partitions: 1}, Mode: appengine.StoragePersistent,
 			Name: namespace, ScopeTypes: []string{scopeType},
 			Fields: map[string]appengine.SelectorField{"state": {Type: appengine.SelectorString}, "tags": {Type: appengine.SelectorStringArray, MaxValues: 4}},
 		}},

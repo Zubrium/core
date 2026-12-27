@@ -219,7 +219,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if _, _, err := first.authenticateSession(ctx, linkedSession.Token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("session remained usable after its credential was revoked: %v", err)
 	}
-	moduleData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	moduleData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
@@ -228,13 +228,13 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := first.Registry().Register("media-contract-test"); err != nil {
 		t.Fatalf("register second module-data consumer: %v", err)
 	}
-	mediaData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	mediaData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "media-contract-test", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent,
 		Name: "media", ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}},
 	}}})
 	if err != nil {
 		t.Fatalf("register second scoped module-data capability: %v", err)
 	}
-	if _, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	if _, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: "core-contract-test", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent,
 		Name: "uploads", ScopeTypes: []string{"global"},
 	}}}); err == nil {
 		t.Fatal("Core issued the same module-data capability twice")
@@ -395,7 +395,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := first.Registry().Register(gapsModuleID); err != nil {
 		t.Fatalf("register engine-data gap module: %v", err)
 	}
-	gapsData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent,
+	gapsData, err := first.registerDataModule(ModuleDataDescriptor{ModuleID: gapsModuleID, Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent,
 		Name: "records", ScopeTypes: []string{"global"},
 		Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}},
 	}}})
@@ -434,7 +434,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 			}
 		}
 	})
-	unknownCapability := ModuleDataDescriptor{ModuleID: "unknown-engine-data", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
+	unknownCapability := ModuleDataDescriptor{ModuleID: "unknown-engine-data", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
 	if issued, capErr := first.registerDataModule(unknownCapability); !errors.Is(capErr, ErrModuleDataInvalid) || issued != nil {
 		t.Fatalf("unknown engine-data capability was issued: store=%v err=%v", issued, capErr)
 	}

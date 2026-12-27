@@ -85,8 +85,8 @@ func exerciseModuleDataModes(t *testing.T, cfg hostconfig.RuntimeConfig) {
 		}
 	}()
 	descriptor := ModuleDataDescriptor{ModuleID: "engine.mode-test", Namespaces: []ModuleDataNamespace{
-		{Name: "durable", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}}},
-		{Name: "temporary", Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}}},
+		{Name: "durable", Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}}},
+		{Name: "temporary", Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}, Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}}},
 	}}
 	register := func(r *Runtime) *ModuleDataStore {
 		if err := r.Registry().Register(descriptor.ModuleID); err != nil {

@@ -353,7 +353,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		}
 	}
 	f.store, err = rt.Data().RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
-		Namespaces: []core.ModuleDataNamespace{{Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}})
+		Namespaces: []core.ModuleDataNamespace{{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}})
 	if err != nil {
 		return err
 	}

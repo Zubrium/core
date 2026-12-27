@@ -80,8 +80,8 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 	counts := &countedRepository{Repository: repositories.ModuleDataRepository{Pool: rt.database}}
 	rt.moduleDataRepository = counts
 	desc := ModuleDataDescriptor{ModuleID: "engine.benchmark", Namespaces: []ModuleDataNamespace{
-		{Name: "persistent", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}},
-		{Name: "ephemeral", Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}},
+		{Name: "persistent", Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}},
+		{Name: "ephemeral", Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataEphemeral, ScopeTypes: []string{"global"}},
 	}}
 	if err = rt.Registry().Register(desc.ModuleID); err != nil {
 		t.Fatal(err)

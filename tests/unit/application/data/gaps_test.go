@@ -15,7 +15,7 @@ import (
 func newGapsStore(repository domainengine.Repository) *Store {
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10}
-	store, err := NewStore(repository, repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent,
+	store, err := NewStore(repository, repository, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: StoragePersistent,
 		Name: "records", ScopeTypes: []string{"global"},
 		Fields: map[string]SelectorField{"state": {Type: SelectorString}, "tags": {Type: SelectorStringArray, MaxValues: 4}},
 	}}}, limits)
@@ -215,7 +215,7 @@ func TestStoreTTLUsesSeparateCleanupPaths(t *testing.T) {
 }
 
 func TestStoreRegistrationAndErrorsDoNotLeakIdentityOrPayload(t *testing.T) {
-	if _, err := NewStore(nil, nil, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: StoragePersistent, Name: "records", ScopeTypes: []string{"global"}}}}, ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20,
+	if _, err := NewStore(nil, nil, ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: StoragePersistent, Name: "records", ScopeTypes: []string{"global"}}}}, ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20,
 		MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 8192, MaxPageBytes: 1 << 20,
 		MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 20, MaxBatchOperations: 10,
 	}); !errors.Is(err, ErrModuleDataUnavailable) {

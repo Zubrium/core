@@ -27,7 +27,7 @@ func TestRegisterModuleDataRequiresRegisteredEngineAndIssuesOnce(t *testing.T) {
 		moduleDataLimits:     limits,
 		moduleDataRepository: testModuleDataRepository{},
 	}
-	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
+	descriptor := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}}
 	if _, err := runtime.registerDataModule(descriptor); err == nil {
 		t.Fatal("Core issued data capability to an unregistered module")
 	}
@@ -54,7 +54,7 @@ func TestRegisterModuleDataRejectsUnspecifiedAndUnknownModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mode := range []ModuleDataStorageMode{"", "unknown"} {
-		desc := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Mode: mode, Name: "records", ScopeTypes: []string{"global"}}}}
+		desc := ModuleDataDescriptor{ModuleID: "engine.example", Namespaces: []ModuleDataNamespace{{Placement: Placement{Strategy: "single", Partitions: 1}, Mode: mode, Name: "records", ScopeTypes: []string{"global"}}}}
 		if _, err := r.registerDataModule(desc); err == nil {
 			t.Fatalf("accepted mode %q", mode)
 		}

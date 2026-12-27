@@ -247,7 +247,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 
 func exerciseBackendRecordsAndAccess(t *testing.T, ctx context.Context, rt *Runtime, actor Session, fileID string) {
 	t.Helper()
-	descriptor := ModuleDataDescriptor{ModuleID: "engine.matrix", Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}}}}
+	descriptor := ModuleDataDescriptor{ModuleID: "engine.matrix", Namespaces: []ModuleDataNamespace{{Name: "records", Placement: Placement{Strategy: "single", Partitions: 1}, Mode: ModuleDataPersistent, ScopeTypes: []string{"global"}}}}
 	if err := rt.Registry().Register(descriptor.ModuleID); err != nil {
 		t.Fatal(err)
 	}
