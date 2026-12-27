@@ -101,3 +101,12 @@ jobs:
               test "$(find "$projection_root/history-$dialect" -name '*.sql' | wc -l | tr -d ' ')" = "$(find "migrations/history/$dialect" -name '*.sql' | wc -l | tr -d ' ')"
             fi
           done
+      - name: Check MariaDB session storage modes and SQL write budget
+        env:
+          MARIA_ID: ${{ job.services.mariadb.id }}
+          TEST_MARIA_SESSIONS_URL: mariadb://qa:atlas-ci-only@127.0.0.1:3306/zubrium_core_qa_sessions_ci
+        run: |
+          set -eu
+          docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE zubrium_core_qa_sessions_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON zubrium_core_qa_sessions_ci.* TO 'qa'@'%';"
+          "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "$TEST_MARIA_SESSIONS_URL"
+          python3 tests/run.py e2e --verbose --run '^TestMariaDBSessionStorageModes$'

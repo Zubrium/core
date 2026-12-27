@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v2/infrastructure/identity"
-	"github.com/Zubrium/core/v2/tests/testsupport/sessioncheck"
 	"github.com/google/uuid"
 )
 
@@ -117,12 +116,5 @@ func TestPostgresSessionStorageModes(t *testing.T) {
 	if err := migrateForTest(t, ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	sessioncheck.Run(t, func(ctx context.Context) (int, error) {
-		var count int
-		err := pool.QueryRow(ctx, "SELECT count(*) FROM access.sessions").Scan(&count)
-		return count, err
-	}, func(ctx context.Context, id string) error {
-		_, err := pool.Exec(ctx, "UPDATE access.credentials SET expires_at=$1 WHERE id=$2", time.Now().Add(-time.Second), id)
-		return err
-	}, IdentityRepository{Pool: pool})
+	checkSQLSessionModes(t, pool)
 }

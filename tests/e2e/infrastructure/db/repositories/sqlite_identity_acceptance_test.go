@@ -15,7 +15,6 @@ import (
 	"github.com/Zubrium/core/v2/domain/data"
 	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
 	"github.com/Zubrium/core/v2/infrastructure/identity"
-	"github.com/Zubrium/core/v2/tests/testsupport/sessioncheck"
 )
 
 func TestSQLiteIdentityAndSessionRepositoryAcceptance(t *testing.T) {
@@ -184,12 +183,5 @@ func TestSQLiteSessionStorageModes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	sessioncheck.Run(t, func(ctx context.Context) (int, error) {
-		var count int
-		err := db.RelationalPool().QueryRow(ctx, "SELECT count(*) FROM access.sessions").Scan(&count)
-		return count, err
-	}, func(ctx context.Context, id string) error {
-		_, err := db.RelationalPool().Exec(ctx, "UPDATE access.credentials SET expires_at=$1 WHERE id=$2", time.Now().Add(-time.Second), id)
-		return err
-	}, IdentityRepository{Pool: db.RelationalPool()})
+	checkSQLSessionModes(t, db.RelationalPool())
 }

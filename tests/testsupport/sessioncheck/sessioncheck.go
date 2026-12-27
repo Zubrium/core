@@ -17,7 +17,7 @@ type Repository interface {
 	access.IdentityRepository
 }
 
-func Run(t *testing.T, countSessions func(context.Context) (int, error), expireCredential func(context.Context, string) error, repo Repository) {
+func Run(t *testing.T, countSessions func(context.Context) (int, error), expireCredential func(context.Context, string) error, repo Repository, checkBudget func([]byte, time.Time)) {
 	t.Helper()
 	ctx := context.Background()
 	secret, created, err := repo.Bootstrap(ctx, "", map[string]access.Level{"test": access.LevelWrite})
@@ -106,6 +106,8 @@ func Run(t *testing.T, countSessions func(context.Context) (int, error), expireC
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkBudget(memory.HashSecret(persistent.Token), persistent.Session.LastSeenAt)
+
 	// Expiry is exclusive at the exact absolute deadline.
 	now := persistent.Session.AbsoluteExpires
 	if _, err := repo.AuthenticateSession(ctx, memory.HashSecret(persistent.Token), now, time.Hour, time.Minute); !errors.Is(err, access.ErrUnauthorized) {
