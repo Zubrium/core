@@ -100,6 +100,8 @@ def main():
                            '--minio-binary', str(args.minio_binary.resolve()), '--report-root', str(sample),
                            '--compare-binary', str(binary), '--compare-init', str(init),
                            '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds)]
+                    if version == "old":
+                        cmd.append("--compare-v2")
                     subprocess.run(cmd, check=True)
                     files = list(sample.glob('*/comparison.json'))
                     if len(files) != 1:

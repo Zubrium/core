@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
 	core "github.com/Zubrium/core/v3/presentation"
 	"github.com/Zubrium/core/v3/tests/testsupport/s3mock"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -167,15 +168,10 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		if err != nil {
 			return fail(err)
 		}
-		var tables int
-		err = observer.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE()").Scan(&tables)
+		err = checkMariaInventory(ctx, observer, os.Getenv("CORE_LOAD_MARIA_INITIALIZED") == "1")
 		_ = observer.Close()
-		if os.Getenv("CORE_LOAD_MARIA_INITIALIZED") == "1" {
-			if err != nil || tables != 22 {
-				return fail(errors.New("initialized disposable MariaDB inventory is invalid"))
-			}
-		} else if err != nil || tables != 0 {
-			return fail(errors.New("disposable MariaDB database must be fresh"))
+		if err != nil {
+			return fail(err)
 		}
 		if opts.Faults {
 			f.proxy, err = newFaultProxy(dsn)
@@ -814,4 +810,23 @@ func (f *Fixture) Close() error {
 		f.root = ""
 	}
 	return err
+}
+
+func checkMariaInventory(ctx context.Context, observer *sql.DB, initialized bool) error {
+	conn, err := observer.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	tables, err := mariadb.MariaSchemaTables(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if initialized {
+		return mariadb.VerifyMariaSchema(ctx, conn, tables)
+	}
+	if len(tables) != 0 {
+		return errors.New("disposable MariaDB database must be fresh")
+	}
+	return nil
 }

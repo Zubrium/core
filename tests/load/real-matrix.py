@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--target-rps", type=int)
     parser.add_argument("--minio-binary", type=Path)
     parser.add_argument("--compare-binary", type=Path)
+    parser.add_argument("--compare-v2", action="store_true")
     parser.add_argument("--compare-init", type=Path)
     parser.add_argument("--compare-rps", type=int)
     parser.add_argument("--compare-seconds", type=int)
@@ -60,7 +61,7 @@ def main():
         if not (args.compare_binary and args.compare_binary.is_file() and args.compare_init and args.compare_init.is_file()
                 and args.compare_rps and 1 <= args.compare_rps <= 10000 and args.compare_seconds and 1 <= args.compare_seconds <= 3600):
             parser.error("compare requires explicit binaries, RPS and duration")
-    elif any((args.compare_binary, args.compare_init, args.compare_rps, args.compare_seconds)):
+    elif any((args.compare_v2, args.compare_binary, args.compare_init, args.compare_rps, args.compare_seconds)):
         parser.error("comparison options require compare profile")
     run = secrets.token_hex(8)
     dbtype, storage = args.backend.split("-", 1)
@@ -165,6 +166,8 @@ def main():
                      "--timeout", "60s", "--confirm-new-offline"], env=init_env)
             sql = ""
             for table in [*TABLES, "atlas_schema_revisions"]:
+                if args.compare_v2 and table == "coordination_placements":
+                    continue
                 privileges = "SELECT" if table in ("core_schema_state", "coordination_transfer_state", "atlas_schema_revisions") else "SELECT, INSERT, UPDATE, DELETE"
                 sql += f" GRANT {privileges} ON {db}.{table} TO 'core_runtime'@'%';"
             docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)
