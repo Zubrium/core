@@ -36,3 +36,14 @@ idempotency, cancellation, epoch changes, restart, unavailable database and
 uncertain acknowledgement. Test multi-instance races on server databases and
 exclusive process ownership on SQLite. Measure idle and loaded behavior against
 the existing implementation with identical settings and explicit SLOs.
+
+## Short transport interruptions
+
+A typed SQL transport disconnect is distinct from a rolled-back busy write.
+Stop claiming on lost ownership or unknown errors. On disconnect discard any
+unconfirmed claim, wait the pool polling interval and make a fresh fenced
+claim. The instance heartbeat independently bounds availability by the last
+confirmed lease. Retry heartbeats only within that existing budget.
+A lost acknowledgement may have committed. Never replay that write in the
+busy loop. Leave it to fenced recovery. Keep diagnostics free of raw driver
+messages. Verify the classification and recovery under injected SQL outages.
