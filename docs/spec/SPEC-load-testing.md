@@ -73,3 +73,9 @@ allow five seconds to drain, then verify the seed record, seed file, same-key
 replay and a new workflow without restarting Core. Preserve failed load stages
 as failures regardless of the recovery result. Missing or failed recovery
 checks cannot pass the capacity run.
+
+For rate-controlled stages emit a flushed progress line each minute with
+elapsed and planned seconds, completed samples, errors, newly observed
+samples and time since the last complete JTL row. A live process with no
+new rows must be distinguishable from a progressing generator. Print abort
+reasons immediately. Never print raw sample data, credentials or URLs.
