@@ -7,10 +7,11 @@ import (
 )
 
 var (
-	ErrInvalidMap = errors.New("invalid partition map")
-	ErrMissingMap = errors.New("partition map missing")
-	ErrStaleMap   = errors.New("partition generation conflict")
-	shardID       = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
+	ErrMoveUnavailable = errors.New("partition move requires a write fence")
+	ErrInvalidMap      = errors.New("invalid partition map")
+	ErrMissingMap      = errors.New("partition map missing")
+	ErrStaleMap        = errors.New("partition generation conflict")
+	shardID            = regexp.MustCompile("^[a-z][a-z0-9_-]{0,63}$")
 )
 
 type Map struct {

@@ -82,19 +82,9 @@ func (c PlacementCatalog) Move(ctx context.Context, module, ns string, expected 
 	if m.Owners[part] != source {
 		return topology.ErrStaleMap
 	}
-	m.Owners[part] = target
-	raw, err := encodePlacement(m)
-	if err != nil {
-		return err
-	}
-	tag, err := c.Pool.Exec(ctx, `UPDATE coordination.placements SET generation=generation+1,manifest=$1 WHERE engine_id=$2 AND namespace=$3 AND generation=$4`, raw, module, ns, expected)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return topology.ErrStaleMap
-	}
-	return nil
+	// Ownership changes require transactional fencing on the source shard.
+	// Refuse until the migration workflow establishes that guarantee.
+	return topology.ErrMoveUnavailable
 }
 
 func (c PlacementCatalog) Configured(ctx context.Context) (bool, error) {

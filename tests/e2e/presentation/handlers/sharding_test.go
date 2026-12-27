@@ -137,26 +137,14 @@ func TestPlacementCatalogSQLite(t *testing.T) {
 	if err = c.Create(ctx, m, ns, initial); !errors.Is(err, topology.ErrStaleMap) {
 		t.Fatal(err)
 	}
-	if err = c.Move(ctx, m, ns, 1, 1, "b", "bad/id"); !errors.Is(err, topology.ErrInvalidMap) {
+	if err = c.Move(ctx, m, ns, 1, 1, "b", "c"); !errors.Is(err, topology.ErrMoveUnavailable) {
 		t.Fatal(err)
 	}
-	results := make(chan error, 2)
-	for _, target := range []string{"c", "d"} {
-		go func() { results <- c.Move(ctx, m, ns, 1, 1, "b", target) }()
-	}
-	won := 0
-	for range 2 {
-		e := <-results
-		if e == nil {
-			won++
-		} else if !errors.Is(e, topology.ErrStaleMap) {
-			t.Fatal(e)
-		}
-	}
 	got, err := c.Load(ctx, m, ns)
-	if err != nil || won != 1 || got.Generation != 2 || got.Owners[0] != "a" || (got.Owners[1] != "c" && got.Owners[1] != "d") {
-		t.Fatalf("wins %d map %v err %v", won, got, err)
+	if err != nil || got.Generation != 1 || got.Owners[1] != "b" {
+		t.Fatalf("unexpected move: %v %v", got, err)
 	}
+
 	if _, err = r.database.Exec(ctx, "UPDATE coordination.placements SET manifest='{}' WHERE engine_id=$1", m); err != nil {
 		t.Fatal(err)
 	}
