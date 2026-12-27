@@ -19,7 +19,7 @@ import time
 import urllib.request
 
 import capacity
-import sqlite_timing
+import storage_timing
 
 ROOT = Path(__file__).resolve().parents[2]
 LOAD = ROOT / "tests/load"
@@ -132,7 +132,7 @@ def main():
     parser.add_argument("--slo", type=Path, help="Explicit SLO JSON to enforce")
     parser.add_argument("--require-slo", action="store_true")
     parser.add_argument("--baseline", type=Path, help="Previous baseline summary JSON")
-    parser.add_argument("--sqlite-timing", action="store_true")
+    parser.add_argument("--storage-timing", action="store_true")
     parser.add_argument("--faults", action="store_true", help="Run separate fault phase under load")
     parser.add_argument("--max-requests", type=int, default=1_000_000)
     parser.add_argument("--max-inflight", type=int, default=1024)
@@ -142,8 +142,6 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
     parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
     args = parser.parse_args()
-    if args.sqlite_timing and args.backend not in ("sqlite-fs", "sqlite-minio"):
-        parser.error("SQLite timing requires sqlite-fs or sqlite-minio")
     if args.profile in ("release-peak", "release-endurance"):
         if args.target_rps is None or args.target_rps < 1:
             parser.error("release profiles require a positive --target-rps")
@@ -228,12 +226,12 @@ def main():
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
                             "runner_os": os.environ.get("RUNNER_OS"),
                             "runner_arch": os.environ.get("RUNNER_ARCH")}
-        manifest["sqlite_timing"] = args.sqlite_timing
+        manifest["storage_timing"] = args.storage_timing
         manifest["html"] = not args.no_html
         manifest["min_free_mib"] = args.min_free_mib
         write_json(report / "manifest.json", manifest)
         print(json.dumps(manifest), flush=True)
-        extra = ["-overlay=" + str(sqlite_timing.overlay(ROOT, scratch))] if args.sqlite_timing else []
+        extra = ["-overlay=" + str(storage_timing.overlay(ROOT, scratch))] if args.storage_timing else []
         subprocess.run(["go", "build", *extra, "-tags=core_load_harness,core_test_sources", "-o", str(binary),
                         "./tests/load/harness"], cwd=ROOT, check=True)
         command = [str(binary), "--id", run_id, "--workspace", str(scratch), "--info", str(info_path),
@@ -442,9 +440,13 @@ def main():
                     summary["highest_passing_target_rps"] = max(passing, default=None)
                     summary["interpretation"] = ("Highest passing tested target on this shared runner; "
                                                   "generator or host saturation may limit results.")
-                if args.sqlite_timing:
-                    summary["sqlite_timing"] = request(info, "/metrics")["sqlite_timing"]
-                    sqlite_timing.verify(summary["sqlite_timing"], args.backend)
+                if args.storage_timing:
+                    sample = request(info, "/metrics")
+                    summary["storage_timing"] = sample["storage_timing"]
+                    summary["db_pool_stats"] = sample["db_pool_stats"]
+                    if not summary["db_pool_stats"] or "workflow_ready_age_ms" not in sample:
+                        raise ValueError("missing runtime pool or queue observation")
+                    storage_timing.verify(summary["storage_timing"], args.backend)
                 write_json(report / "summary.json", summary)
                 print("Report:", report, flush=True)
                 if any(stage["runtime_errors"] or stage["slo_violations"] or

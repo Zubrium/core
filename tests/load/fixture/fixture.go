@@ -635,19 +635,32 @@ func (f *Fixture) databaseMetrics(result map[string]any) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	query := "SELECT count(*) FILTER (WHERE state='queued'), count(*) FILTER (WHERE state='running'), count(*) FILTER (WHERE state='running' AND "
-	if f.cfg.Database.Type == core.DatabaseTypeMariaDB {
-		query = "SELECT COALESCE(SUM(state='queued'),0), COALESCE(SUM(state='running'),0), COALESCE(SUM(state='running' AND lease_until<NOW()),0) FROM coordination_tasks"
-	} else if f.cfg.Database.Type == core.DatabaseTypeSQLite {
-		query += "julianday(lease_until)<julianday('now')) FROM coordination_tasks"
-	} else {
-		query += "lease_until<now()) FROM coordination.tasks"
+	table := "coordination_tasks"
+	now, age := "NOW(6)", "TIMESTAMPDIFF(MICROSECOND,available_at,NOW(6))/1000"
+	switch f.cfg.Database.Type {
+	case core.DatabaseTypeSQLite:
+		now, age = "julianday('now')", "(julianday('now')-julianday(available_at))*86400000"
+	case core.DatabaseTypePostgres:
+		table, now, age = "coordination.tasks", "now()", "EXTRACT(EPOCH FROM (now()-available_at))*1000"
 	}
+	lease := "lease_until"
+	if f.cfg.Database.Type == core.DatabaseTypeSQLite {
+		lease = "julianday(lease_until)"
+	}
+	// Only fixed dialect fragments are used. Negative ages are scheduled retries.
+	query := fmt.Sprintf(`SELECT
+ COALESCE(SUM(CASE WHEN state='queued' THEN 1 ELSE 0 END),0),
+ COALESCE(SUM(CASE WHEN state='running' THEN 1 ELSE 0 END),0),
+ COALESCE(SUM(CASE WHEN state='running' AND %s < %s THEN 1 ELSE 0 END),0),
+ COALESCE(MAX(CASE WHEN state='queued' THEN %s END),0)
+ FROM %s WHERE state IN ('queued','running')`, lease, now, age, table)
 	var queued, running, expired int64
-	if err := f.observer.QueryRowContext(ctx, query).Scan(&queued, &running, &expired); err != nil {
+	var oldest float64
+	if err := f.observer.QueryRowContext(ctx, query).Scan(&queued, &running, &expired, &oldest); err != nil {
 		result["database_observer"] = "unavailable"
 	} else {
 		result["workflow_queue"] = queued
+		result["workflow_ready_age_ms"] = max(0, oldest)
 		result["active_leases"] = running
 		result["expired_leases"] = expired
 	}
