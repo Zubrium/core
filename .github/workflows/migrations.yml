@@ -110,3 +110,12 @@ jobs:
           docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE zubrium_core_qa_sessions_ci CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON zubrium_core_qa_sessions_ci.* TO 'qa'@'%';"
           "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "$TEST_MARIA_SESSIONS_URL"
           python3 tests/run.py e2e --verbose --run '^TestMariaDBSessionStorageModes$'
+      - name: Compare exact and keyset access plans on disposable Atlas services
+        env:
+          MARIA_ID: ${{ job.services.mariadb.id }}
+          PGPASSWORD: atlas-ci-only
+          MYSQL_PWD: atlas-ci-only
+        run: |
+          set -eu
+          python3 tests/migrations/server_plans.py
+          python3 tests/run.py e2e --verbose --run '^TestSQLiteIndexedPlansAndWAL$'
