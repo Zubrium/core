@@ -79,6 +79,7 @@ func (c *counters) snapshot() map[string]float64 {
 }
 
 type Fixture struct {
+	admission                               admissionStats
 	lifetime                                context.Context
 	fatalEvents                             atomic.Int64
 	mu                                      sync.RWMutex
@@ -133,6 +134,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
 		CacheObserver:         f.metrics,
+		Telemetry:             &f.admission,
 		InvalidationBatchSize: 8, InvalidationBatchWindow: 10 * time.Millisecond,
 		CacheStore: core.CacheStoreConfig{BytesMaxBytes: 1 << 20, MetadataMaxBytes: 1 << 20, MaxObjectBytes: 1 << 16,
 			BytesTTL: time.Minute, MetadataTTL: time.Minute, Shards: 4, PromotionInterval: 1,
@@ -608,7 +610,7 @@ func (f *Fixture) Snapshot() map[string]any {
 			}
 		}
 	}
-	result := map[string]any{"time": time.Now().UTC(), "heap_bytes": mem.HeapAlloc, "sys_bytes": mem.Sys,
+	result := map[string]any{"time": time.Now().UTC(), "heap_bytes": mem.HeapAlloc, "sys_bytes": mem.Sys, "admission": f.admission.snapshot(),
 		"gc_cycles": mem.NumGC, "gc_pause_ns": mem.PauseTotalNs, "mutex_wait_seconds": wait[0].Value.Float64(),
 		"goroutines": runtime.NumGoroutine(), "go_cpu_seconds": cpu, "process_cpu_seconds": processCPU(), "cache": cache,
 		"workflow_submitted": f.submitted.Load(), "workflow_completed": f.completed.Load(),
