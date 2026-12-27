@@ -137,6 +137,21 @@ func TestPlacementCatalogSQLite(t *testing.T) {
 	if err = c.Create(ctx, m, ns, initial); !errors.Is(err, topology.ErrStaleMap) {
 		t.Fatal(err)
 	}
+	tx, err := r.database.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repositories.LockPlacement(ctx, tx, m, ns, 2); !errors.Is(err, topology.ErrStaleMap) {
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err = repositories.LockPlacement(ctx, tx, m, ns, 1); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	if err = tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if err = c.Move(ctx, m, ns, 1, 1, "b", "c"); !errors.Is(err, topology.ErrMoveUnavailable) {
 		t.Fatal(err)
 	}
