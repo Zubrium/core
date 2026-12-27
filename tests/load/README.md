@@ -175,7 +175,8 @@ errors and runtime metrics. A passing short stage is a candidate for the
 per-backend confirmed target map explicitly; endurance runs at 80%.
 
 `Core real storage baseline comparison` takes a target RPS map and duration.
-It builds the `v1.4.0-rc.6` archive and checkout with test-only SQL instrumentation,
+It verifies matching workload source apart from module import paths,
+builds the `v2.0.1` archive and checkout with test-only SQL instrumentation,
 then runs three alternating pairs against fresh resources at the same offered
 rate and deterministic mixed operation sequence. A median regression above 5%
 in throughput, p95 or p99 triggers three new pairs. A repeated regression fails

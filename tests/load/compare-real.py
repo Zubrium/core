@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import statistics
 import subprocess
 import tempfile
@@ -45,6 +44,19 @@ def evaluate(pairs):
     return {'medians': medians, 'new_over_old': ratios, 'regressions': regressions}
 
 
+def prepare_baseline(tmp, base_sha):
+    baseline = tmp / 'baseline'; baseline.mkdir()
+    archive = tmp / 'baseline.tar'
+    with archive.open('wb') as out:
+        subprocess.run(['git', 'archive', base_sha], cwd=ROOT, stdout=out, check=True)
+    subprocess.run(['tar', '-xf', str(archive), '-C', str(baseline)], check=True)
+    harness = Path('tests/load/compare-fixed/main.go')
+    expected = (ROOT / harness).read_text().replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
+    if (baseline / harness).read_text() != expected:
+        raise ValueError('comparison requires an identical workload on both versions')
+    return baseline
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', required=True, choices=('sqlite-fs', 'sqlite-minio', 'postgres-fs', 'postgres-minio', 'mariadb-fs', 'mariadb-minio'))
@@ -54,7 +66,7 @@ def main():
     parser.add_argument('--jmeter', required=True, type=Path)
     parser.add_argument('--minio-binary', required=True, type=Path)
     parser.add_argument('--report-root', required=True, type=Path)
-    parser.add_argument('--baseline', default='v1.4.0-rc.6')
+    parser.add_argument('--baseline', default='v2.0.1')
     args = parser.parse_args()
     if not (1 <= args.rps <= 10000 and 1 <= args.seconds <= 3600):
         parser.error('RPS and duration must be positive and within limits')
@@ -70,17 +82,7 @@ def main():
     save()
     with tempfile.TemporaryDirectory(prefix='core-compare-build-') as tmp:
         tmp = Path(tmp)
-        baseline = tmp / 'baseline'; baseline.mkdir()
-        archive = tmp / 'baseline.tar'
-        with archive.open('wb') as out:
-            subprocess.run(['git', 'archive', args.baseline], cwd=ROOT, stdout=out, check=True)
-        subprocess.run(['tar', '-xf', str(archive), '-C', str(baseline)], check=True)
-        load('compare-baseline').adapt(baseline, ROOT)
-        shutil.copytree(ROOT / 'tests/load/telemetry', baseline / 'tests/load/telemetry', dirs_exist_ok=True)
-        target = baseline / 'tests/load/compare-fixed'; target.mkdir()
-        harness = (ROOT / 'tests/load/compare-fixed/main.go').read_text()
-        old_module = (baseline / 'go.mod').read_text().splitlines()[0].split()[1]
-        (target / 'main.go').write_text(harness.replace('github.com/Zubrium/core/v3/', old_module + '/'))
+        baseline = prepare_baseline(tmp, base_sha)
         binaries = {}
         for version, source in (('old', baseline), ('new', ROOT)):
             binary, init = tmp / (version + '-bench'), tmp / (version + '-init')

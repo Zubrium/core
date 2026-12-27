@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('compare', Path(__file__).with_name('compare-real.py'))
 compare = importlib.util.module_from_spec(spec)
@@ -8,6 +10,23 @@ spec.loader.exec_module(compare)
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_baseline_requires_identical_workload(self):
+        def extract(cmd, **kwargs):
+            if cmd[0] == 'tar':
+                target = Path(cmd[-1]) / 'tests/load/compare-fixed/main.go'
+                target.parent.mkdir(parents=True)
+                target.write_text(workload)
+
+        harness = (compare.ROOT / 'tests/load/compare-fixed/main.go').read_text()
+        workload = harness.replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
+        with patch.object(compare.subprocess, 'run', side_effect=extract):
+            with tempfile.TemporaryDirectory() as tmp:
+                source = compare.prepare_baseline(Path(tmp), 'v2.0.1')
+                self.assertEqual((source / 'tests/load/compare-fixed/main.go').read_text(), workload)
+            workload += 'changed workload'
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+                compare.prepare_baseline(Path(tmp), 'v2.0.1')
+
     def test_medians_ignore_one_outlier(self):
         rows = lambda r, p: {'rps': r, 'p95_ms': p, 'p99_ms': p}
         result = compare.evaluate({'old': [rows(100, 10)] * 3,
