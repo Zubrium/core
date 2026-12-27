@@ -142,3 +142,52 @@ run. MinIO is S3-compatible; AWS S3 is a separate optional gate. Short smoke
 and diagnostic runs do not establish peak or endurance. Runner CPU and storage
 contention can affect latency, so comparisons require repeated medians on the
 same runner and offered rate. Failed or skipped checks are not passes.
+
+## Recovery on the v2.0.0 runtime
+
+[First matrix](https://github.com/Zubrium/core/actions/runs/52056236618)
+failed 6/6. The test restarted the runtime with the HTTP request context.
+Request completion shut down the task pool. PostgreSQL/FS also encountered
+a failed read immediately after reconnect. The fixture now uses its lifetime
+context and bounds the reconnect probe to six attempts. No product code
+changed. This test failure does not establish the cause of the CDN incident.
+
+[Repeat at 907aad6](https://github.com/Zubrium/core/actions/runs/52056750440)
+passed 6/6 with 15/15 recovery probes. Run with
+`gh workflow run real-storage.yml --ref main -f profile=recovery`.
+Each run restarts Core and interrupts SQL (SQLite writer lock, otherwise
+loopback connection drop). MinIO runs also interrupt object requests.
+After each fault the harness reads the seed record and file, checks same-key
+replay and completes a workflow. It checks another workflow after traffic
+ends. PostgreSQL reported one invalidation listener disconnect on each run.
+The probes establish successful work after reconnection, without proving
+cross-process cache invalidation. The traffic column includes injected outages.
+
+| Backend | Probes | Coordinator fatal | Traffic errors / samples | Removed / expected |
+| --- | ---: | ---: | ---: | ---: |
+| mariadb-fs | 2/2 | 0 | 0 / 8134 | 2/2 |
+| mariadb-minio | 3/3 | 0 | 33 / 7379 | 4/4 |
+| postgres-fs | 2/2 | 0 | 1 / 8145 | 2/2 |
+| postgres-minio | 3/3 | 0 | 28 / 8160 | 4/4 |
+| sqlite-fs | 2/2 | 0 | 0 / 8416 | 0/0 |
+| sqlite-minio | 3/3 | 0 | 55 / 7689 | 2/2 |
+
+Local regression passed 3/3 with
+`go test -race -tags='core_load_harness core_test_sources' ./tests/load/bench -run TestRestartSurvivesFaultRequestCancellation -count=3`.
+
+## Endurance memory observations
+
+Split each full two-hour metrics.jsonl above into six consecutive groups
+of equal sample count. Ranges show minimum and maximum group medians.
+Go HeapAlloc excludes other process memory. RSS was not recorded here.
+Median workflow queue depth was zero in every group.
+
+| Backend | Target RPS | Samples | Heap MiB | Goroutines |
+| --- | ---: | ---: | ---: | ---: |
+| mariadb-fs | 80 | 3594 | 3.2–3.3 | 59 |
+| mariadb-minio | 80 | 3590 | 3.3–3.4 | 64–65 |
+| postgres-fs | 240 | 3587 | 4.2–5.0 | 85–86 |
+| postgres-minio | 240 | 3575 | 4.9–5.3 | 93–96 |
+| sqlite-fs | 80 | 3587 | 3.1–3.2 | 55 |
+| sqlite-minio (latency failure) | 80 | 3583 | 3.2–3.3 | 59–60 |
+| sqlite-minio | 40 | 3593 | 3.1–3.2 | 57 |

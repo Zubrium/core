@@ -102,3 +102,23 @@ func BenchmarkCore(b *testing.B) {
 		})
 	}
 }
+
+func TestRestartSurvivesFaultRequestCancellation(t *testing.T) {
+	f := newFixture(t)
+	request, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	err := f.Fault(request, "restart")
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	for _, op := range []string{"module-read", "file-read", "file-write", "workflow"} {
+		if err := f.Execute(ctx, op); err != nil {
+			t.Fatalf("after restart %s: %v", op, err)
+		}
+	}
+	if got := f.Snapshot()["coordinator_fatal"]; got != int64(0) {
+		t.Fatalf("fatal events after restart: %v", got)
+	}
+}
