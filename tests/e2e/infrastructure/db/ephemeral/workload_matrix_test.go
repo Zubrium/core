@@ -119,20 +119,24 @@ func TestEphemeralWorkloadMatrix(t *testing.T) {
 							}
 							sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
 							p := func(q float64) float64 { return float64(all[int(float64(len(all)-1)*q)]) / 1e6 }
+							attempts := clients * perClient
+							successes := int64(attempts) - conflicts.Load() - failures.Load()
 							result, err := json.Marshal(map[string]any{
 								"records": size, "clients": clients, "hot": hot, "operation": op, "payload_bytes": len(payload),
-								"attempts": len(all), "seconds": elapsed.Seconds(), "ops_per_second": float64(len(all)) / elapsed.Seconds(),
+								"attempts": attempts, "latency_samples": len(all), "seconds": elapsed.Seconds(),
+								"attempts_per_second": float64(attempts) / elapsed.Seconds(),
+								"successes":           successes, "successes_per_second": float64(successes) / elapsed.Seconds(),
 								"p50_ms": p(.5), "p95_ms": p(.95), "p99_ms": p(.99),
 								"cpu_seconds":       float64(cpuAfter.Utime.Nano()+cpuAfter.Stime.Nano()-cpuBefore.Utime.Nano()-cpuBefore.Stime.Nano()) / 1e9,
 								"heap_before_bytes": memBefore.HeapAlloc, "heap_after_bytes": memAfter.HeapAlloc,
-								"sql_reads": 0, "sql_writes": 0, "conflicts": conflicts.Load(), "errors": failures.Load(),
+								"conflicts": conflicts.Load(), "errors": failures.Load(),
 							})
 							if err != nil {
 								t.Fatal(err)
 							}
 							t.Logf("EPHEMERAL_WORKLOAD_RESULT %s", result)
-							if failures.Load() != 0 {
-								t.Fatalf("unexpected failures: %d", failures.Load())
+							if failures.Load() != 0 || successes <= 0 || len(all) != attempts {
+								t.Fatalf("incomplete workload: %s", result)
 							}
 						})
 					}
