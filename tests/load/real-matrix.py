@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--atlas", required=True)
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
+    parser.add_argument("--sqlite-timing", action="store_true")
     parser.add_argument("--target-rps", type=int)
     parser.add_argument("--minio-binary", type=Path)
     parser.add_argument("--compare-binary", type=Path)
@@ -51,6 +52,8 @@ def main():
     parser.add_argument("--compare-rps", type=int)
     parser.add_argument("--compare-seconds", type=int)
     args = parser.parse_args()
+    if args.sqlite_timing and (args.backend not in ("sqlite-fs", "sqlite-minio") or args.profile == "compare"):
+        parser.error("timing requires SQLite without baseline comparison")
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
         parser.error("release profiles require a positive confirmed --target-rps")
     if args.profile == "compare":
@@ -193,6 +196,8 @@ def main():
         cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", "smoke" if args.profile == "recovery" else args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
                "--max-requests", "20000000"]
+        if args.sqlite_timing:
+            cmd.append("--sqlite-timing")
         if args.profile == "recovery":
             cmd.append("--faults")
         if args.target_rps:

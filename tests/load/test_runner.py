@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 import run
 import capacity
+import sqlite_timing
 
 
 class RunnerTests(unittest.TestCase):
@@ -16,6 +17,20 @@ class RunnerTests(unittest.TestCase):
                 "module-read": True, "file-read": False, "file-write": False, "workflow": True})
             self.assertEqual([call.args[1] for call in probe.call_args_list],
                              ["/run/module-read", "/run/file-read", "/run/file-write", "/run/workflow"])
+
+    def test_sqlite_probe_coverage(self):
+        with tempfile.TemporaryDirectory() as root:
+            overlay = sqlite_timing.overlay(run.ROOT, Path(root))
+            replacements = json.loads(overlay.read_text())["Replace"]
+            self.assertEqual(len(replacements), 4)
+            self.assertTrue(all(Path(target).parent == Path(root) for target in replacements.values()))
+        keys = ("writer", "begin", "exec", "row", "commit", "put", "file_sync", "dir_sync")
+        for missing in keys:
+            sample = {key: {"count": int(key != missing), "total_ns": 10} for key in keys}
+            with self.assertRaisesRegex(ValueError, missing):
+                sqlite_timing.verify(sample, "sqlite-fs")
+            if missing.endswith("_sync"):
+                sqlite_timing.verify(sample, "sqlite-minio")
 
     def test_summary_and_percentiles(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -17,6 +17,10 @@ on:
         type: choice
         default: smoke
         options: [smoke, recovery, capacity, release-peak, release-endurance]
+      sqlite_timing:
+        description: Time SQLite and object operations on SQLite jobs
+        type: boolean
+        default: false
       targets:
         description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
         type: string
@@ -56,6 +60,7 @@ jobs:
         env:
           BACKEND: ${{ matrix.backend }}
           PROFILE: ${{ inputs.profile || 'smoke' }}
+          SQLITE_TIMING: ${{ inputs.sqlite_timing || false }}
           TARGETS: ${{ inputs.targets || '{}' }}
         run: |
           set -eu
@@ -65,6 +70,9 @@ jobs:
             --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
             --report-root "$RUNNER_TEMP/core-real-evidence"
+          if [ "$SQLITE_TIMING" = true ]; then
+            set -- "$@" --sqlite-timing
+          fi
           case "$PROFILE" in
             release-*)
               target=$(python3 -c 'import json,os; n=json.loads(os.environ["TARGETS"])[os.environ["BACKEND"]]; assert type(n) is int and n>0; print(n)')
