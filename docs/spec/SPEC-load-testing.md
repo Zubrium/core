@@ -79,3 +79,15 @@ elapsed and planned seconds, completed samples, errors, newly observed
 samples and time since the last complete JTL row. A live process with no
 new rows must be distinguishable from a progressing generator. Print abort
 reasons immediately. Never print raw sample data, credentials or URLs.
+
+## SQLite service-time attribution
+
+The optional SQLite timing overlay instruments the disposable test binary
+only. Time single-writer admission separately from transaction begin, Exec,
+commit, and object writes. Include file and directory sync in FS reports.
+Collect count, total duration, maximum and counts exceeding 10/100/250 ms
+under fixed names, without SQL text, file names or credentials. Capture
+samples alongside resource-class waits and JMeter response times. Treat
+nested measurements as overlapping. A slow commit is not proof of disk
+latency. Keep WAL, FULL synchronous and the existing queue bounds unchanged.
+Require populated probes for the selected backend before reporting success.
