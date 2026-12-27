@@ -6,5 +6,4 @@ scripts. Current contracts live in [spec](docs/spec), and executable checks live
 
 - [ ] Review scenario coverage against the current Core contracts when behavior changes.
 - [ ] Run the explicitly configured real-S3 CI job before a deployment that requires real-S3 evidence.
-- [ ] Trace SQLite/MinIO tail latency with queue, SQL and storage timing before recommending 80 sustained RPS.
-- [ ] Measure SQL and disk service time independently from admission wait under SQLite saturation.
+- [ ] Reproduce the SQLite/MinIO two-hour tail on a controlled host with disk telemetry before recommending 80 sustained RPS. [Service timing](docs/CORE-V2-DIAGNOSTICS.md) separates admission, writer, commit and sync but does not identify physical disk latency.

@@ -1,5 +1,7 @@
 # Core v2.0.1 acceptance
 
+See [storage and ephemeral diagnostics](CORE-V2-DIAGNOSTICS.md) for admission, pool waits, plans and CAS outcomes.
+
 Code under test [4135700](https://github.com/Zubrium/core/tree/4135700)
 (`v2.0.1-rc.1`). Later runs add tests and instrumentation with identical
 runtime code. CI jobs use disposable databases and object roots. No

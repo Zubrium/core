@@ -1,5 +1,7 @@
 # Persistence acceptance plan
 
+[Measured storage and ephemeral cases](../docs/CORE-V2-DIAGNOSTICS.md) cover six SQL plans, six pool probes, four instrumented peaks and 48 contention cases.
+
 This is a target plan, not execution evidence. Record the command, commit,
 environment, result and evidence for each case when implemented. A skipped
 or mocked real-backend case is not a pass.
