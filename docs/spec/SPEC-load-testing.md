@@ -62,3 +62,8 @@ and interrupt object requests on MinIO. Require failure during injection,
 successful retry after restoration, identical file ID on replay, readable
 seed bytes and module data, and no fatal runtime event. Record traffic errors
 separately. Never direct a fault proxy to a production endpoint.
+
+For MinIO also inject 150 ms latency before forwarding PUT requests. Require
+a delayed successful write, replay with the same ID at normal speed and
+the usual post-fault probes. On Linux sample the fixture process RSS
+independently of the generator, alongside Go GC and mutex wait counters.
