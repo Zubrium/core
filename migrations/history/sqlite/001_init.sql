@@ -274,3 +274,13 @@ CREATE TABLE coordination_partition_journal (
   change_data text NOT NULL,
   PRIMARY KEY (migration_id, sequence)
 );
+
+CREATE TABLE coordination_partition_fences (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  partition_id integer NOT NULL,
+  generation integer NOT NULL,
+  state text NOT NULL,
+  migration_id text NOT NULL,
+  PRIMARY KEY (engine_id, namespace, partition_id)
+);

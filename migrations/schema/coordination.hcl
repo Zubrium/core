@@ -1320,3 +1320,95 @@ table "partition_journal" {
     primary_key { columns = [column.migration_id, column.sequence] }
   }
 }
+
+table "partition_fences" {
+  column "engine_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "namespace" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(255)"
+    }
+  }
+  column "partition_id" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  column "generation" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  column "state" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(16)"
+    }
+  }
+  column "migration_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(128)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+}

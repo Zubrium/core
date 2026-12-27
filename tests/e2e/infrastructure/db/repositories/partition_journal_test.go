@@ -167,3 +167,70 @@ func TestSQLiteJournaledRepositoryAtomicCapture(t *testing.T) {
 		t.Fatalf("delete %+v %v", changes, err)
 	}
 }
+
+func TestSQLitePartitionFenceTransitions(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, "fences.db"), MaxConnections: 4, BusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	pool := database.RelationalPool()
+	fences := PartitionFences{Pool: pool}
+	active := LocalFence{Module: "test", Namespace: "records", Partition: 0, Generation: 1, State: FenceActive}
+	if err = fences.Provision(ctx, active); err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Provision(ctx, active); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("duplicate %v", err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := fences.Lock(ctx, tx, active)
+	if err != nil || locked.State != FenceActive {
+		t.Fatalf("lock %+v %v", locked, err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, active, FenceCopying, "move"); err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, active, FenceCopying, "other"); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("stale transition %v", err)
+	}
+	copying, err := fences.Load(ctx, active)
+	if err != nil || copying.State != FenceCopying {
+		t.Fatalf("load %+v %v", copying, err)
+	}
+	if err = fences.Transition(ctx, copying, FenceFenced, "other"); !errors.Is(err, topology.ErrMigrationState) {
+		t.Fatalf("wrong migration %v", err)
+	}
+	if err = fences.Transition(ctx, copying, FenceFenced, "move"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err = pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = fences.Lock(ctx, tx, active); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("fenced writer %v", err)
+	}
+	_ = tx.Rollback(ctx)
+	fenced, err := fences.Load(ctx, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, fenced, FenceRetired, "move"); err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, fenced, FenceActive, "move"); !errors.Is(err, topology.ErrMigrationState) {
+		t.Fatalf("resurrection %v", err)
+	}
+}

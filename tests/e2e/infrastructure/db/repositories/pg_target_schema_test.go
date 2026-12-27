@@ -188,6 +188,7 @@ func TestFreshMigrationDefinesBoundedContextSchemas(t *testing.T) {
 		"coordination.workflows":         {"workflow_id", "root_task_id", "owner_class_id", "idempotency_key", "input_hash", "state", "result"},
 		"coordination.tasks":             {"task_id", "workflow_id", "task_kind", "task_class_id", "operation_id", "contract_version", "payload", "result", "state", "fencing_token"},
 		"coordination.placements":        {"engine_id", "namespace", "generation", "manifest"},
+		"coordination.partition_fences":  {"engine_id", "namespace", "partition_id", "generation", "state", "migration_id"},
 		"coordination.partition_streams": {"migration_id", "descriptor", "last_sequence", "applied_sequence"},
 		"coordination.partition_journal": {"migration_id", "sequence", "change_data"},
 		"coordination.dependencies":      {"workflow_id", "task_id", "depends_on"},

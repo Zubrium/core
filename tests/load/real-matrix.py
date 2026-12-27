@@ -18,7 +18,7 @@ BACKENDS = ("sqlite-fs", "sqlite-minio", "postgres-fs", "postgres-minio", "maria
 TABLES = """access_users access_bootstrap access_credentials access_sessions access_groups access_grants
 files_objects files_memberships uploads_requests uploads_staged file_index_sets file_index_members
 data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
-coordination_tasks coordination_dependencies coordination_placements coordination_partition_streams coordination_partition_journal core_schema_state coordination_transfer_state""".split()
+coordination_tasks coordination_dependencies coordination_placements coordination_partition_streams coordination_partition_journal coordination_partition_fences core_schema_state coordination_transfer_state""".split()
 IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
           "minio": "RELEASE.2025-09-07T16-13-09Z"}
 
@@ -166,7 +166,7 @@ def main():
                      "--timeout", "60s", "--confirm-new-offline"], env=init_env)
             sql = ""
             for table in [*TABLES, "atlas_schema_revisions"]:
-                if args.compare_v2 and table in ("coordination_placements", "coordination_partition_streams", "coordination_partition_journal"):
+                if args.compare_v2 and table in ("coordination_placements", "coordination_partition_streams", "coordination_partition_journal", "coordination_partition_fences"):
                     continue
                 privileges = "SELECT" if table in ("core_schema_state", "coordination_transfer_state", "atlas_schema_revisions") else "SELECT, INSERT, UPDATE, DELETE"
                 sql += f" GRANT {privileges} ON {db}.{table} TO 'core_runtime'@'%';"

@@ -86,6 +86,7 @@ var transferTables = []transferTable{
 	transferDefinition("coordination.placements", "engine_id:s namespace:s generation:i manifest:s"),
 	transferDefinition("coordination.partition_streams", "migration_id:s descriptor:s last_sequence:i applied_sequence:i"),
 	transferDefinition("coordination.partition_journal", "migration_id:s sequence:i change_data:s"),
+	transferDefinition("coordination.partition_fences", "engine_id:s namespace:s partition_id:i generation:i state:s migration_id:s"),
 	transferDefinition("coordination.dependencies", "workflow_id:u task_id:u depends_on:u"),
 }
 

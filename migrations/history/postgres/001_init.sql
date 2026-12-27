@@ -317,3 +317,14 @@ CREATE TABLE coordination.partition_journal (
   PRIMARY KEY (migration_id, sequence)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_journal TO zubrium_core_runtime;
+
+CREATE TABLE coordination.partition_fences (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  partition_id bigint NOT NULL,
+  generation bigint NOT NULL,
+  state text NOT NULL,
+  migration_id text NOT NULL,
+  PRIMARY KEY (engine_id, namespace, partition_id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_fences TO zubrium_core_runtime;

@@ -365,3 +365,13 @@ CREATE TABLE coordination_partition_journal (
   change_data longtext NOT NULL,
   PRIMARY KEY (migration_id, sequence)
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE coordination_partition_fences (
+  engine_id varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  namespace varchar(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  partition_id bigint NOT NULL,
+  generation bigint NOT NULL,
+  state varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  migration_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (engine_id, namespace, partition_id)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;

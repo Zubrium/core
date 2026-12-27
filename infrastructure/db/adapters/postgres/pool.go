@@ -91,7 +91,7 @@ func ValidateRuntimeAccess(ctx context.Context, pool *pgxpool.Pool) error {
 				'files.objects','files.memberships','uploads.requests','uploads.staged',
 				'file_index.sets','file_index.members','data.records',
 				'data.revision_seq','coordination.transfer_state','coordination.schema_state',
-				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal']::text[])))
+				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal','coordination.partition_fences']::text[])))
 		AND NOT EXISTS (
 			SELECT 1 FROM unnest(ARRAY[
 				'access.users','access.bootstrap','access.credentials','access.sessions','access.groups','access.grants',
