@@ -40,6 +40,11 @@ func (c PlacementCatalog) Load(ctx context.Context, module, ns string) (topology
 	if err != nil {
 		return topology.Map{}, err
 	}
+	// Canonical manifests contain only bounded shard IDs and policy fields.
+	// Reject oversized input before decoding an untrusted JSON array.
+	if len(raw) > int(topology.MaxPartitions)*68+256 {
+		return topology.Map{}, topology.ErrInvalidMap
+	}
 	var body placementManifest
 	if json.Unmarshal([]byte(raw), &body) != nil {
 		return topology.Map{}, topology.ErrInvalidMap
