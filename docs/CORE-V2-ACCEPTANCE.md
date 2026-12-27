@@ -2,9 +2,9 @@
 
 ## Candidate and scope
 
-The current candidate is [v2.0.0-rc.4](https://github.com/Zubrium/core/tree/v2.0.0-rc.4)
-at `3b63a49`. The baseline is `v1.4.0-rc.6`. Stable release requires fresh
-performance and CDN acceptance after the package split.
+The v2.0.0 runtime matches [v2.0.0-rc.4](https://github.com/Zubrium/core/tree/v2.0.0-rc.4)
+at `3b63a49`. The baseline is `v1.4.0-rc.6`. Subsequent changes cover documentation and test diagnostics only.
+The CDN QA report tracks final pin verification.
 
 | RC.4 check | Result |
 | --- | --- |
@@ -13,7 +13,64 @@ performance and CDN acceptance after the package split.
 | Local `python3 tests/run.py lint`, `go test ./...`, `go vet ./...`, `go build ./...` | 4/4 |
 | Hosted checks | [Go](https://github.com/Zubrium/core/actions/runs/51997642966), [integration](https://github.com/Zubrium/core/actions/runs/51997642946), [Atlas](https://github.com/Zubrium/core/actions/runs/51997642905), [transfer](https://github.com/Zubrium/core/actions/runs/51997642997) passed. Optional AWS S3 skipped |
 | Storage | [6/6 real smoke](https://github.com/Zubrium/core/actions/runs/51997643005), [load](https://github.com/Zubrium/core/actions/runs/51997643022) passed |
-| Performance | [Comparison](https://github.com/Zubrium/core/actions/runs/52026477737), [peak](https://github.com/Zubrium/core/actions/runs/52026474699), [endurance](https://github.com/Zubrium/core/actions/runs/52026471684) pending |
+| Comparison | [6/6](https://github.com/Zubrium/core/actions/runs/52026811858) after fixing the benchmark timer import in [the failed comparison](https://github.com/Zubrium/core/actions/runs/52026477737) |
+| CDN | [Native 6/6](https://github.com/Zubrium/cdn/actions/runs/52026595427), [browser 34/34 and WEB-038 1/1](https://github.com/Zubrium/cdn/actions/runs/52026595353), [Compose and Lighthouse 2/2 routes](https://github.com/Zubrium/cdn/actions/runs/52026594814), [Go CI](https://github.com/Zubrium/cdn/actions/runs/52028008263) |
+| Peak | [5/6](https://github.com/Zubrium/core/actions/runs/52026474699) plus [PostgreSQL/FS repeat 1/1](https://github.com/Zubrium/core/actions/runs/52026832420) |
+| Endurance | [5/6](https://github.com/Zubrium/core/actions/runs/52026471684) and [SQLite/MinIO repeat](https://github.com/Zubrium/core/actions/runs/52028089391) failed at 80 RPS. [40 RPS](https://github.com/Zubrium/core/actions/runs/52041469380) passed | |
+
+## RC.4 paired comparison
+
+Three 60-second samples per version on each four-logical-CPU Linux runner.
+The medians passed the 5% regression check in the first round on all six runners.
+
+| Backend | Offered RPS | Baseline p95 ms | RC.4 p95 ms | Baseline p99 ms | RC.4 p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| mariadb-fs | 50 | 45.654 | 31.736 | 104.909 | 36.925 |
+| mariadb-minio | 50 | 43.719 | 25.689 | 94.755 | 27.547 |
+| postgres-fs | 50 | 53.775 | 14.842 | 103.524 | 56.685 |
+| postgres-minio | 50 | 42.409 | 13.457 | 93.622 | 14.134 |
+| sqlite-fs | 10 | 33.488 | 12.67 | 93.182 | 13.672 |
+| sqlite-minio | 10 | 36.036 | 16.976 | 103.104 | 18.248 |
+
+## RC.4 peak
+
+900 s at 100 or 300 RPS. The first PostgreSQL/FS attempt stopped after
+29.55 s with 156 errors in 8,685 samples, p95/p99 216/546 ms. The harness
+logged queue saturation or timeout. The repeat used unchanged runtime code.
+PostgreSQL/MinIO stayed within the 0.1% error budget despite queue errors.
+
+| Backend | Samples | RPS | p50 ms | p95 ms | p99 ms | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| mariadb-fs | 89871 | 99.95 | 5 | 33 | 67 | 0 |
+| mariadb-minio | 89922 | 100.00 | 4 | 26 | 35 | 0 |
+| postgres-fs repeat | 269786 | 299.97 | 1 | 12 | 13 | 0 |
+| postgres-minio | 269653 | 299.93 | 2 | 25 | 43 | 16 |
+| sqlite-fs | 89675 | 99.74 | 2 | 18 | 97 | 0 |
+| sqlite-minio | 89735 | 99.78 | 1 | 17 | 21 | 0 |
+
+## RC.4 endurance
+
+7200 seconds at 80% of each selected peak. SQLite/MinIO failed twice
+at 80 RPS. The first run stopped after 305 s (46 errors in 23,958 samples).
+The full repeat had 7 errors in 573,886 samples, no runtime failures,
+and p95/p99 of 114/327 ms above 100/250 ms. Queue errors occurred.
+The earlier fixture could mask failed principal lookups as invalid identity.
+These observations do not establish a root cause for the original CDN exit.
+
+The separate [SQLite/MinIO 50 RPS peak](https://github.com/Zubrium/core/actions/runs/52041465903)
+passed with 44,952 samples, p95/p99 of 19/22 ms and zero errors.
+Only the 50/40 pair passed for this backend. The initial 100/80 matrix
+remains 5/6 after retries. Other backends kept their original targets.
+All downloaded peak and endurance cleanup counts matched the manifests.
+
+| Backend | Samples | RPS | p50 ms | p95 ms | p99 ms | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| mariadb-fs | 575939 | 80.00 | 4 | 26 | 27 | 0 |
+| mariadb-minio | 575905 | 80.00 | 6 | 36 | 56 | 0 |
+| postgres-fs | 1727841 | 240.00 | 1 | 14 | 21 | 0 |
+| postgres-minio | 1719345 | 238.82 | 2 | 60 | 229 | 57 |
+| sqlite-fs | 575919 | 80.00 | 2 | 25 | 35 | 0 |
+| sqlite-minio | 287964 | 40.00 | 2 | 20 | 26 | 0 |
 
 ## RC.3 reference results at `4899d08`
 
