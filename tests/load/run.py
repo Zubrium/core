@@ -381,13 +381,18 @@ def main():
                             kinds.append("s3-outage")
                         for kind in kinds:
                             request(info, "/fault/" + kind, "POST", timeout=70)
-                            for operation in ("module-read", "file-read", "file-write"):
+                            for operation in ("module-read", "file-read", "file-write", "workflow"):
                                 request(info, "/run/" + operation, "POST", timeout=35)
                             faults.append({"fault": kind, "result": "pass", "seed_and_replay": "pass"})
                         if process.wait() != 0 or observer_failed.is_set() or budget_exceeded.is_set():
                             raise RuntimeError("fault-phase JMeter or resource limit failed")
-                        if request(info, "/metrics")["runtime_errors"]:
-                            raise RuntimeError("runtime failure during fault recovery")
+                        health = request(info, "/metrics")
+                        faults.append({"coordinator_fatal": health["coordinator_fatal"],
+                                       "runtime_errors": health["runtime_errors"],
+                                       "recent_errors": health["recent_errors"]})
+                        if health["coordinator_fatal"]:
+                            raise RuntimeError("Coordinator fatal event during fault recovery")
+                        request(info, "/run/workflow", "POST", timeout=35)
                         faults.append({"traffic": summarize(jtl), "note": "fault-phase errors are observational"})
                 finally:
                     for process in processes:

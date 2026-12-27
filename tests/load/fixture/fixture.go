@@ -79,6 +79,8 @@ func (c *counters) snapshot() map[string]float64 {
 }
 
 type Fixture struct {
+	lifetime                                context.Context
+	fatalEvents                             atomic.Int64
 	mu                                      sync.RWMutex
 	cfg                                     core.RuntimeConfig
 	rt                                      *core.Runtime
@@ -112,7 +114,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	if os.Getenv("CORE_LOAD_CONFIRM") != opts.RunID {
 		return nil, errors.New("CORE_LOAD_CONFIRM must equal the run ID")
 	}
-	f := &Fixture{metrics: &counters{values: make(map[string]float64)}}
+	f := &Fixture{lifetime: ctx, metrics: &counters{values: make(map[string]float64)}}
 	root := filepath.Join(opts.Workspace, "core-load-"+opts.RunID)
 	if err := os.Mkdir(root, 0700); err != nil {
 		return nil, err
@@ -392,6 +394,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 	}()
 	go func() {
 		for err := range rt.Coordinator().Errors() {
+			f.fatalEvents.Add(1)
 			f.recordError("coordinator", err)
 		}
 	}()
@@ -606,7 +609,7 @@ func (f *Fixture) Snapshot() map[string]any {
 	result := map[string]any{"time": time.Now().UTC(), "heap_bytes": mem.HeapAlloc, "sys_bytes": mem.Sys,
 		"goroutines": runtime.NumGoroutine(), "go_cpu_seconds": cpu, "process_cpu_seconds": processCPU(), "cache": cache,
 		"workflow_submitted": f.submitted.Load(), "workflow_completed": f.completed.Load(),
-		"workflow_running": f.running.Load(), "runtime_errors": f.failures.Load(),
+		"workflow_running": f.running.Load(), "runtime_errors": f.failures.Load(), "coordinator_fatal": f.fatalEvents.Load(),
 		"db_pool_stats": "unavailable via public API"}
 	f.errorMu.Lock()
 	result["recent_errors"] = append([]string(nil), f.recentErrors...)
@@ -664,7 +667,8 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		if err := f.rt.Close(); err != nil {
 			return err
 		}
-		return f.start(ctx, false)
+		// A restarted runtime must outlive the fault request.
+		return f.start(f.lifetime, false)
 	case "sqlite-lock":
 		if f.sqlitePath == "" || f.cfg.Database.Type != core.DatabaseTypeSQLite {
 			return errors.New("SQLite required")
@@ -739,7 +743,18 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		if err == nil {
 			return errors.New("SQL read unexpectedly succeeded during outage")
 		}
-		_, err = f.store.Get(ctx, recordKey("seed"))
+		// Closed pooled connections may be returned before the pool redials.
+		for attempt := 0; attempt < 6; attempt++ {
+			_, err = f.store.Get(ctx, recordKey("seed"))
+			if err == nil || attempt == 5 {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After((25 * time.Millisecond) << attempt):
+			}
+		}
 		return err
 	default:
 		return errors.New("unsupported fault")
