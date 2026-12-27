@@ -174,7 +174,11 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			return fail(errors.New("disposable MariaDB database must be fresh"))
 		}
 		if opts.Faults {
-			return fail(errors.New("MariaDB fault proxy is not implemented"))
+			f.proxy, err = newFaultProxy(dsn)
+			if err != nil {
+				return fail(err)
+			}
+			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
 		}
 		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute}
@@ -235,6 +239,13 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		list, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1)})
 		if err != nil || list == nil || len(list.Contents) != 0 || aws.ToBool(list.IsTruncated) {
 			return fail(errors.New("disposable MinIO bucket must be accessible and empty"))
+		}
+		if opts.Faults {
+			f.s3Fault, err = newS3FaultProxy(endpoint)
+			if err != nil {
+				return fail(err)
+			}
+			endpoint = f.s3Fault.url()
 		}
 		cfg.ObjectStore = core.ObjectStoreConfig{Type: "s3", S3: core.S3Config{PrivacyPolicy: "policy-and-acl",
 			MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5 * time.Second, Endpoint: endpoint,
@@ -691,7 +702,7 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		return f.store.Delete(ctx, key, row.Revision)
 	case "s3-outage":
 		if f.s3Fault == nil {
-			return errors.New("S3 mock fault proxy not enabled")
+			return errors.New("S3 fault proxy not enabled")
 		}
 		id := uuid.NewString()
 		f.s3Fault.blocked.Store(true)
@@ -704,14 +715,21 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		if err != nil {
 			return err
 		}
+		replay, err := f.createFile(ctx, id)
+		if err != nil {
+			return err
+		}
+		if replay != fileID {
+			return errors.New("S3 recovery replay mismatch")
+		}
 		file, err := f.rt.Files().StatFile(ctx, f.session, fileID)
 		if err != nil {
 			return err
 		}
 		return f.rt.Files().DeleteFile(ctx, f.session, fileID, file.Revision)
-	case "postgres-outage":
-		if f.proxy == nil {
-			return errors.New("PostgreSQL fault proxy not enabled")
+	case "postgres-outage", "mariadb-outage":
+		if f.proxy == nil || (kind == "mariadb-outage") != (f.cfg.Database.Type == core.DatabaseTypeMariaDB) {
+			return errors.New("SQL fault proxy not enabled")
 		}
 		f.proxy.block(true)
 		short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
@@ -719,7 +737,7 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 		cancel()
 		f.proxy.block(false)
 		if err == nil {
-			return errors.New("PostgreSQL read unexpectedly succeeded during outage")
+			return errors.New("SQL read unexpectedly succeeded during outage")
 		}
 		_, err = f.store.Get(ctx, recordKey("seed"))
 		return err

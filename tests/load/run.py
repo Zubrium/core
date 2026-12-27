@@ -375,13 +375,19 @@ def main():
                             kinds.append("sqlite-lock")
                         if args.backend.startswith("postgres"):
                             kinds.append("postgres-outage")
-                        if args.backend.endswith("s3mock"):
+                        if args.backend.startswith("mariadb"):
+                            kinds.append("mariadb-outage")
+                        if args.backend.endswith(("-s3mock", "-minio")):
                             kinds.append("s3-outage")
                         for kind in kinds:
                             request(info, "/fault/" + kind, "POST", timeout=70)
-                            faults.append({"fault": kind, "result": "pass"})
+                            for operation in ("module-read", "file-read", "file-write"):
+                                request(info, "/run/" + operation, "POST", timeout=35)
+                            faults.append({"fault": kind, "result": "pass", "seed_and_replay": "pass"})
                         if process.wait() != 0 or observer_failed.is_set() or budget_exceeded.is_set():
                             raise RuntimeError("fault-phase JMeter or resource limit failed")
+                        if request(info, "/metrics")["runtime_errors"]:
+                            raise RuntimeError("runtime failure during fault recovery")
                         faults.append({"traffic": summarize(jtl), "note": "fault-phase errors are observational"})
                 finally:
                     for process in processes:

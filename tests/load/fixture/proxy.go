@@ -25,7 +25,7 @@ type faultProxy struct {
 func newFaultProxy(raw string) (*faultProxy, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return nil, errors.New("invalid PostgreSQL proxy target")
+		return nil, errors.New("invalid SQL proxy target")
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

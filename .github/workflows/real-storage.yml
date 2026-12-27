@@ -16,7 +16,7 @@ on:
       profile:
         type: choice
         default: smoke
-        options: [smoke, capacity, release-peak, release-endurance]
+        options: [smoke, recovery, capacity, release-peak, release-endurance]
       targets:
         description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
         type: string
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          case "$PROFILE" in smoke|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
+          case "$PROFILE" in smoke|recovery|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
           set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \

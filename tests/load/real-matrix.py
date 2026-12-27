@@ -40,7 +40,7 @@ def docker(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=BACKENDS, required=True)
-    parser.add_argument("--profile", choices=("smoke", "capacity", "release-peak", "release-endurance", "compare"), required=True)
+    parser.add_argument("--profile", choices=("smoke", "recovery", "capacity", "release-peak", "release-endurance", "compare"), required=True)
     parser.add_argument("--atlas", required=True)
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
@@ -190,9 +190,11 @@ def main():
             if measurements["errors"] or measurements["missed"] or measurements["rps"] < args.compare_rps * .95:
                 raise RuntimeError("comparison failed to sustain the requested rate")
             return
-        cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", args.profile, "--backend", args.backend,
+        cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", "smoke" if args.profile == "recovery" else args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
                "--max-requests", "20000000"]
+        if args.profile == "recovery":
+            cmd.append("--faults")
         if args.target_rps:
             cmd += ["--target-rps", str(args.target_rps)]
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
