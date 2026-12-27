@@ -350,3 +350,18 @@ CREATE TABLE coordination_placements (
   manifest longtext NOT NULL,
   PRIMARY KEY (engine_id, namespace)
 ) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE coordination_partition_streams (
+  migration_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  descriptor longtext NOT NULL,
+  last_sequence bigint NOT NULL,
+  applied_sequence bigint NOT NULL,
+  PRIMARY KEY (migration_id)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;
+
+CREATE TABLE coordination_partition_journal (
+  migration_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  sequence bigint NOT NULL,
+  change_data longtext NOT NULL,
+  PRIMARY KEY (migration_id, sequence)
+) ENGINE=InnoDB CHARSET utf8mb4 COLLATE utf8mb4_bin;

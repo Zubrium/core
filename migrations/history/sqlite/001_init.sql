@@ -259,3 +259,18 @@ CREATE TABLE coordination_placements (
   manifest text NOT NULL,
   PRIMARY KEY (engine_id, namespace)
 );
+
+CREATE TABLE coordination_partition_streams (
+  migration_id text NOT NULL,
+  descriptor text NOT NULL,
+  last_sequence integer NOT NULL,
+  applied_sequence integer NOT NULL,
+  PRIMARY KEY (migration_id)
+);
+
+CREATE TABLE coordination_partition_journal (
+  migration_id text NOT NULL,
+  sequence integer NOT NULL,
+  change_data text NOT NULL,
+  PRIMARY KEY (migration_id, sequence)
+);

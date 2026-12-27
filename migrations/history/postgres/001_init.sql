@@ -300,3 +300,20 @@ CREATE TABLE coordination.placements (
   PRIMARY KEY (engine_id, namespace)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.placements TO zubrium_core_runtime;
+
+CREATE TABLE coordination.partition_streams (
+  migration_id text NOT NULL,
+  descriptor text NOT NULL,
+  last_sequence bigint NOT NULL,
+  applied_sequence bigint NOT NULL,
+  PRIMARY KEY (migration_id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_streams TO zubrium_core_runtime;
+
+CREATE TABLE coordination.partition_journal (
+  migration_id text NOT NULL,
+  sequence bigint NOT NULL,
+  change_data text NOT NULL,
+  PRIMARY KEY (migration_id, sequence)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_journal TO zubrium_core_runtime;

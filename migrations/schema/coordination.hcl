@@ -1208,3 +1208,115 @@ table "placements" {
     }
   }
 }
+
+table "partition_streams" {
+  column "migration_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(128)"
+    }
+  }
+  column "descriptor" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      type = "longtext"
+    }
+  }
+  column "last_sequence" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  column "applied_sequence" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.migration_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.migration_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.migration_id] }
+  }
+}
+
+table "partition_journal" {
+  column "migration_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(128)"
+    }
+  }
+  column "sequence" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
+    }
+  }
+  column "change_data" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      type = "longtext"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.migration_id, column.sequence] }
+  }
+  sqlite {
+    primary_key { columns = [column.migration_id, column.sequence] }
+  }
+  mariadb {
+    primary_key { columns = [column.migration_id, column.sequence] }
+  }
+}
