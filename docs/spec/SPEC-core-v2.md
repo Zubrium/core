@@ -1,6 +1,6 @@
 # Core v2 — целевой контракт
 
-До приёмки действует опубликованный v1.4.0-rc.6. Целевой модуль github.com/Zubrium/core/v2 предоставляет один Runtime и группы Identity, Sessions, Files, Data, Coordinator. Хост выдаёт ограниченные capabilities. Обработчики преобразуют вход, вызывают application и отображают ошибки. Сборка зависимостей отделена от настроек. Слой domain определяет порты. Application не импортирует infrastructure.
+Версия v1.4.0-rc.6 служит базой для сравнения производительности. Модуль github.com/Zubrium/core/v2 предоставляет один Runtime и группы Identity, Sessions, Files, Data, Coordinator. Хост выдаёт ограниченные capabilities. Обработчики преобразуют вход, вызывают application и отображают ошибки. Сборка зависимостей отделена от настроек. Слой domain определяет порты. Application не импортирует infrastructure.
 
 ## Хранение
 

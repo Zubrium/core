@@ -1,5 +1,7 @@
 # Core v2 release acceptance
 
+See [v2.0.1 recovery and performance evidence](CORE-V2-RECOVERY.md) for the Coordinator patch.
+
 ## Candidate and scope
 
 The v2.0.0 runtime matches [v2.0.0-rc.4](https://github.com/Zubrium/core/tree/v2.0.0-rc.4)
