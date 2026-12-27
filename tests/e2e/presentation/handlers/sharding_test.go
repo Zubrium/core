@@ -38,30 +38,20 @@ func TestTwoPhysicalSQLiteShards(t *testing.T) {
 	const m = "engine.shard"
 	policy := Placement{Strategy: "hash", Partitions: 4096}
 	desc := ModuleDataDescriptor{ModuleID: m, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}}
-	open := func(left, right *Runtime, init bool) *ModuleDataStore {
-		catalog := repositories.PlacementCatalog{Pool: left.database}
-		if init {
-			owners := make([]string, 4096)
-			for i := range owners {
-				owners[i] = "left"
-				if i < 3000 {
-					owners[i] = "right"
-				}
+	open := func(left, right *Runtime) *ModuleDataStore {
+		owners := make([]string, 4096)
+		for i := range owners {
+			owners[i] = "left"
+			if i < 3000 {
+				owners[i] = "right"
 			}
-			if err := catalog.Create(ctx, m, "records", topology.Map{Generation: 1, Policy: policy, Owners: owners}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		mapping, err := catalog.Load(ctx, m, "records")
-		if err != nil {
-			t.Fatal(err)
 		}
 		repos := map[string]data.Repository{"left": left.moduleDataRepository, "right": right.moduleDataRepository}
-		snap, err := routing.NewSnapshot(m, "records", uint64(mapping.Generation), mapping.Policy, mapping.Owners, repos)
+		snap, err := routing.NewSnapshot(m, "records", 1, policy, owners, repos)
 		if err != nil {
 			t.Fatal(err)
 		}
-		clear(mapping.Owners)
+		clear(owners)
 		clear(repos)
 		s, err := app.NewStore(snap, left.moduleDataMemory, desc, left.moduleDataLimits)
 		if err != nil {
@@ -73,7 +63,7 @@ func TestTwoPhysicalSQLiteShards(t *testing.T) {
 		return data.Key{Namespace: "records", ScopeType: "global", ScopeID: "one", RecordKey: k}
 	}
 	left, right := start("left"), start("right")
-	s := open(left, right, true)
+	s := open(left, right)
 	for _, k := range []string{"d", "b", "a", "c"} {
 		if _, err := s.Put(ctx, key(k), data.Value{Payload: []byte("{}"), PayloadVersion: 1}, ""); err != nil {
 			t.Fatal(err)
@@ -94,7 +84,7 @@ func TestTwoPhysicalSQLiteShards(t *testing.T) {
 		}
 	}
 	left, right = start("left"), start("right")
-	s = open(left, right, false)
+	s = open(left, right)
 	after := ""
 	for _, want := range []string{"ab", "cd"} {
 		keys, rows, next, err := s.List(ctx, "records", "global", "one", after, nil, 2)
@@ -171,6 +161,124 @@ func TestPlacementCatalogSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = c.Load(ctx, m, ns); !errors.Is(err, topology.ErrInvalidMap) {
+		t.Fatal(err)
+	}
+}
+
+func TestRuntimeShardDirectory(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	for _, dir := range []string{"system", "second", "objects"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := localStorageRuntimeConfig(filepath.Join(root, "system", "core.db"), config.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")})
+	second := cfg.Database
+	second.SQLitePath = filepath.Join(root, "second", "core.db")
+	const m = "engine.shard"
+	policy := Placement{Strategy: "hash", Partitions: 2}
+	cfg.Sharding = &config.ShardingConfig{SystemID: "system", Shards: []config.ShardConfig{{ID: "second", Database: second}}, Assignments: []topology.Assignment{{ModuleID: m, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
+	desc := ModuleDataDescriptor{ModuleID: m, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}}
+	start := func() (*Runtime, *ModuleDataStore) {
+		r, _, err := startTestRuntime(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close() })
+		if err = r.Registry().Register(m); err != nil {
+			t.Fatal(err)
+		}
+		wrong := desc
+		wrong.Namespaces = append([]ModuleDataNamespace(nil), desc.Namespaces...)
+		wrong.Namespaces[0].Placement.Strategy = "affinity"
+		if _, err = r.Data().RegisterDataModule(wrong); !errors.Is(err, routing.ErrPlacement) {
+			t.Fatalf("mismatched policy: %v", err)
+		}
+		s, err := r.Data().RegisterDataModule(desc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, s
+	}
+	bad := second
+	bad.SQLitePath = filepath.Join(root, "second")
+	cfg.Sharding.Shards[0].Database = bad
+	if r, _, err := startTestRuntime(ctx, cfg); err == nil {
+		_ = r.Close()
+		t.Fatal("opened directory as database")
+	}
+	cfg.Sharding.Shards[0].Database = second
+	r, s := start()
+	key := func(k string) data.Key {
+		return data.Key{Namespace: "records", ScopeType: "global", ScopeID: "one", RecordKey: k}
+	}
+	for _, k := range []string{"a", "d"} {
+		if _, err := s.Put(ctx, key(k), data.Value{Payload: []byte("{}"), PayloadVersion: 1}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.moduleDataRepository.Get(ctx, m, key("a")); !errors.Is(err, data.ErrNotFound) {
+		t.Fatalf("unexpected system copy: %v", err)
+	}
+	if _, err := r.moduleDataRepository.Get(ctx, m, key("d")); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 4)
+	for range 4 {
+		go func(rt *Runtime) { closed <- rt.Close() }(r)
+	}
+	for range 4 {
+		if err := <-closed; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if r.valid() == nil {
+		t.Fatal("closed runtime is valid")
+	}
+	cfg.Sharding.Assignments[0].InitialOwners = []string{"second", "system"}
+	r, s = start()
+	for _, k := range []string{"a", "d"} {
+		if _, err := s.Get(ctx, key(k)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	standalone := cfg
+	standalone.Sharding = nil
+	if rt, _, err := startTestRuntime(ctx, standalone); !errors.Is(err, routing.ErrPlacement) {
+		if rt != nil {
+			_ = rt.Close()
+		}
+		t.Fatalf("catalog bypass %v", err)
+	}
+	missing := filepath.Join(root, "second", "missing.db")
+	cfg.Sharding.Shards[0].Database.SQLitePath = missing
+	if rt, _, err := startTestRuntime(ctx, cfg); err == nil {
+		_ = rt.Close()
+		t.Fatal("missing database silently recreated")
+	}
+	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected replacement %v", err)
+	}
+	cfg.Sharding.Shards[0].Database = second
+	cfg.Sharding.Assignments[0].InitialOwners = nil
+	cfg.Sharding.Assignments[0].Initialize = false
+	cfg.Sharding.Shards = nil
+	if r, _, err := startTestRuntime(ctx, cfg); !errors.Is(err, routing.ErrPlacement) {
+		if r != nil {
+			_ = r.Close()
+		}
+		t.Fatalf("missing shard: %v", err)
+	}
+	cfg.Sharding.Shards = []config.ShardConfig{{ID: "second", Database: second}}
+	_, s = start()
+	if _, err := s.Get(ctx, key("a")); err != nil {
 		t.Fatal(err)
 	}
 }

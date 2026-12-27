@@ -1,0 +1,64 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Zubrium/core/v3/application/resource"
+	"github.com/Zubrium/core/v3/application/routing"
+	"github.com/Zubrium/core/v3/domain/data"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	"github.com/Zubrium/core/v3/presentation/config"
+)
+
+func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager) (*routing.Directory, func() error, error) {
+	catalog := repositories.PlacementCatalog{Pool: system}
+	configured, err := catalog.Configured(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if cfg.Sharding == nil {
+		if configured {
+			return nil, nil, routing.ErrPlacement
+		}
+		return nil, nil, nil
+	}
+	stores := map[string]data.Repository{cfg.Sharding.SystemID: repositories.ModuleDataRepository{Pool: system}}
+	var release []func() error
+	closeAll := func() error {
+		var result error
+		for i := len(release) - 1; i >= 0; i-- {
+			if release[i] != nil {
+				if err := release[i](); err != nil {
+					result = errors.Join(result, err)
+				} else {
+					release[i] = nil
+				}
+			}
+		}
+		return result
+	}
+	for _, shard := range cfg.Sharding.Shards {
+		conn, err := openDatabase(ctx, cfg.ForShard(shard), configured)
+		if err != nil {
+			return nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
+		}
+		var writer *resource.Manager
+		release = append(release, func() error { writer.Close(); return conn.pool.Close() })
+		if conn.writer != nil {
+			writer, err = resource.NewSerial(cfg.Resources)
+			if err != nil {
+				return nil, nil, errors.Join(err, closeAll())
+			}
+			conn.writer.SetWriterAdmission(writer)
+		}
+		stores[shard.ID] = repositories.ModuleDataRepository{Pool: db.LimitedPool{Pool: conn.pool, Manager: resources}}
+	}
+	d, err := routing.OpenDirectory(ctx, catalog, cfg.Sharding.Assignments, stores)
+	if err != nil {
+		return nil, nil, errors.Join(err, closeAll())
+	}
+	return d, closeAll, nil
+}

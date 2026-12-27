@@ -1,6 +1,12 @@
 package presentation
 
-import "github.com/Zubrium/core/v3/presentation/config"
+import (
+	"github.com/Zubrium/core/v3/presentation/config"
+)
+
+type ShardingConfig = config.ShardingConfig
+type ShardConfig = config.ShardConfig
+type PartitionAssignment = config.PartitionAssignment
 
 type RuntimeConfig = config.RuntimeConfig
 type DatabaseConfig = config.DatabaseConfig

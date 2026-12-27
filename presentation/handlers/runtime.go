@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/v3/application/routing"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zubrium/core/v3/presentation/bootstrap"
@@ -24,6 +26,8 @@ import (
 )
 
 type Runtime struct {
+	directory       *routing.Directory
+	closeShards     func() error
 	telemetry       telemetry.Observer
 	resources       *resource.Manager
 	writerResources *resource.Manager
@@ -50,6 +54,7 @@ type Runtime struct {
 	errors                     chan error
 	closeMu                    sync.Mutex
 	closed                     bool
+	databaseClosed             atomic.Bool
 	moduleDataMu               sync.Mutex
 	moduleData                 map[string]struct{}
 	moduleDataLimits           ModuleDataLimits
@@ -112,12 +117,20 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 		}
 		r.objects = nil
 	}
+	if r.closeShards != nil {
+		if err := r.closeShards(); err != nil {
+			return fmt.Errorf("close Core shards: %w", err)
+		}
+		r.closeShards = nil
+	}
 	r.resources.Close()
 	r.writerResources.Close()
-	if err := r.database.Close(); err != nil {
-		return fmt.Errorf("close Core database: %w", err)
+	if !r.databaseClosed.Load() {
+		if err := r.database.Close(); err != nil {
+			return fmt.Errorf("close Core database: %w", err)
+		}
+		r.databaseClosed.Store(true)
 	}
-	r.database = nil
 
 	r.watch = nil
 	for i := len(r.localLocks) - 1; i >= 0; i-- {
@@ -140,7 +153,7 @@ func (r *Runtime) coordinatorShutdownDuration() time.Duration {
 }
 
 func (r *Runtime) valid() error {
-	if r == nil || r.database == nil {
+	if r == nil || r.database == nil || r.databaseClosed.Load() {
 		return errors.New("invalid core runtime")
 	}
 	return nil

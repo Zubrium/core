@@ -96,3 +96,9 @@ func (c PlacementCatalog) Move(ctx context.Context, module, ns string, expected 
 	}
 	return nil
 }
+
+func (c PlacementCatalog) Configured(ctx context.Context) (bool, error) {
+	var n int
+	err := c.Pool.QueryRow(ctx, `SELECT count(*) FROM coordination.placements`).Scan(&n)
+	return n > 0, err
+}

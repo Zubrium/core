@@ -41,6 +41,7 @@ type ResourceConfig = resource.Config
 type ResourceLane = resource.Lane
 
 type RuntimeConfig struct {
+	Sharding                 *ShardingConfig
 	Telemetry                TelemetryObserver
 	Resources                ResourceConfig
 	Database                 DatabaseConfig
@@ -108,6 +109,9 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	if err := cfg.validateShards(); err != nil {
+		return err
+	}
 	manager, resourceErr := resource.New(cfg.Resources)
 	if resourceErr != nil {
 		return resourceErr

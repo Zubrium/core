@@ -37,3 +37,13 @@ type Catalog interface {
 	// Move records a decision after the old owner has been fenced by the workflow.
 	Move(ctx context.Context, module, namespace string, expected int64, partition uint32, source, target string) error
 }
+
+func ValidShardID(id string) bool { return shardID.MatchString(id) }
+
+type Assignment struct {
+	ModuleID      string
+	Namespace     string
+	Policy        Placement
+	InitialOwners []string
+	Initialize    bool
+}

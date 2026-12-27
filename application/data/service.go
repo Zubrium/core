@@ -100,6 +100,7 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
+	routed    domainengine.Repository
 	placement Placement
 	scopes    map[string]struct{}
 	fields    map[string]SelectorField
@@ -127,6 +128,31 @@ func NewStore(repository, ephemeral domainengine.Repository, descriptor ModuleDa
 		return nil, err
 	}
 	return &Store{moduleID: descriptor.ModuleID, namespaces: namespaces, repository: repository, ephemeral: ephemeral, limits: limits}, nil
+}
+
+// NewRuntimeStore binds every durable namespace before the capability is issued.
+func NewRuntimeStore(directory *routing.Directory, repo, memory domainengine.Repository, d ModuleDataDescriptor, limits ModuleDataLimits) (*Store, error) {
+	s, err := NewStore(repo, memory, d, limits)
+	if err != nil {
+		return nil, err
+	}
+	for name, ns := range s.namespaces {
+		if ns.mode != StoragePersistent {
+			continue
+		}
+		if directory == nil {
+			if ns.placement.Partitions != 1 {
+				return nil, routing.ErrPlacement
+			}
+			continue
+		}
+		ns.routed, err = directory.Lookup(d.ModuleID, name, ns.placement)
+		if err != nil {
+			return nil, err
+		}
+		s.namespaces[name] = ns
+	}
+	return s, nil
 }
 
 func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits ModuleDataLimits) (map[string]moduleDataNamespace, error) {
@@ -230,6 +256,9 @@ func (s *Store) repo(namespace string) domainengine.Repository {
 	case StorageEphemeral:
 		return s.ephemeral
 	case StoragePersistent:
+		if r := s.namespaces[namespace].routed; r != nil {
+			return r
+		}
 		return s.repository
 	default:
 		return nil

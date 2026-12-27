@@ -86,7 +86,7 @@ func (r *Runtime) registerDataModule(descriptor ModuleDataDescriptor) (*ModuleDa
 	if _, exists := r.moduleData[descriptor.ModuleID]; exists {
 		return nil, ErrModuleDataCapabilityIssued
 	}
-	store, err := appengine.NewStore(r.moduleDataRepository, r.moduleDataMemory, descriptor, r.moduleDataLimits)
+	store, err := appengine.NewRuntimeStore(r.directory, r.moduleDataRepository, r.moduleDataMemory, descriptor, r.moduleDataLimits)
 	if err != nil {
 		return nil, err
 	}

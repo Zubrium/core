@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Zubrium/core/v3/application/routing"
 	"path/filepath"
 
 	appcache "github.com/Zubrium/core/v3/application/cache"
@@ -25,6 +26,8 @@ import (
 // Dependencies contains resources whose ownership passes to the runtime
 // only after every startup step has succeeded.
 type Dependencies struct {
+	Directory       *routing.Directory
+	CloseShards     func() error
 	Resources       *resource.Manager
 	WriterResources *resource.Manager
 	Database        db.Pool
@@ -85,7 +88,16 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			return nil, "", fmt.Errorf("recover local object store: %w", err)
 		}
 	}
-	conn, err := openDatabase(ctx, cfg)
+	existingSQLite := cfg.Sharding != nil
+	if cfg.Sharding != nil {
+		for _, assignment := range cfg.Sharding.Assignments {
+			if assignment.Initialize {
+				existingSQLite = false
+				break
+			}
+		}
+	}
+	conn, err := openDatabase(ctx, cfg, existingSQLite)
 	if err != nil {
 		return nil, "", err
 	}
@@ -113,6 +125,15 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			resources.Close()
 			writerResources.Close()
 			_ = database.Close()
+		}
+	}()
+	directory, closeShards, err := openShards(ctx, cfg, database, resources)
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() {
+		if failed && closeShards != nil {
+			_ = closeShards()
 		}
 	}()
 	identities, err := appidentity.NewService(repositories.IdentityRepository{Pool: database})
@@ -195,6 +216,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	objectStoreStarted = true
 	started = true
 	return &Dependencies{
+		Directory: directory, CloseShards: closeShards,
 		Resources:       resources,
 		WriterResources: writerResources,
 		Database:        database,

@@ -29,3 +29,12 @@ The pinned Atlas library validated all three history checksums. The schema proje
 - GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(TwoPhysicalSQLiteShards|SQLiteFilesystemRuntimeAcceptanceSurvivesRestart|ModuleDataModesSQLite|PlacementCatalogSQLite)$' passed 4/4. The two-shard test read the SQLite catalog on both starts. Concurrent moves against generation 1 produced one success and one conflict. Corrupt manifests were rejected.
 - GOFLAGS=-race python3 tests/run.py unit --verbose --run '^TestOpenRejectsUnsupportedMigrationVersionAndChecksum$' passed 3/3 subcases including the old format marker. This test changes the marker on an isolated fresh database. It does not test offline transfer from an actual v2 deployment.
 - Removed the run directory /tmp/zb-v3-8753289-catalog. No external servers used. Catalog CAS is not a data-plane write fence.
+
+## Runtime directory on a061336 plus startup integration
+
+The MariaDB load fixture used a fixed inventory of 22 tables. Run 52188045590 failed both MariaDB profiles. After replacing the constant with the verified Atlas inventory and schema seal, [run 52188508059](https://github.com/Zubrium/core/actions/runs/52188508059) passed 6/6 storage jobs. This result predates the runtime directory.
+
+- GOFLAGS=-race python3 tests/run.py unit --verbose passed 233/233 after fixing a facade import. python3 tests/run.py lint and go build ./... exited 0.
+- GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(RuntimeShardDirectory|TwoPhysicalSQLiteShards|PlacementCatalogSQLite|SQLiteFilesystemRuntimeAcceptanceSurvivesRestart|ModuleDataModesSQLite)$' passed 5/5 after fixing duplicate Close. Removed /tmp/zb-v3-a061336-runtime.
+- TestRuntimeShardDirectory uses one Runtime, two files, the SQL catalog and Data().RegisterDataModule. Covers failed second open, incompatible descriptor, physical isolation, four concurrent shutdown calls and one repeated call, restart with reversed initial owners, refusal to bypass the catalog, missing file and unknown owner. TestTwoPhysicalSQLiteShards independently tests merged reads and an unavailable pool with an injected snapshot.
+- Dynamic moves, replacement with a different valid database, inter-process fencing and multi-server pool startup remain unverified.

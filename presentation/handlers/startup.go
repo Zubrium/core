@@ -11,6 +11,7 @@ import (
 func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *Runtime {
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
+		directory: deps.Directory, closeShards: deps.CloseShards,
 		resources:       deps.Resources,
 		writerResources: deps.WriterResources,
 		database:        deps.Database,

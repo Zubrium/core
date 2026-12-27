@@ -20,7 +20,7 @@ type connection struct {
 	writer *sqliteadapter.SQLiteDatabase
 }
 
-func openDatabase(ctx context.Context, cfg config.RuntimeConfig) (*connection, error) {
+func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite bool) (*connection, error) {
 	batchSize, window := cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow
 	switch cfg.Database.Type {
 	case config.DatabaseTypePostgres:
@@ -49,7 +49,11 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig) (*connection, e
 			pgadapter.WatchCacheInvalidations(ctx, pool, reset, deliver, report)
 		}}, nil
 	case config.DatabaseTypeSQLite:
-		database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{
+		open := sqliteadapter.OpenSQLite
+		if existingSQLite {
+			open = sqliteadapter.OpenExistingSQLite
+		}
+		database, err := open(ctx, sqliteadapter.SQLiteConfig{
 			Path: cfg.Database.SQLitePath, MaxConnections: int(cfg.Database.MaxConnections), BusyTimeout: cfg.Database.SQLiteBusyTimeout,
 		})
 		if err != nil {
