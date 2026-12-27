@@ -277,6 +277,9 @@ def main():
                                             line.split()[1] for line in meminfo if line.startswith("MemAvailable:"))) * 1024
                                     except (OSError, ValueError, StopIteration):
                                         pass
+                                usage = capacity.single_process_usage(server.pid)
+                                if usage is not None:
+                                    data["harness_rss_bytes"] = usage[1]
                                 output.write(json.dumps(data, sort_keys=True) + "\n")
                                 output.flush()
                                 sample_stop.wait(2)
@@ -379,6 +382,8 @@ def main():
                             kinds.append("mariadb-outage")
                         if args.backend.endswith(("-s3mock", "-minio")):
                             kinds.append("s3-outage")
+                        if args.backend.endswith("-minio"):
+                            kinds.append("s3-delay")
                         for kind in kinds:
                             request(info, "/fault/" + kind, "POST", timeout=70)
                             for operation in ("module-read", "file-read", "file-write", "workflow"):

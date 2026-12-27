@@ -587,6 +587,8 @@ func (f *Fixture) Snapshot() map[string]any {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	samples := []metrics.Sample{{Name: "/cpu/classes/user:cpu-seconds"}, {Name: "/cpu/classes/gc/total:cpu-seconds"}}
+	wait := []metrics.Sample{{Name: "/sync/mutex/wait/total:seconds"}}
+	metrics.Read(wait)
 	metrics.Read(samples)
 	cpu := map[string]float64{}
 	for _, sample := range samples {
@@ -607,6 +609,7 @@ func (f *Fixture) Snapshot() map[string]any {
 		}
 	}
 	result := map[string]any{"time": time.Now().UTC(), "heap_bytes": mem.HeapAlloc, "sys_bytes": mem.Sys,
+		"gc_cycles": mem.NumGC, "gc_pause_ns": mem.PauseTotalNs, "mutex_wait_seconds": wait[0].Value.Float64(),
 		"goroutines": runtime.NumGoroutine(), "go_cpu_seconds": cpu, "process_cpu_seconds": processCPU(), "cache": cache,
 		"workflow_submitted": f.submitted.Load(), "workflow_completed": f.completed.Load(),
 		"workflow_running": f.running.Load(), "runtime_errors": f.failures.Load(), "coordinator_fatal": f.fatalEvents.Load(),
@@ -704,18 +707,27 @@ func (f *Fixture) Fault(ctx context.Context, kind string) error {
 			return err
 		}
 		return f.store.Delete(ctx, key, row.Revision)
-	case "s3-outage":
+	case "s3-outage", "s3-delay":
 		if f.s3Fault == nil {
 			return errors.New("S3 fault proxy not enabled")
 		}
 		id := uuid.NewString()
-		f.s3Fault.blocked.Store(true)
-		_, blocked := f.createFile(ctx, id)
-		f.s3Fault.blocked.Store(false)
-		if blocked == nil {
-			return errors.New("S3 write unexpectedly succeeded during outage")
+		if kind == "s3-outage" {
+			f.s3Fault.blocked.Store(true)
+			_, blocked := f.createFile(ctx, id)
+			f.s3Fault.blocked.Store(false)
+			if blocked == nil {
+				return errors.New("S3 write unexpectedly succeeded during outage")
+			}
 		}
+		delayed := f.s3Fault.delayed.Load()
+		f.s3Fault.slow.Store(kind == "s3-delay")
+		start := time.Now()
 		fileID, err := f.createFile(ctx, id)
+		f.s3Fault.slow.Store(false)
+		if err == nil && kind == "s3-delay" && (time.Since(start) < putDelay || f.s3Fault.delayed.Load() == delayed) {
+			return errors.New("S3 write did not exercise delayed PUT")
+		}
 		if err != nil {
 			return err
 		}

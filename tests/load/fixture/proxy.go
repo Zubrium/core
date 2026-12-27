@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type faultProxy struct {
@@ -104,7 +105,11 @@ func (p *faultProxy) close() {
 	_ = p.listener.Close()
 }
 
+const putDelay = 150 * time.Millisecond
+
 type s3FaultProxy struct {
+	slow    atomic.Bool
+	delayed atomic.Uint64
 	server  *httptest.Server
 	blocked atomic.Bool
 }
@@ -120,6 +125,14 @@ func newS3FaultProxy(raw string) (*s3FaultProxy, error) {
 		if p.blocked.Load() {
 			http.Error(w, "disposable S3 outage", http.StatusServiceUnavailable)
 			return
+		}
+		if r.Method == http.MethodPut && p.slow.Load() {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(putDelay):
+				p.delayed.Add(1)
+			}
 		}
 		proxy.ServeHTTP(w, r)
 	}))
