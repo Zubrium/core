@@ -43,3 +43,19 @@ func TestReplayAfterLostAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplayRejectsCorruptCommittedPrefix(t *testing.T) {
+	p := &replayProbe{cursor: 2}
+	for _, changes := range [][]topology.Change{
+		{{Sequence: 1, Key: "a", Record: []byte("{")}},
+		{{Sequence: 1, Key: "a", Deleted: true}, {Sequence: 1, Key: "a", Deleted: true}},
+		{{Sequence: 2, Key: "a", Deleted: true}, {Sequence: 1, Key: "a", Deleted: true}},
+	} {
+		if _, err := Replay(t.Context(), p, "move", changes); !errors.Is(err, topology.ErrJournal) {
+			t.Fatal(err)
+		}
+	}
+	if p.calls != 0 {
+		t.Fatal("corrupt batch reached store")
+	}
+}

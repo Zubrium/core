@@ -25,6 +25,16 @@ func Replay(ctx context.Context, store ReplayStore, migrationID string, changes 
 	if cursor < 0 {
 		return cursor, topology.ErrJournal
 	}
+	// Validate the entire supplied batch, including previously committed entries.
+	// Otherwise a malformed prefix could be silently accepted on retry.
+	if len(changes) > 0 {
+		if changes[0].Sequence <= 0 {
+			return cursor, topology.ErrJournal
+		}
+		if _, err := topology.ValidateChanges(changes[0].Sequence-1, changes); err != nil {
+			return cursor, err
+		}
+	}
 	start := 0
 	for start < len(changes) && changes[start].Sequence <= cursor {
 		start++
