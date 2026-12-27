@@ -47,7 +47,17 @@ func OpenDirectory(ctx context.Context, catalog topology.Catalog, assignments []
 		if !m.Valid() || m.Policy != a.Policy {
 			return nil, ErrPlacement
 		}
-		snapshot, err := NewSnapshot(a.ModuleID, a.Namespace, uint64(m.Generation), m.Policy, m.Owners, stores)
+		bound := make(map[string]data.Repository, len(stores))
+		for id, store := range stores {
+			if binder, ok := store.(interface {
+				BindPlacement(string, string, int64) data.Repository
+			}); ok {
+				bound[id] = binder.BindPlacement(a.ModuleID, a.Namespace, m.Generation)
+			} else {
+				bound[id] = store
+			}
+		}
+		snapshot, err := NewSnapshot(a.ModuleID, a.Namespace, uint64(m.Generation), m.Policy, m.Owners, bound)
 		if err != nil {
 			return nil, err
 		}

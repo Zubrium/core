@@ -25,7 +25,7 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 		}
 		return nil, nil, nil
 	}
-	stores := map[string]data.Repository{cfg.Sharding.SystemID: repositories.ModuleDataRepository{Pool: system}}
+	stores := map[string]data.Repository{cfg.Sharding.SystemID: repositories.ColocatedRepository{ModuleDataRepository: repositories.ModuleDataRepository{Pool: system}}}
 	var release []func() error
 	closeAll := func() error {
 		var result error
