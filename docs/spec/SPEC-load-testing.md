@@ -67,3 +67,9 @@ For MinIO also inject 150 ms latency before forwarding PUT requests. Require
 a delayed successful write, replay with the same ID at normal speed and
 the usual post-fault probes. On Linux sample the fixture process RSS
 independently of the generator, alongside Go GC and mutex wait counters.
+
+Following the last capacity stage (including a controlled overload abort),
+allow five seconds to drain, then verify the seed record, seed file, same-key
+replay and a new workflow without restarting Core. Preserve failed load stages
+as failures regardless of the recovery result. Missing or failed recovery
+checks cannot pass the capacity run.
