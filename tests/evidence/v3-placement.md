@@ -38,3 +38,7 @@ The MariaDB load fixture used a fixed inventory of 22 tables. Run 52188045590 fa
 - GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(RuntimeShardDirectory|TwoPhysicalSQLiteShards|PlacementCatalogSQLite|SQLiteFilesystemRuntimeAcceptanceSurvivesRestart|ModuleDataModesSQLite)$' passed 5/5 after fixing duplicate Close. Removed /tmp/zb-v3-a061336-runtime.
 - TestRuntimeShardDirectory uses one Runtime, two files, the SQL catalog and Data().RegisterDataModule. Covers failed second open, incompatible descriptor, physical isolation, four concurrent shutdown calls and one repeated call, restart with reversed initial owners, refusal to bypass the catalog, missing file and unknown owner. TestTwoPhysicalSQLiteShards independently tests merged reads and an unavailable pool with an injected snapshot.
 - Dynamic moves, replacement with a different valid database, inter-process fencing and multi-server pool startup remain unverified.
+
+## Ownership move safety on 0ae0f22
+
+The earlier catalog CAS test did not establish safe ownership transfer. Existing Runtime snapshots retain the original owner and write transactions do not check a local fencing generation. Changing the catalog alone could admit writes on the old shard after ownership changes. Move now returns ErrMoveUnavailable and leaves the map unchanged. `python3 tests/run.py e2e --run '^TestPlacementCatalogSQLite$'` passed on SQLite. Transactional fencing, data transfer, recovery and re-enabling moves remain outstanding.
