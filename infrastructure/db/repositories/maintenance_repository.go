@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/maintenance"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	"github.com/Zubrium/core/v3/domain/maintenance"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 )
 
 type MaintenanceRepository struct {

@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	d "github.com/Zubrium/core/v2/domain/data"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	d "github.com/Zubrium/core/v3/domain/data"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -72,7 +72,7 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 		t.Fatal("backend must be sqlite or postgres")
 	}
 	ctx := context.Background()
-	rt, _, err := Start(ctx, cfg)
+	rt, _, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

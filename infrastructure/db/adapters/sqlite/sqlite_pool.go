@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Zubrium/core/v2/application/resource"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	"github.com/Zubrium/core/v3/application/resource"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	"gorm.io/gorm"
 	modernsqlite "modernc.org/sqlite"
 )

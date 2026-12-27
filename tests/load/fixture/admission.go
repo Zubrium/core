@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	core "github.com/Zubrium/core/v2/presentation"
+	core "github.com/Zubrium/core/v3/presentation"
 )
 
 // Keep admission measurements independent of cache labels and do not block

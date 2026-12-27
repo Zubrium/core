@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io"
 
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
 )
 
 const MaxPutObjectBytes int64 = 5_000_000_000

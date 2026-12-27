@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 )
 
 func TestSQLiteRejectsForeignFormatWithoutChangingData(t *testing.T) {

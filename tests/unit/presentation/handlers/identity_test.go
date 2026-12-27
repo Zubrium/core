@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/domain/access"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
 func TestIdentityFacadeRejectsUninitializedRuntime(t *testing.T) {

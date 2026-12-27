@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	corecache "github.com/Zubrium/core/v2/infrastructure/cache"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	corecache "github.com/Zubrium/core/v3/infrastructure/cache"
 )
 
 const (

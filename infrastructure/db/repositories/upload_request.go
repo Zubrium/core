@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	storage "github.com/Zubrium/core/v2/domain/files"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	storage "github.com/Zubrium/core/v3/domain/files"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
 

@@ -6,20 +6,20 @@ import (
 	"fmt"
 	"path/filepath"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	appidentity "github.com/Zubrium/core/v2/application/identity"
-	appmaintenance "github.com/Zubrium/core/v2/application/maintenance"
-	"github.com/Zubrium/core/v2/application/resource"
-	"github.com/Zubrium/core/v2/application/storage"
-	"github.com/Zubrium/core/v2/domain/data"
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/ephemeral"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	"github.com/Zubrium/core/v2/infrastructure/identity"
-	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
-	s3store "github.com/Zubrium/core/v2/infrastructure/storage/s3"
-	"github.com/Zubrium/core/v2/presentation/config"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	appidentity "github.com/Zubrium/core/v3/application/identity"
+	appmaintenance "github.com/Zubrium/core/v3/application/maintenance"
+	"github.com/Zubrium/core/v3/application/resource"
+	"github.com/Zubrium/core/v3/application/storage"
+	"github.com/Zubrium/core/v3/domain/data"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/ephemeral"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	"github.com/Zubrium/core/v3/infrastructure/identity"
+	"github.com/Zubrium/core/v3/infrastructure/storage/lock"
+	s3store "github.com/Zubrium/core/v3/infrastructure/storage/s3"
+	"github.com/Zubrium/core/v3/presentation/config"
 )
 
 // Dependencies contains resources whose ownership passes to the runtime
@@ -213,4 +213,13 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 		Warmup:               warmup,
 		LocalLocks:           localLocks,
 	}, secret, nil
+}
+
+// Start transfers prepared resources to the runtime only on successful initialization.
+func Start[T any](ctx context.Context, cfg config.RuntimeConfig, attach func(config.RuntimeConfig, *Dependencies) *T) (*T, string, error) {
+	deps, secret, err := Prepare(ctx, cfg)
+	if err != nil {
+		return nil, "", err
+	}
+	return attach(cfg, deps), secret, nil
 }

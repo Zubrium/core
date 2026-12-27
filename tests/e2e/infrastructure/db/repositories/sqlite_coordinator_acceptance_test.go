@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/coordination"
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
+	"github.com/Zubrium/core/v3/domain/coordination"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
 	"github.com/google/uuid"
 )
 

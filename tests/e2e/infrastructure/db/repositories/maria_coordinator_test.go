@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
 )
 
 func TestDisposableMariaCoordinatorPrototype(t *testing.T) {

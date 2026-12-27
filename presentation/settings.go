@@ -1,6 +1,6 @@
 package presentation
 
-import "github.com/Zubrium/core/v2/presentation/config"
+import "github.com/Zubrium/core/v3/presentation/config"
 
 type RuntimeConfig = config.RuntimeConfig
 type DatabaseConfig = config.DatabaseConfig

@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 
-	appidentity "github.com/Zubrium/core/v2/application/identity"
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	"github.com/Zubrium/core/v2/presentation/config"
+	appidentity "github.com/Zubrium/core/v3/application/identity"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	"github.com/Zubrium/core/v3/presentation/config"
 )
 
 // RecoverBootstrap is an operator-only recovery utility. It assumes the fresh

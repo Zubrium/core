@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
-	streams "github.com/Zubrium/core/v2/infrastructure/storage"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	streams "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/google/uuid"
 )
 

@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strconv"
 
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"

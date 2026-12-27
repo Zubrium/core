@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"github.com/google/uuid"
 )
 

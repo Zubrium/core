@@ -7,7 +7,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v3/domain/access"
 )
 
 var (

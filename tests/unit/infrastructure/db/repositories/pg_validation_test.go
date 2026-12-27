@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	"github.com/Zubrium/core/v3/domain/access"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/google/uuid"
 )
 

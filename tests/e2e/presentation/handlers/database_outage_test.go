@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -137,7 +137,7 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 	cfg := localStorageRuntimeConfig("", hostconfig.ObjectStoreConfig{Type: "fs", Directory: objects})
 	cfg.Database = hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: runtime.String(), MaxConnections: 8, ConnectTimeout: time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute, HealthInterval: 30 * time.Second}
 	cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration.String(), os.Getenv("TEST_ATLAS_BINARY"), 20*time.Second
-	rt, secret, err := Start(ctx, cfg)
+	rt, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal("start:", err)
 	}

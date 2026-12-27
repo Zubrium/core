@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	appengine "github.com/Zubrium/core/v2/application/data"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	appengine "github.com/Zubrium/core/v3/application/data"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

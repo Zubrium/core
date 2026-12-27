@@ -5,11 +5,11 @@ import (
 	"errors"
 	"io"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/domain/files"
-	"github.com/Zubrium/core/v2/infrastructure/cache"
-	"github.com/Zubrium/core/v2/presentation/config"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/files"
+	"github.com/Zubrium/core/v3/infrastructure/cache"
+	"github.com/Zubrium/core/v3/presentation/config"
 )
 
 // CacheStoreConfig is the single production wiring point for Core's bounded

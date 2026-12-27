@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

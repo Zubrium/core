@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
 	"github.com/google/uuid"
 )
 

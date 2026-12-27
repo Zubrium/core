@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
+	appcache "github.com/Zubrium/core/v3/application/cache"
 )
 
 func TestCoreCacheScenario(t *testing.T) {

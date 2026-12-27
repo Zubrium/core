@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	appidentity "github.com/Zubrium/core/v2/application/identity"
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/infrastructure/identity"
+	appidentity "github.com/Zubrium/core/v3/application/identity"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/infrastructure/identity"
 )
 
 // Session stores only an authentication digest and deliberately formats as redacted.

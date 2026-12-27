@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"sort"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	"github.com/Zubrium/core/v2/domain/access"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	"github.com/Zubrium/core/v3/domain/access"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
 

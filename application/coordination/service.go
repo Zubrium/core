@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Zubrium/core/v2/domain/telemetry"
+	"github.com/Zubrium/core/v3/domain/telemetry"
 	"sync"
 	"time"
 )

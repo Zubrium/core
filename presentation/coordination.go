@@ -1,7 +1,7 @@
 package presentation
 
 import (
-	"github.com/Zubrium/core/v2/presentation/handlers"
+	"github.com/Zubrium/core/v3/presentation/handlers"
 )
 
 var ErrCoordinatorConflict = handlers.ErrCoordinatorConflict

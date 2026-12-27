@@ -3,7 +3,7 @@ package handlers
 import (
 	"context"
 
-	"github.com/Zubrium/core/v2/domain/access"
+	"github.com/Zubrium/core/v3/domain/access"
 )
 
 var ErrSessionCapacity = access.ErrSessionCapacity

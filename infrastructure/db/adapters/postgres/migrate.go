@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"ariga.io/atlas/sql/migrate"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

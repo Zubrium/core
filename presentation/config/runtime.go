@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"time"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	appengine "github.com/Zubrium/core/v2/application/data"
-	"github.com/Zubrium/core/v2/application/resource"
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/domain/telemetry"
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	objectstorage "github.com/Zubrium/core/v2/infrastructure/storage"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	appengine "github.com/Zubrium/core/v3/application/data"
+	"github.com/Zubrium/core/v3/application/resource"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/telemetry"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	objectstorage "github.com/Zubrium/core/v3/infrastructure/storage"
 )
 
 // ResourceConfig and ResourceLane configure the shared SQL admission budget.

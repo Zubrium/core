@@ -8,11 +8,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	appstorage "github.com/Zubrium/core/v2/application/storage"
-	"github.com/Zubrium/core/v2/domain/access"
-	storage "github.com/Zubrium/core/v2/domain/files"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	appstorage "github.com/Zubrium/core/v3/application/storage"
+	"github.com/Zubrium/core/v3/domain/access"
+	storage "github.com/Zubrium/core/v3/domain/files"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
 

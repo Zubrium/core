@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
-	"github.com/Zubrium/core/v2/domain/telemetry"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
+	"github.com/Zubrium/core/v3/domain/telemetry"
 	"github.com/google/uuid"
 )
 

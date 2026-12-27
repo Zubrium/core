@@ -15,7 +15,7 @@ def overlay(root, scratch):
         target = scratch / original.name
         if target.exists() or source.count("import (") != 1:
             raise ValueError(f"{relative}: invalid overlay destination or imports")
-        target.write_text(source.replace("import (", 'import (\n "github.com/Zubrium/core/v2/tests/load/timing"'))
+        target.write_text(source.replace("import (", 'import (\n "github.com/Zubrium/core/v3/tests/load/timing"'))
         mapping[str(original)] = str(target)
 
     def deferred(site, timer):

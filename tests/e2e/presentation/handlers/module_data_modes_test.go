@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -75,7 +75,7 @@ func exerciseModuleDataModes(t *testing.T, cfg hostconfig.RuntimeConfig) {
 	t.Helper()
 	cfg.ModuleData.MaxPageBytes = 8 << 20
 	ctx := context.Background()
-	rt, secret, err := Start(ctx, cfg)
+	rt, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func exerciseModuleDataModes(t *testing.T, cfg hostconfig.RuntimeConfig) {
 	}
 	rt = nil
 	cfg.BootstrapSecret = secret
-	rt, _, err = Start(ctx, cfg)
+	rt, _, err = startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

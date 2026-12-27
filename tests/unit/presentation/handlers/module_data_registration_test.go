@@ -5,9 +5,9 @@ package handlers
 import (
 	"testing"
 
-	"github.com/Zubrium/core/v2/domain/data"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	"github.com/Zubrium/core/v2/infrastructure/db/ephemeral"
+	"github.com/Zubrium/core/v3/domain/data"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	"github.com/Zubrium/core/v3/infrastructure/db/ephemeral"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
-	"github.com/Zubrium/core/v2/domain/access"
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	"github.com/Zubrium/core/v3/domain/access"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
 )
 
 // Access contracts are stable Core API values. Their implementation remains

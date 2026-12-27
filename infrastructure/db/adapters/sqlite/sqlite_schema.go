@@ -15,7 +15,7 @@ import (
 
 	atlasmigrate "ariga.io/atlas/sql/migrate"
 	atlassqlite "ariga.io/atlas/sql/sqlite"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 )
 
 var expectedTables = []string{

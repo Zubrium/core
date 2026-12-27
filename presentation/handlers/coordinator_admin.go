@@ -3,8 +3,8 @@ package handlers
 import (
 	"context"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	"github.com/Zubrium/core/v2/domain/access"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	"github.com/Zubrium/core/v3/domain/access"
 )
 
 // CoordinatorAuthorizationCapability authenticates one Core principal and

@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	streams "github.com/Zubrium/core/v2/infrastructure/storage"
+	streams "github.com/Zubrium/core/v3/infrastructure/storage"
 )
 
 func TestRejectsIncompleteOrUnsafeConfiguration(t *testing.T) {

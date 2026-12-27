@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
 

@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Zubrium/core/v2/domain/storage"
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
-	s3store "github.com/Zubrium/core/v2/infrastructure/storage/s3"
+	"github.com/Zubrium/core/v3/domain/storage"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
+	s3store "github.com/Zubrium/core/v3/infrastructure/storage/s3"
 )
 
 type Type string

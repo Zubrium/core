@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/application/resource"
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/application/resource"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 	"github.com/google/uuid"
 )
 
@@ -36,7 +36,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 	config := localStorageRuntimeConfig(filepath.Join(dbDir, "core.db"), hostconfig.ObjectStoreConfig{Type: "fs", Directory: objectDir})
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	runtime, secret, err := Start(ctx, config)
+	runtime, secret, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 	}
 	closed = true
 	config.BootstrapSecret = secret
-	restarted, _, err := Start(ctx, config)
+	restarted, _, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatal(err)
 	}

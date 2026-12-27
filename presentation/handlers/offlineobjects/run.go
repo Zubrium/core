@@ -16,12 +16,12 @@ import (
 	"syscall"
 	"time"
 
-	appstorage "github.com/Zubrium/core/v2/application/storage"
-	"github.com/Zubrium/core/v2/domain/storage"
-	"github.com/Zubrium/core/v2/infrastructure/db/transfer"
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
-	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
-	s3store "github.com/Zubrium/core/v2/infrastructure/storage/s3"
+	appstorage "github.com/Zubrium/core/v3/application/storage"
+	"github.com/Zubrium/core/v3/domain/storage"
+	"github.com/Zubrium/core/v3/infrastructure/db/transfer"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
+	"github.com/Zubrium/core/v3/infrastructure/storage/lock"
+	s3store "github.com/Zubrium/core/v3/infrastructure/storage/s3"
 )
 
 type endpoint struct {

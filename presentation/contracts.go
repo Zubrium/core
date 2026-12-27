@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Zubrium/core/v2/presentation/handlers"
+	"github.com/Zubrium/core/v3/presentation/handlers"
 )
 
 type AccessAction = handlers.AccessAction

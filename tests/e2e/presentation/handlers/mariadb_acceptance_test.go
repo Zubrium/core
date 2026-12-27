@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/domain/access"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 	"github.com/google/uuid"
 )
 
@@ -39,7 +39,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 	cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migrationURL, atlas, 20*time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	rt, secret, err := Start(ctx, cfg)
+	rt, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.BootstrapSecret = secret
-	rt, _, err = Start(ctx, cfg)
+	rt, _, err = startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 				defer cancel()
-				rt, bootstrap, err := Start(ctx, cfg)
+				rt, bootstrap, err := startTestRuntime(ctx, cfg)
 				if err != nil {
 					t.Fatalf("start: %v", err)
 				}
@@ -193,7 +193,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				cfg.BootstrapSecret = bootstrap
-				rt, _, err = Start(ctx, cfg)
+				rt, _, err = startTestRuntime(ctx, cfg)
 				if err != nil {
 					t.Fatalf("restart: %v", err)
 				}

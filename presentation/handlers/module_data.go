@@ -3,8 +3,8 @@ package handlers
 import (
 	"errors"
 
-	appengine "github.com/Zubrium/core/v2/application/data"
-	"github.com/Zubrium/core/v2/domain/data"
+	appengine "github.com/Zubrium/core/v3/application/data"
+	"github.com/Zubrium/core/v3/domain/data"
 )
 
 var (

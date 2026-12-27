@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	"github.com/Zubrium/core/v2/domain/access"
-	corecache "github.com/Zubrium/core/v2/infrastructure/cache"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	"github.com/Zubrium/core/v3/domain/access"
+	corecache "github.com/Zubrium/core/v3/infrastructure/cache"
 )
 
 type readCacheEpoch struct {

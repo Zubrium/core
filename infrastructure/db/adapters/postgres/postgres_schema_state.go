@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

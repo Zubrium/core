@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	d "github.com/Zubrium/core/v2/domain/data"
+	d "github.com/Zubrium/core/v3/domain/data"
 )
 
 func TestEphemeralMassExpiryUnderCapacity(t *testing.T) {

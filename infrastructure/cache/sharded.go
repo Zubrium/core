@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
+	appcache "github.com/Zubrium/core/v3/application/cache"
 )
 
 // ErrCoalesceTimeout is returned to a waiter that exceeds the configured

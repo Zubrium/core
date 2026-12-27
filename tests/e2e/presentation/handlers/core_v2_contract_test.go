@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
-	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
+	"github.com/Zubrium/core/v3/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -158,7 +158,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	cfg := newCoreV2TestConfig(t, dsn, migrationDSN, endpoint, bucket, accessKey, secretKey)
 	cfg.Database.URL = withApplicationName(t, cfg.Database.URL, "core-v2-primary")
-	first, managerSecret, err := Start(ctx, cfg)
+	first, managerSecret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +656,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	secondConfig := cfg
 	secondConfig.Database.URL = withApplicationName(t, cfg.Database.URL, "core-v2-secondary")
-	second, _, err := Start(ctx, secondConfig)
+	second, _, err := startTestRuntime(ctx, secondConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1342,7 +1342,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	setRuntimeConfigField(t, &withoutPrivate, "AccessGroups", map[string]access.Level{
 		"assets": access.LevelWrite, "features": access.LevelWrite, "restricted": access.LevelWrite, "content": access.LevelWrite,
 	})
-	third, _, err := Start(ctx, withoutPrivate)
+	third, _, err := startTestRuntime(ctx, withoutPrivate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1359,7 +1359,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := first.database.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM files.memberships WHERE object_id=$1 AND group_key='private')`, managerFile).Scan(&privateMembershipRetained); err != nil || !privateMembershipRetained {
 		t.Fatalf("removing a configured group deleted file membership: retained=%t err=%v", privateMembershipRetained, err)
 	}
-	fourth, _, err := Start(ctx, cfg)
+	fourth, _, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

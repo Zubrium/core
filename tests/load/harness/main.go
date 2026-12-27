@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Zubrium/core/v2/tests/load/fixture"
+	"github.com/Zubrium/core/v3/tests/load/fixture"
 )
 
 func main() {

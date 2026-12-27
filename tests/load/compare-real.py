@@ -80,7 +80,7 @@ def main():
         target = baseline / 'tests/load/compare-fixed'; target.mkdir()
         harness = (ROOT / 'tests/load/compare-fixed/main.go').read_text()
         old_module = (baseline / 'go.mod').read_text().splitlines()[0].split()[1]
-        (target / 'main.go').write_text(harness.replace('github.com/Zubrium/core/v2/', old_module + '/'))
+        (target / 'main.go').write_text(harness.replace('github.com/Zubrium/core/v3/', old_module + '/'))
         binaries = {}
         for version, source in (('old', baseline), ('new', ROOT)):
             binary, init = tmp / (version + '-bench'), tmp / (version + '-init')

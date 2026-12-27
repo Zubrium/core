@@ -11,9 +11,9 @@ import (
 
 	// InitializeOfflineDestination applies the Core Atlas baseline to a new,
 	// isolated destination without bootstrapping application data.
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
 )
 
 func InitializeOfflineDestination(ctx context.Context, endpoint OfflineEndpoint, atlas string, timeout, sqliteBusy time.Duration, confirmed bool) error {

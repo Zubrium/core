@@ -3,17 +3,12 @@ package handlers
 import (
 	"context"
 
-	"github.com/Zubrium/core/v2/presentation/bootstrap"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/presentation/bootstrap"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
-// Start verifies the private storage boundary, initializes a fresh Atlas schema
-// if necessary, and creates the bootstrap account only after migration succeeds.
-func Start(ctx context.Context, cfg hostconfig.RuntimeConfig) (*Runtime, string, error) {
-	deps, secret, err := bootstrap.Prepare(ctx, cfg)
-	if err != nil {
-		return nil, "", err
-	}
+// StartPrepared takes ownership of resources assembled by presentation.Start.
+func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *Runtime {
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
 		resources:       deps.Resources,
@@ -52,5 +47,5 @@ func Start(ctx context.Context, cfg hostconfig.RuntimeConfig) (*Runtime, string,
 	}
 	go r.maintain(workerCtx, cfg)
 	go r.listenInvalidations(workerCtx, cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow)
-	return r, secret, nil
+	return r
 }

@@ -4,15 +4,15 @@ package presentation
 import (
 	"context"
 
-	"github.com/Zubrium/core/v2/presentation/bootstrap"
-	"github.com/Zubrium/core/v2/presentation/config"
-	"github.com/Zubrium/core/v2/presentation/handlers"
+	"github.com/Zubrium/core/v3/presentation/bootstrap"
+	"github.com/Zubrium/core/v3/presentation/config"
+	"github.com/Zubrium/core/v3/presentation/handlers"
 )
 
 // Start verifies the private storage boundary, initializes a fresh Atlas schema
 // if necessary, and creates the bootstrap account only after migration succeeds.
 func Start(ctx context.Context, cfg RuntimeConfig) (*Runtime, string, error) {
-	return handlers.Start(ctx, cfg)
+	return bootstrap.Start(ctx, cfg, handlers.StartPrepared)
 }
 
 // RecoverBootstrap is an operator-only recovery utility. It assumes the fresh

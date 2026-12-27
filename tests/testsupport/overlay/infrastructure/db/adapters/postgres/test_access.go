@@ -3,7 +3,7 @@
 package postgres
 
 import (
-	"github.com/Zubrium/core/v2/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

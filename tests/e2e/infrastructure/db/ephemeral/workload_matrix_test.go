@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	d "github.com/Zubrium/core/v2/domain/data"
+	d "github.com/Zubrium/core/v3/domain/data"
 )
 
 // TestEphemeralWorkloadMatrix measures each operation separately on disposable memory.

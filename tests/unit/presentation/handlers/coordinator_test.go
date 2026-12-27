@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	"github.com/Zubrium/core/v3/domain/access"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

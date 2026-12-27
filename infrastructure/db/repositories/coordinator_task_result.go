@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/Zubrium/core/v2/domain/coordination"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	"github.com/Zubrium/core/v3/domain/coordination"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
 

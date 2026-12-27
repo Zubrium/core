@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"ariga.io/atlas/sql/migrate"
-	"github.com/Zubrium/core/v2"
+	"github.com/Zubrium/core/v3"
 )
 
 var migrationFiles = core.MigrationAssets()

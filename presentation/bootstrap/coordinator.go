@@ -1,11 +1,11 @@
 package bootstrap
 
 import (
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
-	"github.com/Zubrium/core/v2/domain/telemetry"
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	"github.com/Zubrium/core/v2/presentation/config"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	"github.com/Zubrium/core/v3/domain/telemetry"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	"github.com/Zubrium/core/v3/presentation/config"
 )
 
 func NewCoordinator(database db.Pool, cfg config.CoordinatorRuntimeConfig, observer telemetry.Observer) (*appcoord.Service, error) {

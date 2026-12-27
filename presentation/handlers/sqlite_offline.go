@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"time"
 
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
-	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
-	"github.com/Zubrium/core/v2/presentation/bootstrap"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
+	"github.com/Zubrium/core/v3/infrastructure/storage/lock"
+	"github.com/Zubrium/core/v3/presentation/bootstrap"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
 // BackupSQLiteDatabase creates an offline image through Core's public

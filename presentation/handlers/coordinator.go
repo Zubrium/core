@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
-	"github.com/Zubrium/core/v2/domain/telemetry"
-	"github.com/Zubrium/core/v2/presentation/bootstrap"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
+	"github.com/Zubrium/core/v3/domain/telemetry"
+	"github.com/Zubrium/core/v3/presentation/bootstrap"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
 var (

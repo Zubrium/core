@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/domain/files"
-	objects "github.com/Zubrium/core/v2/domain/storage"
-	"github.com/Zubrium/core/v2/infrastructure/db/repositories"
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/files"
+	objects "github.com/Zubrium/core/v3/domain/storage"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
 	"github.com/google/uuid"
 )
 

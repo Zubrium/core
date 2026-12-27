@@ -12,8 +12,8 @@ import (
 	"regexp"
 	"time"
 
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	mysqlDriver "github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	gormmysql "gorm.io/driver/mysql"

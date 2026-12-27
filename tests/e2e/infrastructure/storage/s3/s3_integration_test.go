@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
+	"github.com/Zubrium/core/v3/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 )
 

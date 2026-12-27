@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
-	streams "github.com/Zubrium/core/v2/infrastructure/storage"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	streams "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"

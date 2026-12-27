@@ -3,7 +3,7 @@ package handlers
 import (
 	"context"
 
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
 // Registry exposes only registration metadata to the composition root.

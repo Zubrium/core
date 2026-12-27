@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zubrium/core/v2/domain/access"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
-	"github.com/Zubrium/core/v2/tests/testsupport/s3mock"
+	"github.com/Zubrium/core/v3/domain/access"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
+	"github.com/Zubrium/core/v3/tests/testsupport/s3mock"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -33,7 +33,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 	config := localStorageRuntimeConfig(filepath.Join(databaseDir, "core.db"), hostconfig.ObjectStoreConfig{Type: "fs", Directory: objectsDir})
 	ctx := context.Background()
-	runtime, bootstrapSecret, err := Start(ctx, config)
+	runtime, bootstrapSecret, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("start SQLite+FS Core runtime: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatal(err)
 	}
-	if _, _, err := Start(ctx, config); err == nil {
+	if _, _, err := startTestRuntime(ctx, config); err == nil {
 		_ = runtime.Close()
 		t.Fatal("second SQLite+FS runtime acquired an already open local store")
 	}
@@ -109,7 +109,7 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 
 	config.BootstrapSecret = bootstrapSecret
-	restarted, _, err := Start(ctx, config)
+	restarted, _, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("restart SQLite+FS Core runtime: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		S3:   hostconfig.S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000, Endpoint: server.URL(), Region: "us-east-1", Bucket: "zubrium-core-qa-sqlite-s3", AccessKey: "test-access", SecretKey: "test-secret", PathStyle: true, AllowInsecureHTTP: true},
 	})
 	ctx := context.Background()
-	runtime, bootstrapSecret, err := Start(ctx, config)
+	runtime, bootstrapSecret, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("start SQLite+S3 Core runtime: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatal(err)
 	}
-	if _, _, err := Start(ctx, config); err == nil {
+	if _, _, err := startTestRuntime(ctx, config); err == nil {
 		_ = runtime.Close()
 		t.Fatal("second SQLite+S3 runtime acquired an already open SQLite database")
 	}
@@ -203,7 +203,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 
 	config.BootstrapSecret = bootstrapSecret
-	restarted, _, err := Start(ctx, config)
+	restarted, _, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("restart SQLite+S3 Core runtime: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestSQLiteFilesystemRuntimeCoordinatorAcceptance(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	runtime, _, err := Start(ctx, localStorageRuntimeConfig(filepath.Join(databaseDir, "core.db"), hostconfig.ObjectStoreConfig{Type: "fs", Directory: objectsDir}))
+	runtime, _, err := startTestRuntime(ctx, localStorageRuntimeConfig(filepath.Join(databaseDir, "core.db"), hostconfig.ObjectStoreConfig{Type: "fs", Directory: objectsDir}))
 	if err != nil {
 		t.Fatalf("start SQLite+FS Core runtime: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	config := newCoreV2TestConfig(t, dsn, migrationDSN, "", "", "", "")
 	config.Database.URL = withApplicationName(t, config.Database.URL, "local-storage-postgres-fs")
 	config.ObjectStore = hostconfig.ObjectStoreConfig{Type: "fs", Directory: objectsDir}
-	runtime, bootstrapSecret, err := Start(ctx, config)
+	runtime, bootstrapSecret, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("start PostgreSQL+FS Core runtime: %v", err)
 	}
@@ -368,7 +368,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		_ = runtime.Close()
 		t.Fatal(err)
 	}
-	if _, _, err := Start(ctx, config); err == nil {
+	if _, _, err := startTestRuntime(ctx, config); err == nil {
 		_ = runtime.Close()
 		t.Fatal("second PostgreSQL+FS runtime acquired an already open filesystem store")
 	}
@@ -377,7 +377,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 
 	config.BootstrapSecret = bootstrapSecret
-	restarted, _, err := Start(ctx, config)
+	restarted, _, err := startTestRuntime(ctx, config)
 	if err != nil {
 		t.Fatalf("restart PostgreSQL+FS Core runtime: %v", err)
 	}
@@ -426,7 +426,7 @@ func TestSessionHandlesUseCurrentCredentialAndPermissions(t *testing.T) {
 	}
 	cfg := localStorageRuntimeConfig(filepath.Join(root, "core.db"), hostconfig.ObjectStoreConfig{Type: "fs", Directory: objects})
 	ctx := context.Background()
-	rt, secret, err := Start(ctx, cfg)
+	rt, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

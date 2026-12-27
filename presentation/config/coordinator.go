@@ -3,7 +3,7 @@ package config
 import (
 	"time"
 
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
 )
 
 // CoordinatorRuntimeConfig contains explicit operational limits. Component

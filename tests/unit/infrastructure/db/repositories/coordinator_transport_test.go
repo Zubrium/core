@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Zubrium/core/v2/domain/coordination"
+	"github.com/Zubrium/core/v3/domain/coordination"
 )
 
 func TestCoordinatorDisconnectIsNotBusy(t *testing.T) {

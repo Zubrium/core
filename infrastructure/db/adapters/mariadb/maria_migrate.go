@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"ariga.io/atlas/sql/migrate"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 )
 
 var mariaTableName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)

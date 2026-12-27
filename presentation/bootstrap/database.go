@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
-	"github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
+	"github.com/Zubrium/core/v3/presentation/config"
 )
 
 type InvalidationSource func(ctx context.Context, reset func(), deliver func(string), report func(error))

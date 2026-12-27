@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"ariga.io/atlas/sql/migrate"
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/adapters"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

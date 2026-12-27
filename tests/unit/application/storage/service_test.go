@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	appaccess "github.com/Zubrium/core/v2/application/access"
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	"github.com/Zubrium/core/v2/domain/access"
-	"github.com/Zubrium/core/v2/infrastructure/cache"
+	appaccess "github.com/Zubrium/core/v3/application/access"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/infrastructure/cache"
 )
 
 type fakeMetadata struct {

@@ -3,7 +3,7 @@ package presentation
 import (
 	"context"
 
-	"github.com/Zubrium/core/v2/presentation/handlers"
+	"github.com/Zubrium/core/v3/presentation/handlers"
 )
 
 var ErrFileNotFound = handlers.ErrFileNotFound

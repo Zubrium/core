@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	localfs "github.com/Zubrium/core/v2/infrastructure/storage/fs"
+	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	smithyhttp "github.com/aws/smithy-go/transport/http"

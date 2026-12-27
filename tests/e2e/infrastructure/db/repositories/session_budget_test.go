@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	db "github.com/Zubrium/core/v2/infrastructure/db"
-	maria "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	"github.com/Zubrium/core/v2/tests/testsupport/sessioncheck"
+	db "github.com/Zubrium/core/v3/infrastructure/db"
+	maria "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	"github.com/Zubrium/core/v3/tests/testsupport/sessioncheck"
 )
 
 type sessionProbe struct {

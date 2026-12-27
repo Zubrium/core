@@ -10,7 +10,9 @@ typed operation bus. The host owns composition and HTTP transport.
 
 ## Integration
 
-Import `github.com/Zubrium/core/v2/presentation` and start the runtime with
+This checkout tracks [Core v3 development](docs/spec/SPEC-core-v3.md). Use only disposable data until the new storage format and offline transfer are verified.
+
+Import `github.com/Zubrium/core/v3/presentation` and start the runtime with
 `presentation.Start(ctx, config)`. The host supplies an explicit
 `RuntimeConfig` and closes the returned runtime on shutdown.
 

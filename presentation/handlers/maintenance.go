@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Zubrium/core/v2/application/resource"
-	hostconfig "github.com/Zubrium/core/v2/presentation/config"
+	"github.com/Zubrium/core/v3/application/resource"
+	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
 func (r *Runtime) Errors() <-chan error { return r.errors }

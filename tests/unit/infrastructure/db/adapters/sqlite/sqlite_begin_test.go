@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 )
 
 func TestSQLiteWriterGateHonorsTimeoutAndCancellation(t *testing.T) {

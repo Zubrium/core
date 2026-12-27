@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 )
 
 // A clean install creates bounded context schemas described by SPEC-core-architecture.

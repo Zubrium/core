@@ -13,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	sqldb "github.com/Zubrium/core/v2/infrastructure/db"
-	mariaadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/mariadb"
-	pgadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/postgres"
-	sqliteadapter "github.com/Zubrium/core/v2/infrastructure/db/adapters/sqlite"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
+	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
 
 	// The same lease and recovery contract runs against each actual database.
 
-	coord "github.com/Zubrium/core/v2/domain/coordination"
+	coord "github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

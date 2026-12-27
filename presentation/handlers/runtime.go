@@ -7,20 +7,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Zubrium/core/v2/presentation/bootstrap"
+	"github.com/Zubrium/core/v3/presentation/bootstrap"
 
-	appcache "github.com/Zubrium/core/v2/application/cache"
-	appcoord "github.com/Zubrium/core/v2/application/coordination"
-	appidentity "github.com/Zubrium/core/v2/application/identity"
-	appmaintenance "github.com/Zubrium/core/v2/application/maintenance"
-	"github.com/Zubrium/core/v2/application/resource"
-	"github.com/Zubrium/core/v2/application/storage"
-	"github.com/Zubrium/core/v2/domain/data"
-	objectdomain "github.com/Zubrium/core/v2/domain/storage"
-	"github.com/Zubrium/core/v2/domain/telemetry"
-	"github.com/Zubrium/core/v2/infrastructure/db"
-	"github.com/Zubrium/core/v2/infrastructure/db/ephemeral"
-	"github.com/Zubrium/core/v2/infrastructure/storage/lock"
+	appcache "github.com/Zubrium/core/v3/application/cache"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	appidentity "github.com/Zubrium/core/v3/application/identity"
+	appmaintenance "github.com/Zubrium/core/v3/application/maintenance"
+	"github.com/Zubrium/core/v3/application/resource"
+	"github.com/Zubrium/core/v3/application/storage"
+	"github.com/Zubrium/core/v3/domain/data"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	"github.com/Zubrium/core/v3/domain/telemetry"
+	"github.com/Zubrium/core/v3/infrastructure/db"
+	"github.com/Zubrium/core/v3/infrastructure/db/ephemeral"
+	"github.com/Zubrium/core/v3/infrastructure/storage/lock"
 )
 
 type Runtime struct {

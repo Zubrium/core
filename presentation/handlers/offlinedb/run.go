@@ -14,7 +14,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/Zubrium/core/v2/infrastructure/db/transfer"
+	"github.com/Zubrium/core/v3/infrastructure/db/transfer"
 )
 
 func endpoint(env string) (transfer.OfflineEndpoint, error) {

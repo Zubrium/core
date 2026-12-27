@@ -3,7 +3,7 @@ package coordinator
 import (
 	"errors"
 
-	corecoord "github.com/Zubrium/core/v2/domain/coordination"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
 )
 
 var (
