@@ -1,5 +1,8 @@
 package topology
 
+// MaxPartitions bounds the memory required for a placement map.
+const MaxPartitions uint32 = 65536
+
 type Strategy string
 
 const (
@@ -18,6 +21,9 @@ type Placement struct {
 }
 
 func (p Placement) Valid() bool {
+	if p.Partitions > MaxPartitions {
+		return false
+	}
 	switch p.Strategy {
 	case Single, Global:
 		return p.Partitions == 1 && p.Stripes == 0

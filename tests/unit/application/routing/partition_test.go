@@ -8,6 +8,18 @@ import (
 	"testing"
 )
 
+func TestPlacementRejectsExcessivePartitionCount(t *testing.T) {
+	for _, strategy := range []topology.Strategy{topology.Hash, topology.Affinity, topology.Striped} {
+		p := topology.Placement{Strategy: strategy, Partitions: topology.MaxPartitions + 1}
+		if strategy == topology.Striped {
+			p.Stripes = 2
+		}
+		if p.Valid() {
+			t.Fatalf("accepted oversized placement %v", p)
+		}
+	}
+}
+
 func TestPlacementVectors(t *testing.T) {
 	for _, tc := range []struct {
 		p    topology.Placement
