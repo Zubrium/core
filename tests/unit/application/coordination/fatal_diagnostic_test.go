@@ -152,3 +152,49 @@ func TestRuntimeReportsSanitizedTaskPoolFailure(t *testing.T) {
 		t.Fatal("task pool failure not reported")
 	}
 }
+
+func TestDisconnectedAcknowledgementIsDeferred(t *testing.T) {
+	err := fmt.Errorf("private driver detail: %w", corecoord.ErrStoreDisconnected)
+	if !isRetryableLeaseError(err) || !deferUnconfirmedTaskWrite(context.Background(), nil, err) {
+		t.Fatal("unconfirmed write must go to fenced recovery")
+	}
+	calls := 0
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	p := &TaskExecutor{}
+	if got := p.persistWhileBusy(ctx, func(context.Context) error { calls++; return err }); got != err || calls != 1 {
+		t.Fatalf("write attempts %d", calls)
+	}
+	if isRetryableLeaseError(errors.Join(corecoord.ErrLeaseLost, err)) || isRetryableLeaseError(errors.Join(corecoord.ErrTaskNotOwned, err)) {
+		t.Fatal("lost ownership must override disconnect")
+	}
+	if got := newOperationFailure("task claim", err, ErrTaskExecutorStore).Error(); got != "task claim: storage disconnected" {
+		t.Fatal(got)
+	}
+}
+
+type disconnectOnceStore struct {
+	*diagnosticStore
+	claims int
+	stop   context.CancelFunc
+}
+
+func (s *disconnectOnceStore) Claim(context.Context, uuid.UUID, int64, []string, int, time.Duration, time.Duration) ([]Task, error) {
+	s.claims++
+	if s.claims == 1 {
+		return []Task{{}}, corecoord.ErrStoreDisconnected
+	}
+	s.stop()
+	return nil, nil
+}
+
+func TestClaimAfterDisconnectDiscardsUnconfirmedTask(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	store := &disconnectOnceStore{diagnosticStore: &diagnosticStore{}, stop: cancel}
+	pool := &TaskExecutor{store: store, cfg: TaskExecutorConfig{PollInterval: time.Millisecond}, wake: newTaskWake(), errors: make(chan error, 1)}
+	pool.run(ctx)
+	if store.claims != 2 || pool.failed.Load() {
+		t.Fatal("expected fresh claim without executing uncertain task")
+	}
+}

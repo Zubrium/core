@@ -5,7 +5,10 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"io"
+	"syscall"
 )
 
 var ErrNoRows = sql.ErrNoRows
@@ -14,6 +17,16 @@ var ErrUniqueViolation = errors.New("relational unique constraint violation")
 
 // ErrBusy marks a transient database writer conflict.
 var ErrBusy = errors.New("relational storage is busy")
+
+// ErrDisconnected signals uncertain transaction outcome, unlike ErrBusy.
+var ErrDisconnected = errors.New("SQL connection interrupted")
+
+func IsDisconnect(err error) bool {
+	return errors.Is(err, ErrDisconnected) || errors.Is(err, driver.ErrBadConn) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.EPIPE)
+}
 
 type Row interface{ Scan(...any) error }
 

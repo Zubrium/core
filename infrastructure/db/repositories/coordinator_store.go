@@ -22,6 +22,12 @@ func (s CoordinatorStore) valid() bool { return s.Pool != nil }
 // Convert the infrastructure-only contention signal into the Coordinator's
 // storage-neutral contract while retaining the driver error for callers.
 func coordinatorStoreError(err error) error {
+	if err == nil || errors.Is(err, coordination.ErrLeaseLost) || errors.Is(err, coordination.ErrTaskNotOwned) {
+		return err
+	}
+	if sqldb.IsDisconnect(err) {
+		return fmt.Errorf("%w: %w", coordination.ErrStoreDisconnected, err)
+	}
 	if errors.Is(err, sqldb.ErrBusy) || errors.Is(err, resource.ErrOverloaded) {
 		return fmt.Errorf("%w: %w", coordination.ErrStoreBusy, err)
 	}

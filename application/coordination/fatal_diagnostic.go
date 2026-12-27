@@ -22,6 +22,8 @@ func (f *operationFailure) Unwrap() error { return f.status }
 func newOperationFailure(operation string, err, status error) *operationFailure {
 	reason := "store error"
 	switch {
+	case errors.Is(err, corecoord.ErrStoreDisconnected):
+		reason = "storage disconnected"
 	case errors.Is(err, corecoord.ErrStoreBusy):
 		reason = "storage busy"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -36,10 +38,13 @@ func newOperationFailure(operation string, err, status error) *operationFailure 
 	return &operationFailure{operation: operation, reason: reason, status: status}
 }
 
-// An operation deadline or explicit writer contention can be retried while
+// A deadline, disconnect or writer contention can be retried while
 // the last confirmed lease remains valid. Unknown errors remain fail-closed.
 func isRetryableLeaseError(err error) bool {
-	return errors.Is(err, corecoord.ErrStoreBusy) || errors.Is(err, context.DeadlineExceeded)
+	if errors.Is(err, corecoord.ErrLeaseLost) || errors.Is(err, corecoord.ErrTaskNotOwned) {
+		return false
+	}
+	return errors.Is(err, corecoord.ErrStoreDisconnected) || errors.Is(err, corecoord.ErrStoreBusy) || errors.Is(err, context.DeadlineExceeded)
 }
 
 type coordinatorFailure struct {

@@ -387,6 +387,9 @@ func classifyMariaError(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, mysqlDriver.ErrInvalidConn) {
+		return fmt.Errorf("%w: %w", sqldb.ErrDisconnected, err)
+	}
 	var e *mysqlDriver.MySQLError
 	if errors.As(err, &e) {
 		switch e.Number {

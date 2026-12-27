@@ -193,7 +193,7 @@ func (p *TaskExecutor) run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if errors.Is(err, corecoord.ErrStoreBusy) {
+			if isRetryableLeaseError(err) {
 				if !waitContext(ctx, p.cfg.PollInterval) {
 					return
 				}

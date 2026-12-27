@@ -11,15 +11,16 @@ import (
 )
 
 var (
-	ErrConflict     = errors.New("coordinator state conflict")
-	ErrStoreBusy    = errors.New("coordination storage temporarily busy")
-	ErrLeaseLost    = errors.New("coordinator lease lost")
-	ErrConfigDiff   = errors.New("coordinator configuration differs from active instances")
-	ErrTaskMissing  = errors.New("coordinator task not found")
-	ErrTaskNotOwned = errors.New("coordinator task lease is not owned")
-	ErrStale        = errors.New("coordinator fencing token is stale")
-	ErrInvalid      = errors.New("invalid coordinator operation")
-	ErrLimit        = errors.New("coordinator workflow limit exceeded")
+	ErrConflict          = errors.New("coordinator state conflict")
+	ErrStoreDisconnected = errors.New("coordination storage disconnected")
+	ErrStoreBusy         = errors.New("coordination storage temporarily busy")
+	ErrLeaseLost         = errors.New("coordinator lease lost")
+	ErrConfigDiff        = errors.New("coordinator configuration differs from active instances")
+	ErrTaskMissing       = errors.New("coordinator task not found")
+	ErrTaskNotOwned      = errors.New("coordinator task lease is not owned")
+	ErrStale             = errors.New("coordinator fencing token is stale")
+	ErrInvalid           = errors.New("invalid coordinator operation")
+	ErrLimit             = errors.New("coordinator workflow limit exceeded")
 )
 
 // Compatibility names retained for the stable Core task-control API while
