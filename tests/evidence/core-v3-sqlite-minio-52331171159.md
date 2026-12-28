@@ -21,8 +21,11 @@ one second, but these observations do not prove which internal wait expired.
 The SQLite timing recorded 425,025 commits, with 349 above 250 ms and a maximum
 of 779 ms. Writer admission recorded 541,697 calls, with 286 above 250 ms and
 a maximum of 730 ms. These are aggregate measurements. They do not prove that a
-particular slow commit caused a particular HTTP error. The timing overlay may
-also affect the measured latency.
+particular slow commit caused a particular HTTP error. Resource admission
+recorded eight interactive and two background rejections, with no critical
+rejections. The SQLite connection pool reported zero connection waits. These
+counts overlap the failure window but are not correlated to individual HTTP
+responses. The timing overlay may also affect the measured latency.
 
 The gate failed on p99. The job reports removal of its MinIO process and data
 (2/2). Local analysis used uniquely named temporary directories and removed
