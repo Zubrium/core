@@ -26,11 +26,14 @@ import (
 // Dependencies contains resources whose ownership passes to the runtime
 // only after every startup step has succeeded.
 type Dependencies struct {
-	Directory       *routing.Directory
-	CloseShards     func() error
-	Resources       *resource.Manager
-	WriterResources *resource.Manager
-	Database        db.Pool
+	Directory        *routing.Directory
+	MigrationStorage *repositories.MigrationStorage
+	MigrationWorker  config.MigrationWorkerConfig
+	ShardingAccess   config.ShardingAccess
+	CloseShards      func() error
+	Resources        *resource.Manager
+	WriterResources  *resource.Manager
+	Database         db.Pool
 
 	Watch                InvalidationSource
 	Objects              objectdomain.Store
@@ -127,7 +130,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			_ = database.Close()
 		}
 	}()
-	directory, closeShards, err := openShards(ctx, cfg, database, resources)
+	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, resources)
 	if err != nil {
 		return nil, "", err
 	}
@@ -215,8 +218,20 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	failed = false
 	objectStoreStarted = true
 	started = true
+	var migrationWorker config.MigrationWorkerConfig
+	if cfg.Sharding != nil {
+		migrationWorker = cfg.Sharding.MigrationWorker
+	}
 	return &Dependencies{
 		Directory: directory, CloseShards: closeShards,
+		MigrationStorage: migrationStorage, MigrationWorker: migrationWorker,
+		ShardingAccess: func() config.ShardingAccess {
+			if cfg.Sharding == nil {
+				return config.ShardingAccess{}
+			}
+			return cfg.Sharding.Access
+		}(),
+
 		Resources:       resources,
 		WriterResources: writerResources,
 		Database:        database,

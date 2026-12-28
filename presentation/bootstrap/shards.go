@@ -12,18 +12,19 @@ import (
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
-func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager) (*routing.Directory, func() error, error) {
+func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
 	catalog := repositories.PlacementCatalog{Pool: system}
 	configured, err := catalog.Configured(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if cfg.Sharding == nil {
 		if configured {
-			return nil, nil, routing.ErrPlacement
+			return nil, nil, nil, routing.ErrPlacement
 		}
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
+	pools := map[string]db.Pool{cfg.Sharding.SystemID: system}
 	stores := map[string]routing.PhysicalStore{cfg.Sharding.SystemID: repositories.PhysicalRepository{Pool: system, Shard: cfg.Sharding.SystemID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}}
 	var release []func() error
 	closeAll := func() error {
@@ -42,22 +43,25 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 	for _, shard := range cfg.Sharding.Shards {
 		conn, err := openDatabase(ctx, cfg.ForShard(shard), configured)
 		if err != nil {
-			return nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
+			return nil, nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
 		}
 		var writer *resource.Manager
 		release = append(release, func() error { writer.Close(); return conn.pool.Close() })
 		if conn.writer != nil {
 			writer, err = resource.NewSerial(cfg.Resources)
 			if err != nil {
-				return nil, nil, errors.Join(err, closeAll())
+				return nil, nil, nil, errors.Join(err, closeAll())
 			}
 			conn.writer.SetWriterAdmission(writer)
 		}
+		pools[shard.ID] = db.LimitedPool{Pool: conn.pool, Manager: resources}
 		stores[shard.ID] = repositories.PhysicalRepository{Pool: db.LimitedPool{Pool: conn.pool, Manager: resources}, Shard: shard.ID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}
 	}
 	d, err := routing.OpenDirectory(ctx, catalog, cfg.Sharding.Assignments, stores)
 	if err != nil {
-		return nil, nil, errors.Join(err, closeAll())
+		return nil, nil, nil, errors.Join(err, closeAll())
 	}
-	return d, closeAll, nil
+	w := cfg.Sharding.MigrationWorker
+	storage := &repositories.MigrationStorage{Catalog: repositories.MigrationCatalog{Pool: system}, Shards: pools, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes, MaxPageBytes: w.PageBytes, PageRows: w.PageRows}
+	return d, storage, closeAll, nil
 }

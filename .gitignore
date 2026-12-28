@@ -7,3 +7,5 @@ docs/.vitepress/site/
 docs/.vitepress/navigation.generated.json
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+
+.DS_Store

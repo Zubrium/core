@@ -21,3 +21,12 @@ Server tests used fresh containers and tmpfs, with the current checkout's SQL ba
 | 9f69d4b9b0fb | zubrium-core-maria-9f69d4b9b0fb | zubrium-core-qa-9f69d4b9b0fb | 55440 | absent |
 
 Both runs used existing images with pulling disabled, no volumes or buckets. The source checkout was used for the Go test overlay. Remaining migration orchestration, catalog switching and failure-injection acceptance are open.
+
+
+## Workflow and live routing
+
+PASS on SQLite: TestSQLitePartitionMigrationWorkflowRecovery and
+TestSQLiteShardMigrationCoordinatorAcceptance. These cover a lost fence
+acknowledgement, target orphan rejection, durable copy/replay, catalog switch,
+activation, cleanup, live routing refresh and authenticated workflow submission.
+The coordinator test also checks idempotent submission and unauthenticated denial.

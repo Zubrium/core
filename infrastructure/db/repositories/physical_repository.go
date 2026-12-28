@@ -80,7 +80,7 @@ func (r PhysicalRepository) BindPhysicalPlacement(ctx context.Context, module, n
 			return nil, err
 		}
 	}
-	if err := b.verifyOwned(ctx); err != nil {
+	if err := b.verifyOwned(ctx, true); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -153,8 +153,8 @@ func (b *physicalBinding) ListExpired(ctx context.Context, m, ns, t, id, after s
 
 // verifyOwned checks the entire shard binding after a range read. Checking
 // only returned keys would miss a partition whose rows were already removed.
-func (b *physicalBinding) verifyOwned(ctx context.Context) error {
-	rows, err := b.physical.Pool.Query(ctx, `SELECT partition_id,generation,state FROM coordination.partition_fences WHERE engine_id=$1 AND namespace=$2`, b.module, b.namespace)
+func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool) error {
+	rows, err := b.physical.Pool.Query(ctx, `SELECT partition_id,generation,state,migration_id FROM coordination.partition_fences WHERE engine_id=$1 AND namespace=$2`, b.module, b.namespace)
 	if err != nil {
 		return err
 	}
@@ -162,8 +162,8 @@ func (b *physicalBinding) verifyOwned(ctx context.Context) error {
 	seen := 0
 	for rows.Next() {
 		var part, gen int64
-		var state string
-		if err = rows.Scan(&part, &gen, &state); err != nil {
+		var state, id string
+		if err = rows.Scan(&part, &gen, &state, &id); err != nil {
 			return err
 		}
 		if part < 0 || part >= int64(b.policy.Partitions) {
@@ -172,7 +172,8 @@ func (b *physicalBinding) verifyOwned(ctx context.Context) error {
 		if !b.owned[uint32(part)] {
 			continue
 		}
-		if gen <= 0 || gen > b.generation || FenceState(state) != FenceActive && FenceState(state) != FenceCopying {
+		standby := allowStandby && FenceState(state) == FenceStandby && gen == b.generation && migrationIDPattern.MatchString(id)
+		if gen <= 0 || gen > b.generation || !standby && FenceState(state) != FenceActive && FenceState(state) != FenceCopying {
 			return topology.ErrStaleMap
 		}
 		seen++
@@ -217,14 +218,14 @@ func (b *physicalBinding) page(ctx context.Context, m, ns, t, id, after string, 
 			keys = append(keys, k)
 			records = append(records, vs[i])
 			if len(keys) > limit {
-				if err = b.verifyOwned(ctx); err != nil {
+				if err = b.verifyOwned(ctx, false); err != nil {
 					return nil, nil, "", err
 				}
 				return keys[:limit], records[:limit], keys[limit-1].RecordKey, nil
 			}
 		}
 		if next == "" {
-			if err = b.verifyOwned(ctx); err != nil {
+			if err = b.verifyOwned(ctx, false); err != nil {
 				return nil, nil, "", err
 			}
 			return keys, records, "", nil

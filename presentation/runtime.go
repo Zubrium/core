@@ -46,3 +46,6 @@ type Runtime = handlers.Runtime
 
 type DataRegistrationCapability = handlers.DataRegistrationCapability
 type CoordinatorCapability = handlers.CoordinatorCapability
+
+type ShardingCapability = handlers.ShardingCapability
+type MigrationRequest = handlers.MigrationRequest

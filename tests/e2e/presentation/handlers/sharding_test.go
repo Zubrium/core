@@ -5,12 +5,16 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	app "github.com/Zubrium/core/v3/application/data"
 	"github.com/Zubrium/core/v3/application/routing"
+	"github.com/Zubrium/core/v3/domain/access"
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
@@ -181,7 +185,10 @@ func TestRuntimeShardDirectory(t *testing.T) {
 	second.SQLitePath = filepath.Join(root, "second", "core.db")
 	const m = "engine.shard"
 	policy := Placement{Strategy: "hash", Partitions: 2}
-	cfg.Sharding = &config.ShardingConfig{MaxJournalChangeBytes: 16 << 20, SystemID: "system", Shards: []config.ShardConfig{{ID: "second", Database: second}}, Assignments: []topology.Assignment{{ModuleID: m, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
+	for _, group := range []string{"shard_monitor", "shard_manage", "shard_balance", "shard_resources", "shard_coordinator", "shard_audit"} {
+		cfg.AccessGroups[group] = access.LevelWrite
+	}
+	cfg.Sharding = &config.ShardingConfig{Access: config.ShardingAccess{Monitoring: "shard_monitor", Shards: "shard_manage", Balancing: "shard_balance", Resources: "shard_resources", Coordinator: "shard_coordinator", Audit: "shard_audit"}, MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 100, PageBytes: 32 << 20, StepsPerTask: 10, LeaseDuration: time.Minute, TaskTimeout: time.Minute, PollInterval: time.Second}, MaxJournalChangeBytes: 16 << 20, SystemID: "system", Shards: []config.ShardConfig{{ID: "second", Database: second}}, Assignments: []topology.Assignment{{ModuleID: m, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
 	desc := ModuleDataDescriptor{ModuleID: m, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}}
 	start := func() (*Runtime, *ModuleDataStore) {
 		r, _, err := startTestRuntime(ctx, cfg)
@@ -283,5 +290,118 @@ func TestRuntimeShardDirectory(t *testing.T) {
 	_, s = start()
 	if _, err := s.Get(ctx, key("a")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	for _, dir := range []string{"system", "second", "objects"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := localStorageRuntimeConfig(filepath.Join(root, "system", "core.db"), config.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")})
+	second := cfg.Database
+	second.SQLitePath = filepath.Join(root, "second", "core.db")
+	groups := config.ShardingAccess{Monitoring: "shard_monitor", Shards: "shard_manage", Balancing: "shard_balance", Resources: "shard_resources", Coordinator: "shard_coordinator", Audit: "shard_audit"}
+	for _, g := range []string{groups.Monitoring, groups.Shards, groups.Balancing, groups.Resources, groups.Coordinator, groups.Audit} {
+		cfg.AccessGroups[g] = access.LevelWrite
+	}
+	policy := topology.Placement{Strategy: topology.Hash, Partitions: 2}
+	const module = "engine.shard"
+	cfg.Sharding = &config.ShardingConfig{Access: groups, MaxJournalChangeBytes: 16 << 20, SystemID: "system",
+		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
+		Shards:          []config.ShardConfig{{ID: "second", Database: second}},
+		Assignments:     []topology.Assignment{{ModuleID: module, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
+	runtime, secret, err := startTestRuntime(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	session, err := runtime.authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"coordinator", module} {
+		if err = runtime.Registry().Register(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := runtime.Data().RegisterDataModule(ModuleDataDescriptor{ModuleID: module, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []data.Key
+	for i := 0; len(keys) < 3 && i < 100; i++ {
+		k := data.Key{Namespace: "records", ScopeType: "global", ScopeID: "all", RecordKey: fmt.Sprintf("key-%d", i)}
+		part, e := topology.PartitionFor(policy, k)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if part == 0 {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) != 3 {
+		t.Fatal("no partition keys")
+	}
+	for _, k := range keys {
+		if _, err = store.Put(ctx, k, data.Value{Payload: []byte(`{"ok":true}`), PayloadVersion: 1}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
+		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 100, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if err = runtime.activateCoordinator(ctx); err != nil {
+		t.Fatal(err)
+	}
+	request := MigrationRequest{Module: module, Namespace: "records", Partition: 0, Generation: 1, Source: "system", Target: "second", IdempotencyKey: "migration-acceptance"}
+	if _, err = runtime.Sharding().StartMigration(ctx, Session{}, request); err == nil {
+		t.Fatal("unauthenticated migration")
+	}
+	receipt, err := runtime.Sharding().StartMigration(ctx, session, request)
+	if err != nil || !receipt.Created {
+		t.Fatalf("start %+v %v", receipt, err)
+	}
+	again, err := runtime.Sharding().StartMigration(ctx, session, request)
+	if err != nil || again.Created || again.WorkflowID != receipt.WorkflowID {
+		t.Fatalf("retry %+v %v", again, err)
+	}
+	for {
+		placement, e := runtime.Sharding().Placement(ctx, session, module, "records")
+		if e != nil {
+			t.Fatal(e)
+		}
+		if placement.Generation == 2 {
+			// Wait for the durable cleanup to finish as well.
+			client, e := runtime.newWorkflowClient("core.partition")
+			if e != nil {
+				t.Fatal(e)
+			}
+			workflow, e := client.Get(ctx, receipt.WorkflowID)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if workflow.State == "succeeded" {
+				break
+			}
+			if workflow.State == "failed" {
+				t.Fatalf("workflow failed %+v", workflow)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	for _, k := range keys {
+		if _, err = store.Get(ctx, k); err != nil {
+			t.Fatalf("read moved %v", err)
+		}
 	}
 }

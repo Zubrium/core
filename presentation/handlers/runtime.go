@@ -9,7 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"github.com/Zubrium/core/v3/presentation/bootstrap"
+	"github.com/Zubrium/core/v3/presentation/config"
 
 	appcache "github.com/Zubrium/core/v3/application/cache"
 	appcoord "github.com/Zubrium/core/v3/application/coordination"
@@ -26,12 +28,15 @@ import (
 )
 
 type Runtime struct {
-	directory       *routing.Directory
-	closeShards     func() error
-	telemetry       telemetry.Observer
-	resources       *resource.Manager
-	writerResources *resource.Manager
-	database        db.Pool
+	directory        *routing.Directory
+	migrationStorage *repositories.MigrationStorage
+	migrationWorker  config.MigrationWorkerConfig
+	shardingAccess   config.ShardingAccess
+	closeShards      func() error
+	telemetry        telemetry.Observer
+	resources        *resource.Manager
+	writerResources  *resource.Manager
+	database         db.Pool
 
 	watch                      bootstrap.InvalidationSource
 	objects                    objectdomain.Store

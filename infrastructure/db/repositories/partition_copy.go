@@ -27,15 +27,15 @@ type CopyPage struct {
 	Complete bool
 }
 
-func (s PartitionSource) verify(ctx context.Context, m topology.Migration) error {
-	if s.Pool == nil || !m.Valid() || s.Shard != m.Source || m.Phase != topology.Copying {
+func (s PartitionSource) verify(ctx context.Context, m topology.Migration, state FenceState) error {
+	if s.Pool == nil || !m.Valid() || s.Shard != m.Source {
 		return topology.ErrMigrationState
 	}
 	f, err := (PartitionFences{Pool: s.Pool}).Load(ctx, LocalFence{Module: m.Module, Namespace: m.Namespace, Partition: m.Partition, Generation: m.Generation, State: FenceActive})
 	if err != nil {
 		return err
 	}
-	if f.Generation != m.Generation || f.State != FenceCopying || f.MigrationID != m.ID {
+	if f.Generation != m.Generation || f.State != state || f.MigrationID != m.ID {
 		return topology.ErrStaleMap
 	}
 	return nil
@@ -45,10 +45,17 @@ func (s PartitionSource) verify(ctx context.Context, m topology.Migration) error
 // other partitions. Replaying the journal after the scan reconciles concurrent
 // inserts, changes and deletes before the target becomes visible.
 func (s PartitionSource) Page(ctx context.Context, m topology.Migration, p topology.Placement, cursor string, limit int) (CopyPage, error) {
+	if m.Phase != topology.Copying {
+		return CopyPage{}, topology.ErrMigrationState
+	}
+	return s.scan(ctx, m, p, cursor, limit, FenceCopying)
+}
+
+func (s PartitionSource) scan(ctx context.Context, m topology.Migration, p topology.Placement, cursor string, limit int, state FenceState) (CopyPage, error) {
 	if !p.Valid() || m.Partition >= p.Partitions || limit < 1 || limit > 1000 || s.MaxChangeBytes <= 0 || s.MaxPageBytes < s.MaxChangeBytes {
 		return CopyPage{}, topology.ErrJournal
 	}
-	if err := s.verify(ctx, m); err != nil {
+	if err := s.verify(ctx, m, state); err != nil {
 		return CopyPage{}, err
 	}
 	var after copyKey
@@ -120,7 +127,7 @@ func (s PartitionSource) Page(ctx context.Context, m topology.Migration, p topol
 	if err != nil {
 		return CopyPage{}, err
 	}
-	if err = s.verify(ctx, m); err != nil {
+	if err = s.verify(ctx, m, state); err != nil {
 		return CopyPage{}, err
 	}
 	page.Complete = !limited && count < limit

@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 
 	appcoord "github.com/Zubrium/core/v3/application/coordination"
@@ -69,6 +72,50 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 	r.coordinatorStarting = true
 	r.coordinatorMu.Unlock()
 
+	if r.migrationStorage != nil {
+		fingerprint, decodeErr := hex.DecodeString(cfg.Fingerprint)
+		if decodeErr != nil || len(fingerprint) != 32 || hex.EncodeToString(fingerprint) != cfg.Fingerprint {
+			r.coordinatorMu.Lock()
+			r.coordinatorStarting = false
+			r.coordinatorMu.Unlock()
+			return ErrCoordinatorInvalid
+		}
+		for _, class := range cfg.TaskClasses {
+			if class == appcoord.PartitionTaskClass {
+				r.coordinatorMu.Lock()
+				r.coordinatorStarting = false
+				r.coordinatorMu.Unlock()
+				return ErrCoordinatorInvalid
+			}
+		}
+		for _, pool := range cfg.Pools {
+			if pool.ClassID == appcoord.PartitionTaskClass {
+				r.coordinatorMu.Lock()
+				r.coordinatorStarting = false
+				r.coordinatorMu.Unlock()
+				return ErrCoordinatorInvalid
+			}
+		}
+		if cfg.MaxChildrenPerTask < 1 {
+			r.coordinatorMu.Lock()
+			r.coordinatorStarting = false
+			r.coordinatorMu.Unlock()
+			return ErrCoordinatorInvalid
+		}
+		cfg.TaskClasses = append(append([]string(nil), cfg.TaskClasses...), appcoord.PartitionTaskClass)
+		cfg.Pools = append(append([]appcoord.TaskPoolConfig(nil), cfg.Pools...), appcoord.TaskPoolConfig{
+			ClassID: appcoord.PartitionTaskClass, Enabled: true, Concurrency: r.migrationWorker.Concurrency,
+			LeaseDuration: r.migrationWorker.LeaseDuration, TaskTimeout: r.migrationWorker.TaskTimeout, PollInterval: r.migrationWorker.PollInterval,
+			Executor: appcoord.PartitionExecutor{Workflow: appcoord.PartitionMigration{Decisions: r.migrationStorage.Catalog, Storage: *r.migrationStorage},
+				Registrar: r.migrationStorage.Catalog, StepsPerTask: r.migrationWorker.StepsPerTask, MaxAttempts: cfg.MaxAttempts},
+		})
+		raw, _ := json.Marshal(struct {
+			Fingerprint string
+			Worker      hostconfig.MigrationWorkerConfig
+		}{cfg.Fingerprint, r.migrationWorker})
+		hash := sha256.Sum256(raw)
+		cfg.Fingerprint = hex.EncodeToString(hash[:])
+	}
 	service, err := bootstrap.NewCoordinator(r.database, cfg, r.telemetry)
 	if err != nil {
 		r.coordinatorMu.Lock()

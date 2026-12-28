@@ -2,7 +2,9 @@ package config
 
 import (
 	"errors"
+	appaccess "github.com/Zubrium/core/v3/application/access"
 	"github.com/Zubrium/core/v3/domain/topology"
+	"time"
 )
 
 type ShardConfig struct {
@@ -11,7 +13,17 @@ type ShardConfig struct {
 	MigrationDatabaseURL string
 }
 
+type MigrationWorkerConfig struct {
+	Concurrency, PageRows, PageBytes, StepsPerTask int
+	LeaseDuration, TaskTimeout, PollInterval       time.Duration
+}
+
+type ShardingAccess struct {
+	Monitoring, Shards, Balancing, Resources, Coordinator, Audit string
+}
 type ShardingConfig struct {
+	Access                ShardingAccess
+	MigrationWorker       MigrationWorkerConfig
 	MaxJournalChangeBytes int
 	SystemID              string
 	Shards                []ShardConfig
@@ -22,6 +34,21 @@ func (cfg RuntimeConfig) validateShards() error {
 	s := cfg.Sharding
 	if s == nil {
 		return nil
+	}
+	groups := []string{s.Access.Monitoring, s.Access.Shards, s.Access.Balancing, s.Access.Resources, s.Access.Coordinator, s.Access.Audit}
+	seenGroups := map[string]bool{}
+	for _, g := range groups {
+		if !appaccess.ValidGroupKey(g) || seenGroups[g] {
+			return errors.New("invalid or duplicate sharding access group")
+		}
+		if _, ok := cfg.AccessGroups[g]; !ok {
+			return errors.New("sharding access group is not registered")
+		}
+		seenGroups[g] = true
+	}
+	w := s.MigrationWorker
+	if w.Concurrency < 1 || w.Concurrency > 256 || w.PageRows < 1 || w.PageRows > 1000 || w.PageBytes < s.MaxJournalChangeBytes || w.StepsPerTask < 1 || w.LeaseDuration < 3*time.Second || w.LeaseDuration > time.Hour || w.TaskTimeout <= 0 || w.TaskTimeout > 24*time.Hour || w.PollInterval <= 0 || w.PollInterval >= w.LeaseDuration {
+		return errors.New("invalid partition migration worker configuration")
 	}
 	if s.MaxJournalChangeBytes <= 0 || !topology.ValidShardID(s.SystemID) || len(s.Assignments) == 0 {
 		return errors.New("invalid system shard or missing assignments")

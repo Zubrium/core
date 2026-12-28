@@ -12,6 +12,7 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
 		directory: deps.Directory, closeShards: deps.CloseShards,
+		migrationStorage: deps.MigrationStorage, migrationWorker: deps.MigrationWorker, shardingAccess: deps.ShardingAccess,
 		resources:       deps.Resources,
 		writerResources: deps.WriterResources,
 		database:        deps.Database,

@@ -85,6 +85,16 @@ func (c MigrationCatalog) Create(ctx context.Context, m topology.Migration) erro
 	if int(m.Partition) >= len(placement.Owners) || placement.Owners[m.Partition] != m.Source {
 		return topology.ErrStaleMap
 	}
+	// A map generation is namespace-wide. Serialize moves within a namespace
+	// until the prior claim is released so a fenced move cannot become stale
+	// because another partition advanced the same generation.
+	var claims int64
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM coordination.partition_claims WHERE engine_id=$1 AND namespace=$2`, m.Module, m.Namespace).Scan(&claims); err != nil {
+		return err
+	}
+	if claims != 0 {
+		return topology.ErrStaleMap
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO coordination.partition_migrations(migration_id,descriptor,phase) VALUES($1,$2,$3)`, m.ID, raw, string(m.Phase))
 	if db.IsUniqueViolation(err) {
 		return topology.ErrStaleMap

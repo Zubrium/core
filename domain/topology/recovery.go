@@ -18,6 +18,13 @@ func (m Migration) Recovery(catalog Map) (RecoveryAction, error) {
 		return "", ErrMigrationState
 	}
 	owner := catalog.Owners[m.Partition]
+	// Terminal history remains terminal after later migrations advance the map.
+	if m.Phase == Cancelled && catalog.Generation > m.Generation {
+		return NoAction, nil
+	}
+	if m.Phase == Finished && catalog.Generation-1 > m.Generation {
+		return NoAction, nil
+	}
 	switch m.Phase {
 	case Copying, Cancelled:
 		if catalog.Generation != m.Generation || owner != m.Source {

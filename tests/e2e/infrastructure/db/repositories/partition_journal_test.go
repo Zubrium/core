@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v3/application/coordination"
+	"github.com/Zubrium/core/v3/application/routing"
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
@@ -507,5 +508,140 @@ func TestSQLitePartitionCopyConcurrentChanges(t *testing.T) {
 	a, err := dst.Get(ctx, m.Module, key("a"))
 	if err != nil || string(a.Payload) != `{"n":2}` {
 		t.Fatalf("updated %+v %v", a, err)
+	}
+}
+
+func TestSQLitePartitionMigrationWorkflowRecovery(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	open := func(name string) *sqliteadapter.SQLiteDatabase {
+		d, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, name), MaxConnections: 4, BusyTimeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	catalogDB, sourceDB, targetDB := open("catalog.db"), open("source.db"), open("target.db")
+	defer catalogDB.Close()
+	defer sourceDB.Close()
+	defer targetDB.Close()
+	catalog, source, target := catalogDB.RelationalPool(), sourceDB.RelationalPool(), targetDB.RelationalPool()
+	m := topology.Migration{ID: "workflow", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
+	policy := topology.Placement{Strategy: topology.Single, Partitions: 1}
+	directory, err := routing.OpenDirectory(ctx, PlacementCatalog{Pool: catalog}, []topology.Assignment{{ModuleID: m.Module, Namespace: m.Namespace, Policy: policy, InitialOwners: []string{"one"}, Initialize: true}}, map[string]routing.PhysicalStore{
+		"one": PhysicalRepository{Pool: source, Shard: "one", MaxChangeBytes: 4096},
+		"two": PhysicalRepository{Pool: target, Shard: "two", MaxChangeBytes: 4096},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := directory.Lookup(m.Module, m.Namespace, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fence := LocalFence{Module: m.Module, Namespace: m.Namespace, Partition: 0, Generation: 1, State: FenceActive}
+	key := func(k string) data.Key {
+		return data.Key{Namespace: m.Namespace, ScopeType: "item", ScopeID: "a", RecordKey: k}
+	}
+	value := data.Value{Payload: []byte(`{"n":1}`), PayloadVersion: 1}
+	for _, k := range []string{"a", "b", "c"} {
+		if _, err := repo.Put(ctx, m.Module, key(k), value, "", 1024, 1024); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decisions := MigrationCatalog{Pool: catalog}
+	if err := decisions.Create(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	storage := MigrationStorage{Catalog: decisions, Shards: map[string]db.Pool{"one": source, "two": target}, MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
+	orphan := ModuleDataRepository{Pool: target}
+	orphanRecord, e := orphan.Put(ctx, m.Module, key("orphan"), value, "", 1024, 1024)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = storage.Prepare(ctx, m); !errors.Is(e, topology.ErrMigrationState) {
+		t.Fatalf("nonempty target %v", e)
+	}
+	if e = orphan.Delete(ctx, m.Module, key("orphan"), orphanRecord.Revision); e != nil {
+		t.Fatal(e)
+	}
+	if err := storage.Prepare(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := storage.CopyPage(ctx, m); err != nil || done {
+		t.Fatalf("first page %v %v", done, err)
+	}
+	if _, err := repo.Put(ctx, m.Module, key("0"), value, "", 1024, 1024); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate process loss after source fencing but before the catalog phase
+	// acknowledgement. The next step must discover the durable fence.
+	for {
+		done, err := storage.CopyPage(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			break
+		}
+	}
+	if err := storage.Fence(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	checkedSwitch := false
+	for i := 0; i < 30; i++ {
+		worker := coordinator.PartitionMigration{Decisions: decisions, Storage: storage}
+		done, err := worker.Step(ctx, m.ID)
+		if err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		state, e := decisions.Load(ctx, m.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if state.Phase == topology.Switched && !checkedSwitch {
+			checkedSwitch = true
+			if _, e = repo.Get(ctx, m.Module, key("a")); !errors.Is(e, topology.ErrStaleMap) {
+				t.Fatalf("unactivated target %v", e)
+			}
+		}
+		if done {
+			break
+		}
+		if i == 29 {
+			t.Fatal("migration did not finish")
+		}
+	}
+	final, err := decisions.Load(ctx, m.ID)
+	if err != nil || final.Phase != topology.Finished {
+		t.Fatalf("state %+v %v", final, err)
+	}
+	placement, err := (PlacementCatalog{Pool: catalog}).Load(ctx, m.Module, m.Namespace)
+	if err != nil || placement.Generation != 2 || placement.Owners[0] != "two" {
+		t.Fatalf("placement %+v %v", placement, err)
+	}
+	tf, err := (PartitionFences{Pool: target}).Load(ctx, migrationFence(m, 2, FenceActive))
+	if err != nil || tf.State != FenceActive {
+		t.Fatalf("target %+v %v", tf, err)
+	}
+	dst := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: target}, Fence: tf, Policy: policy, Shard: "two", Journal: PartitionJournal{Pool: target, MaxChangeBytes: 4096}}
+	for _, k := range []string{"0", "a", "b", "c"} {
+		if _, err = dst.Get(ctx, m.Module, key(k)); err != nil {
+			t.Fatalf("missing %s %v", k, err)
+		}
+	}
+	if _, err = repo.Get(ctx, m.Module, key("a")); err != nil {
+		t.Fatalf("live routing %v", err)
+	}
+	old := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: source}, Fence: fence, Policy: policy, Shard: "one", Journal: PartitionJournal{Pool: source, MaxChangeBytes: 4096}}
+	if _, err = old.Get(ctx, m.Module, key("a")); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("old owner %v", err)
+	}
+	var count int
+	if err = source.QueryRow(ctx, `SELECT count(*) FROM data.records WHERE engine_id=$1 AND namespace=$2`, m.Module, m.Namespace).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("cleanup %d %v", count, err)
 	}
 }
