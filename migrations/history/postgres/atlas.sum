@@ -1,4 +1,4 @@
-h1:s9Uc0CaIF9j1Ah1bn6m2CJ8+Pk3fktlKxGK/tDINSCk=
+h1:DydmtrOsyC8IvpSNZJOHDEG/przcBCny6mNaQQEec8E=
 001_init.sql h1:hT4V6ZN3BScvghtNu63JVXfBcpcYjxWGNcsHPb1e4TQ=
 002_block_manifests.sql h1:ASREkkWYFNIO8fd+tSmf50sr/zcdONvJLYpIyIlSTf0=
 003_replica_targets.sql h1:pJL01YeSoCwpijoEuFaNzBKnCJY4I8WMon4duIWOEhQ=
@@ -6,3 +6,4 @@ h1:s9Uc0CaIF9j1Ah1bn6m2CJ8+Pk3fktlKxGK/tDINSCk=
 005_executor_classes.sql h1:s+7D3ydtzBVEgQk8GdRzLz/WOK7j6sjKkCqy54SOPhg=
 006_pending_expiry.sql h1:09PzFSNv2d6D3VYwMusSCaL6DpQ+qh/JuTN++8/WZAg=
 007_latest_workflow.sql h1:UUp2XGXcZXZyoS1r2dhpRwGxy1d84rJv6YXxEZ/HYVY=
+008_admission_locks.sql h1:Blu2NIMq2dRYWc5uu5FPyThZhvhTfCOk7YS5tfC8UEw=

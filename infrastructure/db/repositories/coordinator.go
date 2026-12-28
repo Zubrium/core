@@ -175,9 +175,12 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 		return coordination.Workflow{}, false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	// Acquire the admission lock before the first consistent read. MariaDB's
-	// repeatable-read snapshot otherwise predates concurrent admissions.
-	if _, err = tx.Exec(ctx, `UPDATE coordination.runtime SET epoch=epoch WHERE singleton=true`); err != nil {
+	// Serialize only this class, before the first consistent read. The insert
+	// and update also cover a class first seen by concurrent processes.
+	if _, err = tx.Exec(ctx, `INSERT INTO coordination.admission_locks(class_id) VALUES($1) ON CONFLICT(class_id) DO NOTHING`, request.OwnerClassID); err != nil {
+		return coordination.Workflow{}, false, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE coordination.admission_locks SET class_id=class_id WHERE class_id=$1`, request.OwnerClassID); err != nil {
 		return coordination.Workflow{}, false, err
 	}
 	if err := verifyCoordinatorInstance(ctx, tx, request.Owner, request.ConfigEpoch); err != nil {

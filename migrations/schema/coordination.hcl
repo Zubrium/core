@@ -1638,3 +1638,25 @@ table "partition_claims" {
     primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
   }
 }
+
+table "admission_locks" {
+  column "class_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.class_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.class_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.class_id] }
+  }
+}

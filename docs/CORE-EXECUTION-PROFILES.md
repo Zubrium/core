@@ -38,3 +38,8 @@ retention and replacement semantics.
 Acceptance covers expiry, replacement, stale versions, deduplicated requests,
 queue limits and executor loss on SQLite, PostgreSQL and MariaDB. The server
 checks require fresh disposable databases and the pinned Atlas binary.
+
+Admission uses a durable lock per registered task class. Independent classes do
+not serialize on the cluster runtime row. Existing receipts are read without
+that lock. Expiration and replacement use conditional workflow updates so
+concurrent claims cannot be superseded after starting.

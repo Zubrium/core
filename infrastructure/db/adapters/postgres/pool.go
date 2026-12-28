@@ -91,13 +91,13 @@ func ValidateRuntimeAccess(ctx context.Context, pool *pgxpool.Pool) error {
 				'files.objects','files.memberships','files.block_manifests','files.replica_targets','uploads.requests','uploads.staged',
 				'file_index.sets','file_index.members','data.records',
 				'data.revision_seq','coordination.transfer_state','coordination.schema_state',
-				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal','coordination.partition_fences','coordination.partition_migrations','coordination.partition_claims']::text[])))
+				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal','coordination.partition_fences','coordination.partition_migrations','coordination.partition_claims','coordination.admission_locks']::text[])))
 		AND NOT EXISTS (
 			SELECT 1 FROM unnest(ARRAY[
 				'access.users','access.bootstrap','access.credentials','access.sessions','access.groups','access.grants',
 				'files.objects','files.memberships','files.block_manifests','files.replica_targets','uploads.requests','uploads.staged',
 				'file_index.sets','file_index.members','data.records',
-				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal']::text[]) AS t(relation_name)
+				'coordination.runtime','coordination.instances','coordination.workflows','coordination.tasks','coordination.dependencies','coordination.placements','coordination.partition_streams','coordination.partition_journal','coordination.admission_locks']::text[]) AS t(relation_name)
 			WHERE NOT (has_table_privilege(current_user,t.relation_name,'SELECT')
 				AND has_table_privilege(current_user,t.relation_name,'INSERT')
 				AND has_table_privilege(current_user,t.relation_name,'UPDATE')
