@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"time"
 
@@ -403,3 +404,20 @@ func classifyMariaError(err error) error {
 }
 
 var _ sqldb.Pool = (*MariaDB)(nil)
+
+func (t *mariaTx) EnsureModuleDataRevision(ctx context.Context, n int64) error {
+	if n <= 0 || n == math.MaxInt64 {
+		return errors.New("invalid revision floor")
+	}
+	if _, err := t.Exec(ctx, `UPDATE data.revision_seq SET value=GREATEST(value,$1) WHERE singleton=1`, n); err != nil {
+		return err
+	}
+	var value int64
+	if err := t.QueryRow(ctx, `SELECT value FROM data.revision_seq WHERE singleton=1`).Scan(&value); err != nil {
+		return err
+	}
+	if value < n {
+		return errors.New("missing revision allocator")
+	}
+	return nil
+}

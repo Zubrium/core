@@ -4,6 +4,7 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -245,4 +246,77 @@ func TestSQLiteFencedRepositoryCaptureAndRejection(t *testing.T) {
 	if _, err = repo.Get(ctx, "test", k); !errors.Is(err, topology.ErrStaleMap) {
 		t.Fatalf("read after fence: %v", err)
 	}
+}
+
+func TestSQLitePartitionImagePreservesRevision(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, "target.db"), MaxConnections: 4, BusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	pool := database.RelationalPool()
+	m := topology.Migration{ID: "move", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
+	fences := PartitionFences{Pool: pool}
+	standby := LocalFence{Module: m.Module, Namespace: m.Namespace, Partition: 0, Generation: 2, State: FenceStandby, MigrationID: m.ID}
+	if err = fences.Provision(ctx, standby); err != nil {
+		t.Fatal(err)
+	}
+	journal := PartitionJournal{Pool: pool, MaxChangeBytes: 4096}
+	if err = journal.Open(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	policy := topology.Placement{Strategy: topology.Single, Partitions: 1}
+	key := data.Key{Namespace: "records", ScopeType: "item", ScopeID: "a", RecordKey: "one"}
+	keyJSON, _ := json.Marshal(key)
+	rev, _ := data.PersistentRevision(500)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	image := data.Record{Payload: []byte(`{"n":1}`), PayloadVersion: 1, IndexData: []byte(`{}`), Revision: rev, CreatedAt: now, UpdatedAt: now}
+	raw, err := json.Marshal(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := topology.Change{Sequence: 1, Key: string(keyJSON), Record: raw}
+	applier := PartitionImageApplier{Migration: m, Policy: policy, Shard: "two"}
+	replay := ReplayJournal{Journal: journal, Migration: m, ApplyChange: applier.Apply}
+	bad := change
+	bad.Key = `{"Namespace":"other"}`
+	if _, err = coordinator.Replay(ctx, replay, m.ID, []topology.Change{bad}); !errors.Is(err, topology.ErrJournal) {
+		t.Fatalf("invalid key %v", err)
+	}
+	if n, err := coordinator.Replay(ctx, replay, m.ID, []topology.Change{change}); err != nil || n != 1 {
+		t.Fatalf("replay %d %v", n, err)
+	}
+	if err = fences.Transition(ctx, standby, FenceActive, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err := fences.Load(ctx, standby)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: pool}, Fence: active, Policy: policy, Shard: "two", Journal: journal}
+	stored, err := repo.Get(ctx, "test", key)
+	if err != nil || stored.Revision != rev {
+		t.Fatalf("image %+v %v", stored, err)
+	}
+	updated, err := repo.Put(ctx, "test", key, data.Value{Payload: []byte(`{"n":2}`), PayloadVersion: 1}, rev, 1024, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, _ := updated.Revision.Persistent()
+	if n <= 500 {
+		t.Fatalf("revision reused: %d", n)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = applier.Apply(ctx, tx, change); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("active import %v", err)
+	}
+	_ = tx.Rollback(ctx)
 }

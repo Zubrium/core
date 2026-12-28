@@ -45,6 +45,7 @@ type Tx interface {
 	Query(context.Context, string, ...any) (Rows, error)
 	SupportsModuleDataReturning() bool
 	NextModuleDataRevision(context.Context) (int64, error)
+	EnsureModuleDataRevision(context.Context, int64) error
 	Commit(context.Context) error
 	Rollback(context.Context) error
 }

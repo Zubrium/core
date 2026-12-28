@@ -328,3 +328,23 @@ CREATE TABLE coordination.partition_fences (
   PRIMARY KEY (engine_id, namespace, partition_id)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_fences TO zubrium_core_runtime;
+
+-- Only the owner can advance the sequence. Runtime may request a monotonic
+-- floor during partition import; allocators hold the matching shared lock.
+CREATE FUNCTION data.ensure_revision_floor(floor_value bigint) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE current_value bigint; called boolean;
+BEGIN
+  IF floor_value <= 0 OR floor_value = 9223372036854775807 THEN
+    RAISE EXCEPTION 'invalid revision floor';
+  END IF;
+  PERFORM pg_advisory_xact_lock(734981031);
+  SELECT last_value,is_called INTO current_value,called FROM data.revision_seq;
+  IF floor_value > current_value OR (floor_value = current_value AND NOT called) THEN
+    PERFORM setval('data.revision_seq'::regclass,floor_value,true);
+  END IF;
+  RETURN true;
+END
+$$;
+REVOKE ALL ON FUNCTION data.ensure_revision_floor(bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION data.ensure_revision_floor(bigint) TO zubrium_core_runtime;

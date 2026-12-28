@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"math"
 
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/jackc/pgx/v5"
@@ -49,7 +51,7 @@ func (t postgresTx) Query(ctx context.Context, query string, args ...any) (sqldb
 }
 func (t postgresTx) NextModuleDataRevision(ctx context.Context) (int64, error) {
 	var revision int64
-	err := t.Tx.QueryRow(ctx, `SELECT nextval('data.revision_seq')`).Scan(&revision)
+	err := t.Tx.QueryRow(ctx, `SELECT nextval('data.revision_seq') FROM (SELECT pg_advisory_xact_lock_shared(734981031)) AS revision_guard`).Scan(&revision)
 	return revision, err
 }
 func (t postgresTx) Commit(ctx context.Context) error   { return t.Tx.Commit(ctx) }
@@ -94,4 +96,14 @@ func (c *postgresConn) Discard() {
 	ctx := context.Background()
 	_ = c.conn.Hijack().Close(ctx)
 	c.conn = nil
+}
+
+// EnsureModuleDataRevision reserves imported revisions without allowing a
+// concurrent allocator to race the sequence advance.
+func (t postgresTx) EnsureModuleDataRevision(ctx context.Context, n int64) error {
+	if n <= 0 || n == math.MaxInt64 {
+		return errors.New("invalid revision floor")
+	}
+	var ok bool
+	return t.QueryRow(ctx, `SELECT data.ensure_revision_floor($1)`, n).Scan(&ok)
 }

@@ -37,6 +37,11 @@ const PostgresSchemaDefinitions = `WITH owned AS (
 		SELECT 'trigger',o.nspname,o.relname||'.'||t.tgname,pg_get_triggerdef(t.oid,true)
 		FROM owned o JOIN pg_trigger t ON t.tgrelid=o.oid WHERE NOT t.tgisinternal
 		UNION ALL
+		SELECT 'function',n.nspname,p.proname||'('||pg_get_function_identity_arguments(p.oid)||')',
+			concat_ws('|',pg_get_functiondef(p.oid),pg_get_userbyid(p.proowner),coalesce(p.proacl::text,''))
+		FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+		WHERE n.nspname IN ('access','files','uploads','file_index','data','coordination') AND p.prokind='f'
+		UNION ALL
 		SELECT 'sequence',o.nspname,o.relname,
 			concat_ws('|',s.seqtypid::regtype,s.seqstart,s.seqincrement,s.seqmax,s.seqmin,s.seqcache,s.seqcycle)
 		FROM owned o JOIN pg_sequence s ON s.seqrelid=o.oid

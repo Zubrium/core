@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
@@ -255,7 +256,7 @@ func beginGORM(ctx context.Context, e gormExecutor) (sqldb.Tx, error) {
 }
 func (t *gormTx) NextModuleDataRevision(ctx context.Context) (int64, error) {
 	var n int64
-	err := t.QueryRow(ctx, `SELECT nextval('data.revision_seq')`).Scan(&n)
+	err := t.QueryRow(ctx, `SELECT nextval('data.revision_seq') FROM (SELECT pg_advisory_xact_lock_shared(734981031)) AS revision_guard`).Scan(&n)
 	return n, err
 }
 func (t *gormTx) Commit(ctx context.Context) error {
@@ -266,3 +267,13 @@ func (t *gormTx) Commit(ctx context.Context) error {
 	return t.db.Commit().Error
 }
 func (t *gormTx) Rollback(context.Context) error { return t.db.Rollback().Error }
+
+// EnsureModuleDataRevision reserves imported revisions without allowing a
+// concurrent allocator to race the sequence advance.
+func (t *gormTx) EnsureModuleDataRevision(ctx context.Context, n int64) error {
+	if n <= 0 || n == math.MaxInt64 {
+		return errors.New("invalid revision floor")
+	}
+	var ok bool
+	return t.QueryRow(ctx, `SELECT data.ensure_revision_floor($1)`, n).Scan(&ok)
+}

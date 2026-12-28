@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 
 	"github.com/Zubrium/core/v3/application/resource"
@@ -579,4 +580,21 @@ func sqliteGORMExec(ctx context.Context, orm *gorm.DB, query string, args ...any
 		return nil, classifySQLiteError(result.Error)
 	}
 	return sqliteTag{affected: result.RowsAffected}, nil
+}
+
+func (t *sqliteTx) EnsureModuleDataRevision(ctx context.Context, n int64) error {
+	if n <= 0 || n == math.MaxInt64 {
+		return errors.New("invalid revision floor")
+	}
+	if _, err := t.Exec(ctx, `UPDATE data.revision_seq SET value=GREATEST(value,$1) WHERE singleton=1`, n); err != nil {
+		return err
+	}
+	var value int64
+	if err := t.QueryRow(ctx, `SELECT value FROM data.revision_seq WHERE singleton=1`).Scan(&value); err != nil {
+		return err
+	}
+	if value < n {
+		return errors.New("missing revision allocator")
+	}
+	return nil
 }
