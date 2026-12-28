@@ -100,3 +100,15 @@ container shutdown. No host volumes or external database were used. The first
 run failed during provisioning because the Atlas user lacked MariaDB database
 permissions; that grant was corrected before this run. Local server cases were
 skipped because disposable services were not configured on the host.
+
+## Open implementation and verification work
+
+- The key limiter rejects excess operations immediately. The planned bounded
+  per-key wait queue and its fairness, cancellation and memory limits have not
+  been implemented or accepted.
+- Automatic balancing still requires a trusted measurement provider. The
+  SQLite tests use controlled inputs and do not establish production
+  collection of all eight metrics or multi-node operation.
+- Dedicated-host capacity and independent physical failure-zone tests have not
+  been completed. Shared GitHub runners do not establish those guarantees.
+- CDN v3 integration and its browser and product scenarios remain open.
