@@ -32,7 +32,7 @@ func TestSQLiteStripedCounterConcurrentSnapshot(t *testing.T) {
 	}()
 	repo := ModuleDataRepository{Pool: db.RelationalPool()}
 	limits := app.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1024, MaxIndexBytes: 1024, MaxBatchBytes: 2048, MaxPageBytes: 4096, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 10}
-	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "counts", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, KeyLimit: &app.KeyLimitConfig{MaxPerKey: 50, MaxActiveKeys: 10}, Counter: &app.CounterConfig{Mode: app.CounterStriped, MaxAttempts: 100, Striped: &app.StripedCounterConfig{Stripes: 4, SnapshotAttempts: 2, PauseDuration: time.Second}}}}}
+	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "counts", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, KeyLimit: &app.KeyLimitConfig{MaxPerKey: 50, MaxActiveKeys: 10, MaxQueued: 64, MaxQueuedPerKey: 64, MaxQueuedKeys: 640, WaitTimeout: time.Second}, Counter: &app.CounterConfig{Mode: app.CounterStriped, MaxAttempts: 100, Striped: &app.StripedCounterConfig{Stripes: 4, SnapshotAttempts: 2, PauseDuration: time.Second}}}}}
 	store, err := app.NewStore(repo, repo, desc, limits)
 	if err != nil {
 		t.Fatal(err)

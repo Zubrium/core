@@ -7,12 +7,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Zubrium/core/v3/domain/data"
 )
 
 func TestKeyLimiterAtomicBatchAndIndependentKeys(t *testing.T) {
-	l, err := NewKeyLimiter(KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2})
+	l, err := NewKeyLimiter(KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2, MaxQueued: 64, MaxQueuedPerKey: 64, MaxQueuedKeys: 640, WaitTimeout: 10 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func TestKeyLimiterAtomicBatchAndIndependentKeys(t *testing.T) {
 }
 
 func TestKeyLimiterConcurrentBound(t *testing.T) {
-	l, err := NewKeyLimiter(KeyLimitConfig{MaxPerKey: 3, MaxActiveKeys: 4})
+	l, err := NewKeyLimiter(KeyLimitConfig{MaxPerKey: 3, MaxActiveKeys: 4, MaxQueued: 64, MaxQueuedPerKey: 64, MaxQueuedKeys: 640, WaitTimeout: 10 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}

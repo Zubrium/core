@@ -126,7 +126,7 @@ func TestCoalescingSharesOneKeyAdmission(t *testing.T) {
 		}
 	}()
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1024, MaxIndexBytes: 1024, MaxBatchBytes: 2048, MaxPageBytes: 4096, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 10}
-	ns := ModuleDataNamespace{Name: "records", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, AllowReplicaReads: true, KeyLimit: &KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2}, ReadCoalescing: &ReadCoalescingConfig{MaxKeys: 1, MaxWaiters: 2, Timeout: 5 * time.Second}}
+	ns := ModuleDataNamespace{Name: "records", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, AllowReplicaReads: true, KeyLimit: &KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2, MaxQueued: 64, MaxQueuedPerKey: 64, MaxQueuedKeys: 640, WaitTimeout: time.Second}, ReadCoalescing: &ReadCoalescingConfig{MaxKeys: 1, MaxWaiters: 2, Timeout: 5 * time.Second}}
 	store, err := NewStore(repo, repo, ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []ModuleDataNamespace{ns}}, limits)
 	if err != nil {
 		t.Fatal(err)

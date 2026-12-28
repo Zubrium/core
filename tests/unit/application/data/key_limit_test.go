@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Zubrium/core/v3/application/resource"
 	d "github.com/Zubrium/core/v3/domain/data"
@@ -34,7 +35,7 @@ func (r *blockedKeyRepository) Get(ctx context.Context, module string, key d.Key
 func TestStoreKeyLimitIsScopedAndReleased(t *testing.T) {
 	repo := &blockedKeyRepository{entered: make(chan d.Key, 2), resume: make(chan struct{})}
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1024, MaxIndexBytes: 1024, MaxBatchBytes: 2048, MaxPageBytes: 4096, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 10}
-	ns := ModuleDataNamespace{Name: "records", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, KeyLimit: &KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2}}
+	ns := ModuleDataNamespace{Name: "records", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, KeyLimit: &KeyLimitConfig{MaxPerKey: 1, MaxActiveKeys: 2, MaxQueued: 64, MaxQueuedPerKey: 64, MaxQueuedKeys: 640, WaitTimeout: 10 * time.Millisecond}}
 	store, err := NewStore(repo, repo, ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []ModuleDataNamespace{ns}}, limits)
 	if err != nil {
 		t.Fatal(err)
