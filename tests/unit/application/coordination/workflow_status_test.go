@@ -4,6 +4,7 @@ package coordinator
 
 import (
 	"context"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"sync"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func (s *statusStore) GetWorkflowStatus(ctx context.Context, class string, owner
 
 func TestWorkflowWaitRecoversLostNotificationAndChecksOwner(t *testing.T) {
 	store := &statusStore{owner: uuid.New(), id: uuid.New(), state: "running", reads: make(chan struct{}, 1)}
-	c, err := NewWorkflowClient(WorkflowClientConfig{Store: store, TaskClass: "engine.test", TaskClasses: []string{"engine.test"}, InstanceID: store.owner, ConfigEpoch: 1, MaxAttempts: 1, Retention: time.Hour})
+	c, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.test", TaskClasses: []string{"engine.test"}, InstanceID: store.owner, ConfigEpoch: 1, MaxAttempts: 1, Retention: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestWorkflowWaitRecoversLostNotificationAndChecksOwner(t *testing.T) {
 
 func TestWorkflowSubscriptionTerminalAndCancellation(t *testing.T) {
 	store := &statusStore{owner: uuid.New(), id: uuid.New(), state: "queued", reads: make(chan struct{}, 1)}
-	c, err := NewWorkflowClient(WorkflowClientConfig{Store: store, TaskClass: "engine.test", TaskClasses: []string{"engine.test"}, InstanceID: store.owner, ConfigEpoch: 1, MaxAttempts: 1, Retention: time.Hour})
+	c, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.test", TaskClasses: []string{"engine.test"}, InstanceID: store.owner, ConfigEpoch: 1, MaxAttempts: 1, Retention: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

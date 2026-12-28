@@ -146,7 +146,7 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 		root.Kind != coordination.TaskKindOperation || root.Operation == nil || root.Operation.ClassID != request.OwnerClassID ||
 		!coordinatorOperationID.MatchString(root.Operation.ID) || root.Operation.Version < 1 || root.Operation.Version > 1<<16 ||
 		root.MaxAttempts < 1 || root.MaxAttempts > 100 || !validCoordinatorJSON(root.Payload) || !coordination.ValidScheduleTime(root.AvailableAt) ||
-		request.Retention <= 0 || request.Retention > maxCoordinatorWorkflowRetention ||
+		request.Retention <= 0 || request.Retention > maxCoordinatorWorkflowRetention || !request.Admission.Valid(root.AvailableAt) ||
 		(root.WorkflowID != uuid.Nil && root.WorkflowID != request.ID) || root.ParentTaskID != uuid.Nil || root.EmissionKey != "" ||
 		len(root.DependsOn) > 0 || len(root.DependsOnEmissions) > 0 {
 		return coordination.Workflow{}, false, ErrCoordinatorInvalid
@@ -174,6 +174,11 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 		return coordination.Workflow{}, false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Acquire the admission lock before the first consistent read. MariaDB's
+	// repeatable-read snapshot otherwise predates concurrent admissions.
+	if _, err = tx.Exec(ctx, `UPDATE coordination.runtime SET epoch=epoch WHERE singleton=true`); err != nil {
+		return coordination.Workflow{}, false, err
+	}
 	if err := verifyCoordinatorInstance(ctx, tx, request.Owner, request.ConfigEpoch); err != nil {
 		return coordination.Workflow{}, false, err
 	}
@@ -189,6 +194,36 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 	}
 	if !errors.Is(err, sqldb.ErrNoRows) {
 		return coordination.Workflow{}, false, err
+	}
+	// Another writer may have inserted the same receipt while we waited.
+	workflow, err = getWorkflowByIdempotencyKey(ctx, tx, request.OwnerClassID, idempotencyKey)
+	if err == nil {
+		if !equalBytes(workflow.inputHash, request.InputHash) {
+			return coordination.Workflow{}, false, ErrCoordinatorConflict
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return coordination.Workflow{}, false, err
+		}
+		return workflow.Workflow, false, nil
+	}
+	if !errors.Is(err, sqldb.ErrNoRows) {
+		return coordination.Workflow{}, false, err
+	}
+	if request.Admission.Mode == coordination.RequireExecutor {
+		var available bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM coordination.instances WHERE config_epoch=$1 AND lease_until>clock_timestamp() AND executor_classes LIKE $2)`, request.ConfigEpoch, "%,"+request.OwnerClassID+",%").Scan(&available); err != nil {
+			return coordination.Workflow{}, false, err
+		}
+		if !available {
+			return coordination.Workflow{}, false, coordination.ErrExecutorUnavailable
+		}
+	}
+	var pending int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM coordination.workflows WHERE owner_class_id=$1 AND state IN ('queued','running')`, request.OwnerClassID).Scan(&pending); err != nil {
+		return coordination.Workflow{}, false, err
+	}
+	if pending >= request.Admission.MaxPending {
+		return coordination.Workflow{}, false, coordination.ErrLimit
 	}
 	inserted, err := tx.Exec(ctx, `INSERT INTO coordination.workflows(workflow_id,root_task_id,owner_class_id,idempotency_key,
 		input_hash,config_epoch,state) VALUES($1,$2,$3,$4,$5,$6,'queued')

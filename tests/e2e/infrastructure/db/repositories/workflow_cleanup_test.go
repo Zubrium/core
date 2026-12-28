@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,7 +38,7 @@ func TestWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {
 	payload := []byte(`{"test":true}`)
 	hash := sha256.Sum256([]byte("operation.test\x001\x00" + string(payload)))
 	op := &coordination.OperationRef{ClassID: "worker.test", ID: "operation.test", Version: 1}
-	req := coordination.WorkflowRequest{ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "cleanup-restart", InputHash: hash[:],
+	req := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "cleanup-restart", InputHash: hash[:],
 		ConfigEpoch: epoch, Retention: time.Hour, Root: coordination.TaskRequest{ID: root, Kind: coordination.TaskKindOperation, Operation: op, Payload: payload, MaxAttempts: 1}}
 	if _, _, e = StartCoordinatorWorkflow(ctx, pool, req); e != nil {
 		t.Fatal(e)

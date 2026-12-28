@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -166,7 +167,7 @@ func (s *capturingWorkflowStore) copyRequests() []corecoord.WorkflowRequest {
 
 func workflowClientForGaps(t *testing.T, store *capturingWorkflowStore) *WorkflowClient {
 	t.Helper()
-	client, err := NewWorkflowClient(WorkflowClientConfig{Store: store, TaskClass: "engine.example", TaskClasses: []string{"engine.example"},
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: []string{"engine.example"},
 		InstanceID: uuid.New(), ConfigEpoch: 5,
 		MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {

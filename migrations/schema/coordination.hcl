@@ -152,6 +152,21 @@ table "instances" {
       type = "datetime(6)"
     }
   }
+  column "executor_classes" {
+    null = "false"
+    postgres {
+      type = "text"
+      default = "''"
+    }
+    sqlite {
+      type = "text"
+      default = "''"
+    }
+    mariadb {
+      type = "text"
+      default = "''"
+    }
+  }
   postgres {
     primary_key {
       columns = [column.instance_id]

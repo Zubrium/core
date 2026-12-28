@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,7 +37,7 @@ func TestWorkflowFailurePreservesIndependentBranch(t *testing.T) {
 	payload := []byte(`{"test":true}`)
 	hash := sha256.Sum256([]byte("operation.test\x001\x00" + string(payload)))
 	id, root := uuid.New(), uuid.New()
-	req := coordination.WorkflowRequest{ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "independent-branches",
+	req := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "independent-branches",
 		InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour, Root: coordination.TaskRequest{ID: root, Kind: coordination.TaskKindOperation,
 			Operation: &coordination.OperationRef{ClassID: "worker.test", ID: "operation.test", Version: 1}, Payload: payload, MaxAttempts: 1}}
 	if _, _, e = StartCoordinatorWorkflow(ctx, pool, req); e != nil {
@@ -105,7 +106,7 @@ func TestWorkflowLeaseExpiryPreservesIndependentBranch(t *testing.T) {
 	payload := []byte(`{"test":true}`)
 	hash := sha256.Sum256([]byte("operation.test\x001\x00" + string(payload)))
 	id, root := uuid.New(), uuid.New()
-	req := coordination.WorkflowRequest{ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "independent-branches",
+	req := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, ID: id, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "independent-branches",
 		InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour, Root: coordination.TaskRequest{ID: root, Kind: coordination.TaskKindOperation,
 			Operation: &coordination.OperationRef{ClassID: "worker.test", ID: "operation.test", Version: 1}, Payload: payload, MaxAttempts: 1}}
 	if _, _, e = StartCoordinatorWorkflow(ctx, pool, req); e != nil {

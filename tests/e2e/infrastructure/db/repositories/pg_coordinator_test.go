@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"strconv"
 	"strings"
 	"sync"
@@ -888,7 +889,7 @@ func registerWorkflowTestInstance(t *testing.T, ctx context.Context, pool sqldb.
 
 func workflowTestRequest(owner uuid.UUID, epoch int64, taskClass, operationID, payload string) corecoord.WorkflowRequest {
 	workflowID, taskID := uuid.New(), uuid.New()
-	return corecoord.WorkflowRequest{ID: workflowID, Owner: owner, OwnerClassID: taskClass, IdempotencyKey: "request-1",
+	return corecoord.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, ID: workflowID, Owner: owner, OwnerClassID: taskClass, IdempotencyKey: "request-1",
 		InputHash: workflowInputHash(payload, operationID, 1), ConfigEpoch: epoch, Retention: time.Hour,
 		Root: corecoord.TaskRequest{ID: taskID, WorkflowID: workflowID, Kind: corecoord.TaskKindOperation,
 			Operation: &corecoord.OperationRef{ClassID: taskClass, ID: operationID, Version: 1},
@@ -975,7 +976,7 @@ func disposableIsolatedWorkerPoolsRunIndependently(t *testing.T) {
 		InstanceLease: time.Minute, HeartbeatInterval: 5 * time.Second,
 		RetryBase: 50 * time.Millisecond, RetryMaximum: time.Second,
 		MaxAttempts: 3, MaxWorkflowTasks: 100, MaxChildrenPerTask: 8, WorkflowRetention: time.Hour,
-		TaskClasses: []string{mediaClass, prerClass, pubClass},
+		TaskClasses: []string{mediaClass, prerClass, pubClass}, Admissions: admissioncoord.UniformAdmission([]string{mediaClass, prerClass, pubClass}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 		Pools: []appcoord.TaskPoolConfig{
 			{ClassID: mediaClass, Enabled: true, Concurrency: 1, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 25 * time.Millisecond, Executor: mediaExecutor},
 			{ClassID: prerClass, Enabled: true, Concurrency: 2, LeaseDuration: 10 * time.Second, TaskTimeout: 30 * time.Second, PollInterval: 25 * time.Millisecond, Executor: fastExecutor},

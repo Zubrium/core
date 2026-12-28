@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"io"
 	"os"
 	"path/filepath"
@@ -59,7 +60,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 	}
 	if err := runtime.startCoordinator(ctx, hostconfig.CoordinatorRuntimeConfig{Fingerprint: strings.Repeat("d", 64), InstanceLease: 15 * time.Second, HeartbeatInterval: 250 * time.Millisecond,
 		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 3, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
-		TaskClasses: []string{"worker.test"}, Pools: []TaskPoolConfig{{ClassID: "worker.test", Enabled: true, Concurrency: 3, LeaseDuration: 9 * time.Second, TaskTimeout: 15 * time.Second, PollInterval: 20 * time.Millisecond,
+		TaskClasses: []string{"worker.test"}, Admissions: admissioncoord.UniformAdmission([]string{"worker.test"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Pools: []TaskPoolConfig{{ClassID: "worker.test", Enabled: true, Concurrency: 3, LeaseDuration: 9 * time.Second, TaskTimeout: 15 * time.Second, PollInterval: 20 * time.Millisecond,
 			Executor: OperationExecutorFunc(func(context.Context, Task) (TaskOutcome, error) {
 				return TaskOutcome{Result: []byte(`{"ok":true}`)}, nil
 			})}},

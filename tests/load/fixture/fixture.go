@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"io"
 	"net/url"
 	"os"
@@ -382,7 +383,7 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		Fingerprint: strings.Repeat("d", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second, MaxAttempts: 2, MaxWorkflowTasks: 10,
 		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
-		TaskClasses: []string{"load.engine"},
+		TaskClasses: []string{"load.engine"}, Admissions: admissioncoord.UniformAdmission([]string{"load.engine"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 		Pools: []core.TaskPoolConfig{{ClassID: "load.engine", Enabled: true, Concurrency: 4,
 			LeaseDuration: 4 * time.Second, TaskTimeout: 2 * time.Second, PollInterval: 100 * time.Millisecond,
 			Executor: core.OperationExecutorFunc(func(context.Context, core.Task) (core.TaskOutcome, error) {

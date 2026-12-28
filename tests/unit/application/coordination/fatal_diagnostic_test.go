@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"strings"
 	"testing"
 	"time"
@@ -120,7 +121,7 @@ func TestTaskPoolFailureDoesNotStopIndependentClasses(t *testing.T) {
 	for _, class := range []string{"test.worker", "test.independent"} {
 		pools = append(pools, TaskPoolConfig{ClassID: class, Enabled: true, Concurrency: 1, LeaseDuration: 3 * time.Second, TaskTimeout: time.Second, PollInterval: 10 * time.Millisecond, Executor: executor})
 	}
-	svc, err := NewService(ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond, RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker", "test.independent"}, Pools: pools})
+	svc, err := NewService(ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond, RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker", "test.independent"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker", "test.independent"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}), Pools: pools})
 	if err != nil {
 		t.Fatal(err)
 	}

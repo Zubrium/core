@@ -2,9 +2,14 @@ package coordinator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/Zubrium/core/v3/domain/telemetry"
+	"github.com/google/uuid"
 	"sync"
 	"time"
 )
@@ -33,6 +38,11 @@ type TaskPoolConfig struct {
 	Executor      OperationExecutor
 }
 
+// ExecutorRegistry records live class availability under the instance lease.
+type ExecutorRegistry interface {
+	SetInstanceExecutors(context.Context, uuid.UUID, int64, []string) error
+}
+
 type ServiceConfig struct {
 	Telemetry          telemetry.Observer
 	Store              ServiceStore
@@ -46,12 +56,14 @@ type ServiceConfig struct {
 	MaxChildrenPerTask int
 	WorkflowRetention  time.Duration
 	TaskClasses        []string
+	Admissions         map[string]corecoord.AdmissionPolicy
 	Pools              []TaskPoolConfig
 }
 
 // Service owns the live Coordinator instance, scoped workflow clients, safe
 // task control and the explicitly configured class-isolated worker pools.
 type Service struct {
+	registryMu   sync.Mutex
 	changes      *taskWake
 	mu           sync.RWMutex
 	cfg          ServiceConfig
@@ -94,15 +106,39 @@ func NewService(config ServiceConfig) (*Service, error) {
 		return nil, ErrInvalid
 	}
 	config.TaskClasses = append([]string(nil), config.TaskClasses...)
+	if len(config.TaskClasses) > 256 || len(config.Admissions) != len(config.TaskClasses) {
+		return nil, ErrInvalid
+	}
+	admissions := make(map[string]corecoord.AdmissionPolicy, len(config.Admissions))
+	for class, policy := range config.Admissions {
+		if !taskClassPattern.MatchString(class) || !policy.ConfigValid() {
+			return nil, ErrInvalid
+		}
+		admissions[class] = policy
+	}
+	config.Admissions = admissions
+	raw, _ := json.Marshal(admissions)
+	sum := sha256.Sum256(append([]byte(config.Fingerprint), raw...))
+	config.Fingerprint = hex.EncodeToString(sum[:])
 	seenClasses := make(map[string]struct{}, len(config.TaskClasses))
 	for _, class := range config.TaskClasses {
 		if !taskClassPattern.MatchString(class) {
+			return nil, ErrInvalid
+		}
+		if _, ok := config.Admissions[class]; !ok {
 			return nil, ErrInvalid
 		}
 		if _, duplicate := seenClasses[class]; duplicate {
 			return nil, ErrInvalid
 		}
 		seenClasses[class] = struct{}{}
+	}
+	for _, p := range config.Admissions {
+		if p.Mode == corecoord.RequireExecutor {
+			if _, ok := config.Store.(ExecutorRegistry); !ok {
+				return nil, ErrInvalid
+			}
+		}
 	}
 	seenPools := make(map[string]struct{}, len(config.Pools))
 	for _, pool := range config.Pools {
@@ -248,6 +284,19 @@ func (s *Service) Activate(ctx context.Context) error {
 		s.mu.Unlock()
 		return ErrInstanceNotReady
 	}
+	instance := s.instance
+	s.mu.Unlock()
+	if registry, ok := s.cfg.Store.(ExecutorRegistry); ok && s.requiresExecutorRegistry() {
+		if err := registry.SetInstanceExecutors(ctx, instance.ID(), instance.Epoch(), poolClasses); err != nil {
+			s.forgetExecutors(executors)
+			return err
+		}
+	}
+	s.mu.Lock()
+	if s.closing || s.failed {
+		s.mu.Unlock()
+		return ErrInstanceNotReady
+	}
 	s.activated = true
 	s.mu.Unlock()
 	for index, executor := range executors {
@@ -279,6 +328,26 @@ func (s *Service) monitorPool(class string, source <-chan error) {
 			err := safeCoordinatorFailure(fmt.Sprintf("task pool %s", class), cause)
 			s.poolFailures[class] = err
 			s.mu.Unlock()
+			s.registryMu.Lock()
+			s.mu.RLock()
+			instance := s.instance
+			remaining := make([]string, 0, len(s.poolClasses))
+			for _, other := range s.poolClasses {
+				if s.poolFailures[other] == nil {
+					remaining = append(remaining, other)
+				}
+			}
+			s.mu.RUnlock()
+			if registry, ok := s.cfg.Store.(ExecutorRegistry); ok && instance != nil && s.requiresExecutorRegistry() {
+				op, cancel := context.WithTimeout(ctx, s.cfg.HeartbeatInterval)
+				e := registry.SetInstanceExecutors(op, instance.ID(), instance.Epoch(), remaining)
+				cancel()
+				if e != nil {
+					s.fail("executor registry", e)
+					_ = instance.Close(context.Background())
+				}
+			}
+			s.registryMu.Unlock()
 			select {
 			case s.degradations <- PoolFailure{ClassID: class, Err: err}:
 			default:
@@ -437,7 +506,7 @@ func (s *Service) NewWorkflowClient(taskClass string) (*WorkflowClient, error) {
 	if instance == nil || closing || failed || !instance.Ready() {
 		return nil, ErrInstanceNotReady
 	}
-	client, err := NewWorkflowClient(WorkflowClientConfig{Store: s.cfg.Store, TaskClass: taskClass, TaskClasses: s.cfg.TaskClasses,
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: s.cfg.Admissions[taskClass], Store: s.cfg.Store, TaskClass: taskClass, TaskClasses: s.cfg.TaskClasses,
 		InstanceID: instance.ID(), ConfigEpoch: instance.Epoch(), MaxAttempts: s.cfg.MaxAttempts,
 		Retention: s.cfg.WorkflowRetention})
 	if err != nil {
@@ -545,4 +614,13 @@ func (s *Service) shutdown(executors []*TaskExecutor, instance *Instance, monito
 	close(s.degradations)
 	close(s.closeDone)
 	s.mu.Unlock()
+}
+
+func (s *Service) requiresExecutorRegistry() bool {
+	for _, p := range s.cfg.Admissions {
+		if p.Mode == corecoord.RequireExecutor {
+			return true
+		}
+	}
+	return false
 }

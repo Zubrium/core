@@ -4,6 +4,7 @@ import (
 	"time"
 
 	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
 )
 
 // CoordinatorRuntimeConfig contains explicit operational limits. Component
@@ -21,5 +22,7 @@ type CoordinatorRuntimeConfig struct {
 	WorkflowRetention  time.Duration
 	ShutdownTimeout    time.Duration
 	TaskClasses        []string
+	Admissions         map[string]corecoord.AdmissionPolicy
+	CoreAdmission      corecoord.AdmissionPolicy
 	Pools              []appcoord.TaskPoolConfig
 }

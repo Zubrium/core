@@ -33,6 +33,7 @@ type WorkflowReceipt struct {
 }
 
 type WorkflowClientConfig struct {
+	Admission   corecoord.AdmissionPolicy
 	Store       WorkflowStore
 	TaskClass   string
 	TaskClasses []string
@@ -45,6 +46,7 @@ type WorkflowClientConfig struct {
 // WorkflowClient is scoped at construction to one registered component. It
 // cannot submit work under another engine identity or an undeclared operation.
 type WorkflowClient struct {
+	admission   corecoord.AdmissionPolicy
 	store       WorkflowStore
 	results     TaskResultStore
 	status      corecoord.WorkflowStatusRepository
@@ -58,7 +60,7 @@ type WorkflowClient struct {
 }
 
 func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
-	if isNilInterface(config.Store) || !taskClassPattern.MatchString(config.TaskClass) || !containsTaskClass(config.TaskClasses, config.TaskClass) ||
+	if !config.Admission.ConfigValid() || isNilInterface(config.Store) || !taskClassPattern.MatchString(config.TaskClass) || !containsTaskClass(config.TaskClasses, config.TaskClass) ||
 		config.InstanceID == uuid.Nil || config.ConfigEpoch <= 0 || config.MaxAttempts < 1 || config.MaxAttempts > 100 ||
 		config.Retention <= 0 || config.Retention > 365*24*time.Hour {
 		return nil, ErrInvalid
@@ -67,7 +69,7 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 	// keeps existing WorkflowRepository implementations unchanged.
 	results, _ := config.Store.(TaskResultStore)
 	status, _ := config.Store.(corecoord.WorkflowStatusRepository)
-	return &WorkflowClient{store: config.Store, results: results, status: status, taskClass: config.TaskClass,
+	return &WorkflowClient{admission: config.Admission, store: config.Store, results: results, status: status, taskClass: config.TaskClass,
 		instanceID: config.InstanceID, configEpoch: config.ConfigEpoch, maxAttempts: config.MaxAttempts,
 		retention: config.Retention}, nil
 }
@@ -76,6 +78,9 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	if c == nil || isNilInterface(c.store) || ctx == nil || request.ContractVersion < 1 || request.ContractVersion > 1<<16 ||
 		!operationIDPattern.MatchString(request.OperationID) || !validCoordinatorIdempotencyKey(request.IdempotencyKey) ||
 		!validWorkflowPayload(request.Payload) || !corecoord.ValidScheduleTime(request.AvailableAt) {
+		return WorkflowReceipt{}, ErrInvalid
+	}
+	if !c.admission.Valid(request.AvailableAt) {
 		return WorkflowReceipt{}, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -91,7 +96,7 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	}
 	inputHash := corecoord.WorkflowInputHash(request.OperationID, request.ContractVersion, request.Payload, request.AvailableAt)
 	workflow, created, err := c.store.StartWorkflow(ctx, corecoord.WorkflowRequest{
-		ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
+		Admission: c.admission, ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
 		InputHash: inputHash[:], ConfigEpoch: c.configEpoch, Retention: c.retention,
 		Root: corecoord.TaskRequest{ID: rootID, WorkflowID: workflowID, Kind: corecoord.TaskKindOperation,
 			Operation: &corecoord.OperationRef{ClassID: c.taskClass, ID: request.OperationID,

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -162,7 +163,7 @@ func startPendingMatrixWorkflow(t *testing.T, ctx context.Context, pool db.Pool)
 	id, taskID := uuid.New(), uuid.New()
 	payload := json.RawMessage(`{"input":"restart"}`)
 	hash := sha256.Sum256([]byte("process\x001\x00" + string(payload)))
-	request := coordination.WorkflowRequest{
+	request := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 		ID: id, Owner: owner, OwnerClassID: "engine.matrix", IdempotencyKey: uuid.NewString(),
 		InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour,
 		Root: coordination.TaskRequest{ID: taskID, WorkflowID: id, Kind: coordination.TaskKindOperation,

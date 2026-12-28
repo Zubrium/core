@@ -5,6 +5,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,7 +36,7 @@ func TestScheduledWorkflowWaitsAndBindsReplay(t *testing.T) {
 	at := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
 	payload := []byte(`{"scheduled":true}`)
 	hash := coordination.WorkflowInputHash("operation.test", 1, payload, at)
-	req := coordination.WorkflowRequest{ID: uuid.New(), Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "scheduled", InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour,
+	req := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.Scheduled, MaxPending: 10000}, ID: uuid.New(), Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "scheduled", InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour,
 		Root: coordination.TaskRequest{ID: uuid.New(), Kind: coordination.TaskKindOperation, Operation: &coordination.OperationRef{ClassID: "worker.test", ID: "operation.test", Version: 1}, Payload: payload, MaxAttempts: 2, AvailableAt: at}}
 	if _, created, err := StartCoordinatorWorkflow(ctx, pool, req); err != nil || !created {
 		t.Fatalf("start created=%v err=%v", created, err)

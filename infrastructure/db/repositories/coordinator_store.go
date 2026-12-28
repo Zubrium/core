@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/Zubrium/core/v3/application/resource"
@@ -157,3 +160,30 @@ var _ interface {
 	Complete(context.Context, uuid.UUID, uuid.UUID, int64, int64, int, int, time.Duration, coordination.TaskOutcome) error
 	Fail(context.Context, uuid.UUID, uuid.UUID, int64, int64, string, bool, time.Duration, time.Duration) error
 } = CoordinatorStore{}
+
+// SetInstanceExecutors publishes active classes under the current instance lease.
+func (s CoordinatorStore) SetInstanceExecutors(ctx context.Context, id uuid.UUID, epoch int64, classes []string) error {
+	if ctx == nil || !s.valid() || id == uuid.Nil || epoch <= 0 || len(classes) > 256 {
+		return coordination.ErrInvalid
+	}
+	names := append([]string(nil), classes...)
+	sort.Strings(names)
+	pattern := regexp.MustCompile(`^[a-z][a-z0-9.-]{0,63}$`)
+	for i, name := range names {
+		if !pattern.MatchString(name) || i > 0 && names[i-1] == name {
+			return coordination.ErrInvalid
+		}
+	}
+	encoded := ""
+	if len(names) > 0 {
+		encoded = "," + strings.Join(names, ",") + ","
+	}
+	tag, err := s.Pool.Exec(resource.WithClass(ctx, resource.Critical), `UPDATE coordination.instances SET executor_classes=$1 WHERE instance_id=$2 AND config_epoch=$3 AND lease_until>clock_timestamp()`, encoded, id, epoch)
+	if err != nil {
+		return coordinatorStoreError(err)
+	}
+	if tag.RowsAffected() != 1 {
+		return coordination.ErrLeaseLost
+	}
+	return nil
+}

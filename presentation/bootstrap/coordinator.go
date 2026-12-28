@@ -16,6 +16,6 @@ func NewCoordinator(database db.Pool, cfg config.CoordinatorRuntimeConfig, obser
 		RetryBase: cfg.RetryBase, RetryMaximum: cfg.RetryMaximum,
 		MaxAttempts: cfg.MaxAttempts, MaxWorkflowTasks: cfg.MaxWorkflowTasks,
 		MaxChildrenPerTask: cfg.MaxChildrenPerTask, WorkflowRetention: cfg.WorkflowRetention,
-		TaskClasses: cfg.TaskClasses, Pools: cfg.Pools,
+		TaskClasses: cfg.TaskClasses, Pools: cfg.Pools, Admissions: cfg.Admissions,
 	})
 }

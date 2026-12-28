@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 func TestWorkflowStartRejectsInvalidPayloadsBeforePersistence(t *testing.T) {
 	store := &serviceStore{}
 	config := serviceTestConfig(store)
-	client, err := NewWorkflowClient(WorkflowClientConfig{Store: store, TaskClass: "engine.example", TaskClasses: config.TaskClasses,
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: config.TaskClasses,
 		InstanceID: uuid.New(), ConfigEpoch: 1,
 		MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {

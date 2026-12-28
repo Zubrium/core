@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"testing"
 	"time"
 )
@@ -33,6 +34,7 @@ func TestWorkflowCommitWakesOnlyItsLocalClass(t *testing.T) {
 	store := &serviceStore{}
 	config := serviceTestConfig(store)
 	config.TaskClasses = append(config.TaskClasses, "other.example")
+	config.Admissions = admissioncoord.UniformAdmission(config.TaskClasses, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})
 	otherPool := config.Pools[0]
 	otherPool.ClassID = "other.example"
 	config.Pools = append(config.Pools, otherPool)

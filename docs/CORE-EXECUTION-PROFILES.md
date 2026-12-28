@@ -16,3 +16,14 @@ A gateway can enqueue declared work without running its handlers. Core does not
 own the host's HTTP listener and cannot disable it. Cache invalidation remains
 active in every profile. Gateway cache warmup is enabled for Full and Gateway.
 File repair and partition migration are Core maintenance pools.
+
+## Task admission
+
+Configure `Admissions` for every declared task class and `CoreAdmission` for
+Core maintenance classes. The latter must admit immediate work. Set an explicit
+`MaxPending` for each policy. `RequireExecutor` checks the leased cluster-wide
+executor registry for a new request. `AllowQueued` accepts bounded durable work
+without a worker. `Scheduled` requires an explicit `AvailableAt` and never
+claims work before that time. A matching idempotent replay returns its existing
+receipt even when the queue is full or the executor has stopped. A changed input
+still conflicts. Admission policy is part of the Coordinator fingerprint.

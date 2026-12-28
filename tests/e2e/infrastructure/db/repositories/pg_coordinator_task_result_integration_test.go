@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"reflect"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestDisposableOwnerScopedTaskResult(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = ReleaseCoordinatorInstance(context.Background(), pool, owner, epoch) })
 
-		client, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{
+		client, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 			Store: store, TaskClass: "engine.website", TaskClasses: []string{"engine.website", "worker.prerender"},
 			InstanceID: owner, ConfigEpoch: epoch, MaxAttempts: 3, Retention: time.Hour,
 		})
@@ -106,7 +107,7 @@ func TestDisposableOwnerScopedTaskResult(t *testing.T) {
 		}
 
 		t.Run("foreign engine cannot read", func(t *testing.T) {
-			foreign, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{
+			foreign, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 				Store: store, TaskClass: "engine.content", TaskClasses: []string{"engine.website", "worker.prerender", "engine.content"},
 				InstanceID: owner, ConfigEpoch: epoch,
 				MaxAttempts: 3, Retention: time.Hour,

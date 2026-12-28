@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
 	"strings"
 	"sync"
 	"testing"
@@ -130,7 +131,7 @@ func serviceTestConfig(store *serviceStore) ServiceConfig {
 	return ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 6 * time.Second,
 		HeartbeatInterval: time.Second, RetryBase: time.Second, RetryMaximum: 5 * time.Second,
 		MaxAttempts: 3, MaxWorkflowTasks: 100, MaxChildrenPerTask: 10, WorkflowRetention: time.Hour,
-		TaskClasses: []string{"engine.example"},
+		TaskClasses: []string{"engine.example"}, Admissions: admissioncoord.UniformAdmission([]string{"engine.example"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 		Pools: []TaskPoolConfig{{
 			ClassID: "engine.example", Enabled: true, Concurrency: 1, LeaseDuration: 4 * time.Second,
 			TaskTimeout: time.Minute, PollInterval: 100 * time.Millisecond,
@@ -264,6 +265,7 @@ func TestCoordinatorServiceActivatesIsolatedClassPools(t *testing.T) {
 	cfg := serviceTestConfig(store.serviceStore)
 	cfg.Store = store
 	cfg.TaskClasses = []string{"worker.archive", "worker.media", "worker.prerender", "engine.website"}
+	cfg.Admissions = admissioncoord.UniformAdmission(cfg.TaskClasses, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})
 	cfg.Pools = []TaskPoolConfig{
 		{ClassID: "worker.archive", Enabled: false, Concurrency: 1, LeaseDuration: 4 * time.Second, TaskTimeout: time.Minute, PollInterval: 10 * time.Millisecond},
 		{ClassID: "worker.media", Enabled: true, Concurrency: 1, LeaseDuration: 4 * time.Second, TaskTimeout: time.Minute, PollInterval: 10 * time.Millisecond,
@@ -321,6 +323,7 @@ func TestCoordinatorServiceFailedActivationIsTerminal(t *testing.T) {
 	store := &serviceStore{}
 	cfg := serviceTestConfig(store)
 	cfg.TaskClasses = []string{"engine.example", "engine.second"}
+	cfg.Admissions = admissioncoord.UniformAdmission(cfg.TaskClasses, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})
 	cfg.Pools = append(cfg.Pools, TaskPoolConfig{
 		ClassID: "engine.second", Enabled: true, Concurrency: 1, LeaseDuration: 4 * time.Second,
 		TaskTimeout: time.Minute, PollInterval: 100 * time.Millisecond,
@@ -439,6 +442,7 @@ func TestCoordinatorServiceIsolatesSaturatedWorkerPool(t *testing.T) {
 	cfg := serviceTestConfig(store.serviceStore)
 	cfg.Store = store
 	cfg.TaskClasses = []string{mediaClass, prerClass, pubClass}
+	cfg.Admissions = admissioncoord.UniformAdmission(cfg.TaskClasses, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})
 	cfg.Pools = []TaskPoolConfig{
 		{ClassID: mediaClass, Enabled: true, Concurrency: 1, LeaseDuration: 4 * time.Second, TaskTimeout: time.Minute, PollInterval: 5 * time.Millisecond,
 			Executor: testExecutorFor(map[string]TestTaskHandler{operationHandlerKey(mediaClass, "process", 1): func(ctx context.Context, _ Task) (corecoord.TaskOutcome, error) {

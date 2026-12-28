@@ -23,6 +23,7 @@ var (
 	ErrCoordinatorStale      = corecoord.ErrStale
 	ErrCoordinatorInvalid    = corecoord.ErrInvalid
 	ErrCoordinatorLimit      = corecoord.ErrLimit
+	ErrExecutorUnavailable   = corecoord.ErrExecutorUnavailable
 )
 
 type WorkflowRequest = corecoord.WorkflowRequest
@@ -73,6 +74,19 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 	r.coordinatorStopping = false
 	r.coordinatorMu.Unlock()
 
+	admissions := make(map[string]corecoord.AdmissionPolicy, len(cfg.Admissions)+2)
+	for k, v := range cfg.Admissions {
+		admissions[k] = v
+	}
+	cfg.Admissions = admissions
+	// Core maintenance submits immediately available work.
+	if (r.fileRepairs != nil || r.migrationStorage != nil) &&
+		(!cfg.CoreAdmission.ConfigValid() || cfg.CoreAdmission.Mode == corecoord.Scheduled) {
+		r.coordinatorMu.Lock()
+		r.coordinatorStarting = false
+		r.coordinatorMu.Unlock()
+		return ErrCoordinatorInvalid
+	}
 	if r.fileRepairs != nil {
 		invalid := false
 		for _, class := range cfg.TaskClasses {
@@ -93,6 +107,7 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 			return ErrCoordinatorInvalid
 		}
 		cfg.TaskClasses = append(append([]string(nil), cfg.TaskClasses...), appcoord.FileRepairTaskClass)
+		cfg.Admissions[appcoord.FileRepairTaskClass] = cfg.CoreAdmission
 		w := r.fileRepairWorker
 		cfg.Pools = append(append([]appcoord.TaskPoolConfig(nil), cfg.Pools...), appcoord.TaskPoolConfig{
 			ClassID: appcoord.FileRepairTaskClass, Enabled: true, Concurrency: w.Concurrency, LeaseDuration: w.LeaseDuration,
@@ -136,6 +151,7 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 			return ErrCoordinatorInvalid
 		}
 		cfg.TaskClasses = append(append([]string(nil), cfg.TaskClasses...), appcoord.PartitionTaskClass)
+		cfg.Admissions[appcoord.PartitionTaskClass] = cfg.CoreAdmission
 		cfg.Pools = append(append([]appcoord.TaskPoolConfig(nil), cfg.Pools...), appcoord.TaskPoolConfig{
 			ClassID: appcoord.PartitionTaskClass, Enabled: true, Concurrency: r.migrationWorker.Concurrency,
 			LeaseDuration: r.migrationWorker.LeaseDuration, TaskTimeout: r.migrationWorker.TaskTimeout, PollInterval: r.migrationWorker.PollInterval,

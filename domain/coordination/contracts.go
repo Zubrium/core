@@ -155,6 +155,7 @@ type TaskRequest struct {
 }
 
 type WorkflowRequest struct {
+	Admission      AdmissionPolicy
 	ID             uuid.UUID
 	Owner          uuid.UUID
 	OwnerClassID   string
