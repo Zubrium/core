@@ -22,7 +22,9 @@ import (
 
 type deadlineOnceStore struct {
 	repositories.CoordinatorStore
-	calls atomic.Int32
+	calls     atomic.Int32
+	commits   atomic.Int32
+	committed chan struct{}
 }
 
 func (s *deadlineOnceStore) Complete(ctx context.Context, taskID, owner uuid.UUID, epoch, token int64,
@@ -31,7 +33,15 @@ func (s *deadlineOnceStore) Complete(ctx context.Context, taskID, owner uuid.UUI
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	return s.CoordinatorStore.Complete(ctx, taskID, owner, epoch, token, maxTasks, maxChildren, retention, outcome)
+	err := s.CoordinatorStore.Complete(ctx, taskID, owner, epoch, token, maxTasks, maxChildren, retention, outcome)
+	if err == nil {
+		s.commits.Add(1)
+		select {
+		case s.committed <- struct{}{}:
+		default:
+		}
+	}
+	return err
 }
 
 func TestSQLiteRecoversTaskAfterUnconfirmedCompletion(t *testing.T) {
@@ -48,7 +58,7 @@ func TestSQLiteRecoversTaskAfterUnconfirmedCompletion(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	store := &deadlineOnceStore{CoordinatorStore: repositories.CoordinatorStore{Pool: db.RelationalPool()}}
+	store := &deadlineOnceStore{CoordinatorStore: repositories.CoordinatorStore{Pool: db.RelationalPool()}, committed: make(chan struct{}, 1)}
 	svc, err := coordinator.NewService(coordinator.ServiceConfig{
 		Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second,
 		HeartbeatInterval: 100 * time.Millisecond, RetryBase: 10 * time.Millisecond,
@@ -102,8 +112,17 @@ func TestSQLiteRecoversTaskAfterUnconfirmedCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 		if workflow.State == "succeeded" {
-			if store.calls.Load() != 2 {
-				t.Fatalf("completion attempts = %d, want 2", store.calls.Load())
+			select {
+			case <-store.committed:
+			case <-time.After(time.Second):
+				t.Fatal("successful completion not observed")
+			}
+			if store.calls.Load() < 2 || store.commits.Load() != 1 {
+				t.Fatalf("completion attempts = %d, commits = %d", store.calls.Load(), store.commits.Load())
+			}
+			var taskCount int
+			if err := db.RelationalPool().QueryRow(context.Background(), `SELECT count(*) FROM coordination.tasks WHERE workflow_id=$1`, receipt.WorkflowID).Scan(&taskCount); err != nil || taskCount != 1 {
+				t.Fatalf("task count = %d, error = %v", taskCount, err)
 			}
 			replay, err := client.Start(context.Background(), request)
 			if err != nil || replay.Created || replay.WorkflowID != receipt.WorkflowID {
