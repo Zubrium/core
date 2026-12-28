@@ -43,3 +43,9 @@ The local command discovered the test but **skipped** it because the database
 was not configured; PostgreSQL execution and outcome remain pending CI. This
 experiment tests a possible mechanism and does not establish that it caused the
 original smoke failure.
+
+The fixture subsequently added separate lightweight-lock and active-client-wait
+counts, and included aborted idle transactions in the idle count. Local
+`go test -race -tags=core_load_harness,core_test_sources ./tests/load/fixture`,
+load-tool `go vet`, and 16 Python unit tests passed. Real-PostgreSQL validation
+of these two additional fields remains pending the next CI run.

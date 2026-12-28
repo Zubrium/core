@@ -36,7 +36,7 @@ func (c diagnosticConn) QueryContext(_ context.Context, query string, _ []driver
 		return nil, errors.New("sensitive database error")
 	}
 	if strings.Contains(query, "FILTER") {
-		return &diagnosticRows{columns: []string{"active", "lock", "io", "idle_tx", "age"}, values: []driver.Value{int64(4), int64(2), int64(1), int64(3), int64(5000)}}, nil
+		return &diagnosticRows{columns: []string{"active", "lock", "lwlock", "io", "client", "idle_tx", "age"}, values: []driver.Value{int64(4), int64(2), int64(5), int64(1), int64(6), int64(3), int64(5000)}}, nil
 	}
 	if strings.Contains(query, "pg_stat_activity") {
 		return &diagnosticRows{columns: []string{"count"}, values: []driver.Value{int64(8)}}, nil
@@ -65,7 +65,7 @@ func TestPostgresActivityDiagnostics(t *testing.T) {
 	f := &Fixture{observer: db, cfg: core.RuntimeConfig{Database: core.DatabaseConfig{Type: core.DatabaseTypePostgres}}}
 	result := map[string]any{}
 	f.databaseMetrics(result)
-	for key, want := range map[string]int64{"postgres_active": 4, "postgres_wait_lock": 2, "postgres_wait_io": 1, "postgres_idle_in_transaction": 3, "postgres_oldest_transaction_ms": 5000} {
+	for key, want := range map[string]int64{"postgres_active": 4, "postgres_wait_lock": 2, "postgres_wait_io": 1, "postgres_wait_lwlock": 5, "postgres_active_wait_client": 6, "postgres_idle_in_transaction": 3, "postgres_oldest_transaction_ms": 5000} {
 		if result[key] != want {
 			t.Errorf("%s = %v; want %d", key, result[key], want)
 		}

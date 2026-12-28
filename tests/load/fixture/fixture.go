@@ -691,20 +691,24 @@ func (f *Fixture) databaseMetrics(result map[string]any) {
 		}
 		// Only aggregate own-role activity; never expose SQL, identifiers,
 		// session addresses or individual connection details in load reports.
-		var active, lockWait, ioWait, idleTx, oldestTxMS int64
+		var active, lockWait, lwlockWait, ioWait, clientWait, idleTx, oldestTxMS int64
 		err := f.observer.QueryRowContext(ctx, `SELECT
  COUNT(*) FILTER (WHERE state='active'),
  COUNT(*) FILTER (WHERE wait_event_type='Lock'),
+ COUNT(*) FILTER (WHERE wait_event_type='LWLock'),
  COUNT(*) FILTER (WHERE wait_event_type='IO'),
- COUNT(*) FILTER (WHERE state='idle in transaction'),
+ COUNT(*) FILTER (WHERE state='active' AND wait_event_type='Client'),
+ COUNT(*) FILTER (WHERE state LIKE 'idle in transaction%'),
  COALESCE(MAX(EXTRACT(EPOCH FROM (clock_timestamp()-xact_start))*1000) FILTER (WHERE xact_start IS NOT NULL),0)::bigint
- FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid()`).Scan(&active, &lockWait, &ioWait, &idleTx, &oldestTxMS)
+ FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user AND pid<>pg_backend_pid()`).Scan(&active, &lockWait, &lwlockWait, &ioWait, &clientWait, &idleTx, &oldestTxMS)
 		if err != nil {
 			result["postgres_activity"] = "unavailable"
 		} else {
 			result["postgres_active"] = active
 			result["postgres_wait_lock"] = lockWait
+			result["postgres_wait_lwlock"] = lwlockWait
 			result["postgres_wait_io"] = ioWait
+			result["postgres_active_wait_client"] = clientWait
 			result["postgres_idle_in_transaction"] = idleTx
 			result["postgres_oldest_transaction_ms"] = oldestTxMS
 		}

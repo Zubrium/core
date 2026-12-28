@@ -111,7 +111,7 @@ jobs:
           import json, os
           from pathlib import Path
           path = Path('tests/load/reports') / os.environ['CORE_LOAD_RUN_ID'] / 'metrics.jsonl'
-          required = {'postgres_active', 'postgres_wait_lock', 'postgres_wait_io', 'postgres_idle_in_transaction', 'postgres_oldest_transaction_ms'}
+          required = {'postgres_active', 'postgres_wait_lock', 'postgres_wait_io', 'postgres_wait_lwlock', 'postgres_active_wait_client', 'postgres_idle_in_transaction', 'postgres_oldest_transaction_ms'}
           with path.open() as stream:
               if not any(required <= json.loads(line).keys() for line in stream):
                   raise SystemExit('PostgreSQL activity diagnostics unavailable for the entire run')
