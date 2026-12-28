@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zubrium/core/v3/application/resource"
@@ -66,6 +67,7 @@ type KeyLimitConfig = resource.KeyLimitConfig
 type CounterConfig struct{ MaxAttempts int }
 
 type ModuleDataNamespace struct {
+	Commit     *CommitConfig
 	Counter    *CounterConfig
 	KeyLimit   *KeyLimitConfig
 	Placement  Placement
@@ -108,6 +110,7 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
+	commit     *CommitConfig
 	counter    *CounterConfig
 	keyLimiter *resource.KeyLimiter
 	routed     domainengine.Repository
@@ -182,7 +185,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 		}
 		scopes := make(map[string]struct{}, len(namespace.ScopeTypes))
 		for _, scope := range namespace.ScopeTypes {
-			if !moduleScopePattern.MatchString(scope) {
+			if !moduleScopePattern.MatchString(scope) || scope == topology.InternalScope {
 				return nil, ErrModuleDataInvalid
 			}
 			if _, exists := scopes[scope]; exists {
@@ -196,6 +199,17 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 			fields[name] = field
+		}
+		var commit *CommitConfig
+		if namespace.Commit != nil {
+			if namespace.Mode != StoragePersistent || namespace.Counter != nil || !namespace.Commit.valid() {
+				return nil, ErrModuleDataInvalid
+			}
+			copy := CommitConfig{Operations: make(map[string]time.Duration, len(namespace.Commit.Operations))}
+			for operation, ttl := range namespace.Commit.Operations {
+				copy.Operations[operation] = ttl
+			}
+			commit = &copy
 		}
 		var counter *CounterConfig
 		if namespace.Counter != nil {
@@ -213,7 +227,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit}
 	}
 	return result, nil
 }

@@ -50,6 +50,11 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return data.PersistentRevision(n)
 }
 
+type ModuleDataCommitConfig = appengine.CommitConfig
+type ModuleDataCommitToken = appengine.CommitToken
+type ModuleDataCommitRequest = appengine.CommitRequest
+type ModuleDataCommitResult = appengine.CommitResult
+type ModuleDataCounterValue = appengine.CounterValue
 type ModuleDataCounterConfig = appengine.CounterConfig
 type ModuleDataKeyLimit = appengine.KeyLimitConfig
 type ModuleDataNamespace = appengine.ModuleDataNamespace

@@ -38,6 +38,11 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return handlers.PersistentModuleDataRevision(n)
 }
 
+type ModuleDataCommitConfig = handlers.ModuleDataCommitConfig
+type ModuleDataCommitToken = handlers.ModuleDataCommitToken
+type ModuleDataCommitRequest = handlers.ModuleDataCommitRequest
+type ModuleDataCommitResult = handlers.ModuleDataCommitResult
+type ModuleDataCounterValue = handlers.ModuleDataCounterValue
 type ModuleDataCounterConfig = handlers.ModuleDataCounterConfig
 type ModuleDataKeyLimit = handlers.ModuleDataKeyLimit
 type ModuleDataNamespace = handlers.ModuleDataNamespace
