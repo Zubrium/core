@@ -35,3 +35,17 @@ The following subsequent local commands completed with exit 0:
 The queue limits bound waiters and key references, not a separately measured
 byte budget. Additional realistic contention/load and multi-process checks
 remain required before release acceptance.
+
+A further disposable SQLite test, `TestSQLiteHotKeyQueuePreservesIndependentCounter`,
+held one hot counter operation before its SQL read, started another operation
+on that key, and committed an independent counter while the hot operation was
+held. After releasing it, both hot increments committed and the stored result
+was 2; the independent result was 1. `GOFLAGS=-race python3 tests/run.py e2e
+--run '^TestSQLiteHotKeyQueuePreservesIndependentCounter$'` passed (1/1). The
+controlled hold isolates the queue and is not a production load benchmark.
+
+For commit `05f1d77`, GitHub Actions passed [the six SQLite/PostgreSQL/MariaDB
+with FS/MinIO combinations](https://github.com/Zubrium/core/actions/runs/52390419124)
+and [four load smoke combinations](https://github.com/Zubrium/core/actions/runs/52390418968).
+The [integration workflow](https://github.com/Zubrium/core/actions/runs/52390418917)
+passed its main job; its separate real-S3 job was skipped.
