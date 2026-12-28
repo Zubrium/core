@@ -21,3 +21,10 @@ an unavailable query explicitly. The local fixture tests passed with `go test
 tool `go vet` and 16 Python unit tests also passed. The PostgreSQL CI workload
 must still verify the query against a real server; this instrumentation does
 not itself establish the cause of the earlier failure.
+
+Attempt 2 completed successfully for the previously failed `postgres-fs` job:
+restart and PostgreSQL-outage seed/replay checks passed, fault-phase traffic was
+8,630 requests with zero reported errors, and `coordinator_fatal` was 0. The
+observer did record one cache invalidation listener disconnect during the
+injected outage. This successful repeat does not explain attempt 1 or prove a
+fix; both attempts remain relevant evidence.
