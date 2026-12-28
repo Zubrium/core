@@ -40,3 +40,6 @@ Uniform throughput peaked at two files in this sample. The single hot key
 produced more than four CAS retries per completed update at every file count.
 Treat this as a short contention measurement. It does not determine sustained
 Balanced RPS, server failover capacity or cross-version regression.
+
+The measurements above used the original one-second queue budget (749e16b).
+[Linux CI](https://github.com/Zubrium/core/actions/runs/52277377440) rejected requests during saturation. The conservation fixture now allows 10 seconds for admission and SQLite busy waits and records maximum latency. Production settings are unchanged. The earlier numbers do not establish latency under the new budget.

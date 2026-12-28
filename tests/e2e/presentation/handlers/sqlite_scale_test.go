@@ -41,6 +41,11 @@ func TestSQLiteShardScaling(t *testing.T) {
 			}
 			t.Logf("disposable SQLite=%v FS=%s no network", paths, objects)
 			cfg := localStorageRuntimeConfig(paths[0], config.ObjectStoreConfig{Type: "fs", Directory: objects})
+			// This suite verifies conservation at saturation. Give the SQL queue a
+			// separate budget from the one-second overload fixture. Keep FULL sync,
+			// eight clients, bounded waits and no retries for rejected requests.
+			cfg.Resources.Interactive.Wait = 10 * time.Second
+			cfg.Database.SQLiteBusyTimeout = 10 * time.Second
 			a := config.ShardingAccess{Monitoring: "monitor", Shards: "shards", Balancing: "balancing", Resources: "resources", Coordinator: "execution", Audit: "audit"}
 			for _, g := range []string{a.Monitoring, a.Shards, a.Balancing, a.Resources, a.Coordinator, a.Audit} {
 				cfg.AccessGroups[g] = access.LevelWrite
@@ -185,5 +190,5 @@ func exerciseSQLiteScale(t *testing.T, ctx context.Context, store *ModuleDataSto
 		conflicts += n
 	}
 	pct := func(q int) int64 { return latencies[(q*cycles+99)/100-1].Microseconds() }
-	t.Logf("SCALE %d %s %d %.1f %d %d %d %d", files, shape, cycles, float64(cycles)/elapsed.Seconds(), pct(50), pct(95), pct(99), conflicts)
+	t.Logf("SCALE %d %s %d %.1f %d %d %d %d max_us=%d", files, shape, cycles, float64(cycles)/elapsed.Seconds(), pct(50), pct(95), pct(99), conflicts, latencies[len(latencies)-1].Microseconds())
 }
