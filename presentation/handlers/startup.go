@@ -40,6 +40,9 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 		notifyDone:           make(chan struct{}),
 		errors:               make(chan error, 8),
 	}
+	if cfg.Sharding != nil {
+		r.autoBalance = cfg.Sharding.AutoBalance
+	}
 	if r.warmup != nil {
 		r.refreshDone = make(chan struct{})
 		go func() {

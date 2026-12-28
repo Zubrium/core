@@ -1,0 +1,114 @@
+package balancing
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Zubrium/core/v3/domain/topology"
+)
+
+// Scope identifies one independently balanced namespace.
+type Scope struct {
+	Module, Namespace string
+	Policy            Config
+}
+
+// Snapshot contains observations for exactly one scope. Measurements must be
+// produced by a trusted infrastructure adapter, in the units of shard capacity.
+type Snapshot struct {
+	Shards     []Shard
+	Samples    []Sample
+	Partitions []Partition
+}
+
+type Measurements interface {
+	Snapshot(context.Context, string, string) (Snapshot, error)
+}
+
+// Submitter persists a migration through the durable Coordinator. Repeated
+// submissions with the same migration ID must return the original receipt.
+type Submitter interface {
+	SubmitMigration(context.Context, topology.Migration) error
+}
+
+type Controller struct {
+	Measurements Measurements
+	Catalog      topology.Catalog
+	Submitter    Submitter
+}
+
+// Tick proposes at most one move. Placement is rechecked against the
+// authoritative catalog immediately before submission. The migration workflow
+// must still fence and compare the generation when it executes.
+func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topology.Migration, error) {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Submitter == nil || scope.Module == "" || scope.Namespace == "" {
+		return nil, ErrMeasurements
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	snapshot, err := c.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range snapshot.Partitions {
+		if p.Namespace != scope.Namespace {
+			return nil, ErrMeasurements
+		}
+	}
+	proposal, err := Plan(now, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
+	if err != nil || proposal == nil {
+		return nil, err
+	}
+	placement, err := c.Catalog.Load(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	if !placement.Valid() || placement.Generation != proposal.Generation || uint64(proposal.Partition) >= uint64(len(placement.Owners)) || placement.Owners[proposal.Partition] != proposal.Source {
+		return nil, topology.ErrStaleMap
+	}
+	// The identity includes the generation, so a later move cannot replay an
+	// earlier decision. Delimiters cannot occur in validated shard IDs; quote
+	// the module and namespace to keep their boundaries unambiguous.
+	identity := fmt.Sprintf("%q/%q/%d/%d/%q/%q", scope.Module, scope.Namespace, proposal.Generation, proposal.Partition, proposal.Source, proposal.Target)
+	sum := sha256.Sum256([]byte(identity))
+	m := topology.Migration{ID: hex.EncodeToString(sum[:]), Module: scope.Module, Namespace: scope.Namespace,
+		Partition: proposal.Partition, Generation: proposal.Generation, Source: proposal.Source, Target: proposal.Target, Phase: topology.Copying}
+	if !m.Valid() {
+		return nil, ErrMeasurements
+	}
+	if err := c.Submitter.SubmitMigration(ctx, m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// Run processes scopes sequentially. Failure of one scope does not prevent
+// independent scopes from being considered. The caller owns cancellation and
+// receives errors through report; no work is detached after Run returns.
+func (c Controller) Run(ctx context.Context, interval time.Duration, scopes []Scope, report func(error)) error {
+	if ctx == nil || interval <= 0 || len(scopes) == 0 || report == nil {
+		return ErrMeasurements
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case now := <-ticker.C:
+			for _, scope := range scopes {
+				if _, err := c.Tick(ctx, now, scope); err != nil && !errors.Is(err, context.Canceled) {
+					report(fmt.Errorf("balance %s/%s: %w", scope.Module, scope.Namespace, err))
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+			}
+		}
+	}
+}

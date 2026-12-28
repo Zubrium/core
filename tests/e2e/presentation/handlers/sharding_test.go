@@ -4,6 +4,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/core/v3/application/balancing"
 	app "github.com/Zubrium/core/v3/application/data"
 	"github.com/Zubrium/core/v3/application/routing"
 	"github.com/Zubrium/core/v3/domain/access"
@@ -432,4 +435,120 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 			t.Fatalf("read moved %v", err)
 		}
 	}
+}
+
+func TestSQLiteAutomaticBalanceMigratesPartition(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	for _, dir := range []string{"system", "second", "objects"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := localStorageRuntimeConfig(filepath.Join(root, "system", "core.db"), config.ObjectStoreConfig{Type: "fs", Directory: filepath.Join(root, "objects")})
+	second := cfg.Database
+	second.SQLitePath = filepath.Join(root, "second", "core.db")
+	groups := config.ShardingAccess{Monitoring: "shard_monitor", Shards: "shard_manage", Balancing: "shard_balance", Resources: "shard_resources", Coordinator: "shard_coordinator", Audit: "shard_audit"}
+	for _, g := range []string{groups.Monitoring, groups.Shards, groups.Balancing, groups.Resources, groups.Coordinator, groups.Audit} {
+		cfg.AccessGroups[g] = access.LevelWrite
+	}
+	policy := topology.Placement{Strategy: topology.Hash, Partitions: 2}
+	const module = "engine.shard"
+	cfg.Sharding = &config.ShardingConfig{Access: groups, MaxJournalChangeBytes: 16 << 20, SystemID: "system",
+		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
+		Shards:          []config.ShardConfig{{ID: "second", Database: second}},
+		Assignments:     []topology.Assignment{{ModuleID: module, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
+	measurements := testBalanceMeasurements{at: time.Now().Add(-time.Second)}
+	cfg.Sharding.AutoBalance = &config.AutoBalanceConfig{Interval: 30 * time.Millisecond, Measurements: measurements,
+		Scopes: []balancing.Scope{{Module: module, Namespace: "records", Policy: balancing.Config{Window: 2, MaxSampleAge: time.Minute, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}}}}
+	runtime, secret, err := startTestRuntime(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	session, err := runtime.authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"coordinator", module} {
+		if err = runtime.Registry().Register(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := runtime.Data().RegisterDataModule(ModuleDataDescriptor{ModuleID: module, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []data.Key
+	for i := 0; len(keys) < 3 && i < 100; i++ {
+		k := data.Key{Namespace: "records", ScopeType: "global", ScopeID: "all", RecordKey: fmt.Sprintf("key-%d", i)}
+		part, e := topology.PartitionFor(policy, k)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if part == 0 {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) != 3 {
+		t.Fatal("no partition keys")
+	}
+	for _, k := range keys {
+		if _, err = store.Put(ctx, k, data.Value{Payload: []byte(`{"ok":true}`), PayloadVersion: 1}, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
+		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 100, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
+		t.Fatal(err)
+	}
+	if err = runtime.activateCoordinator(ctx); err != nil {
+		t.Fatal(err)
+	}
+	identity := fmt.Sprintf("%q/%q/%d/%d/%q/%q", module, "records", 1, 0, "system", "second")
+	hash := sha256.Sum256([]byte(identity))
+	migrationID := hex.EncodeToString(hash[:])
+	for {
+		placement, err := runtime.Sharding().Placement(ctx, session, module, "records")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if placement.Generation == 2 && placement.Owners[0] == "second" {
+			migration, err := runtime.migrationStorage.Catalog.Load(ctx, migrationID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if migration.Phase == topology.Finished {
+				break
+			}
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	for _, k := range keys {
+		if _, err = store.Get(ctx, k); err != nil {
+			t.Fatalf("read moved: %v", err)
+		}
+	}
+}
+
+type testBalanceMeasurements struct{ at time.Time }
+
+func (s testBalanceMeasurements) Snapshot(_ context.Context, _, ns string) (balancing.Snapshot, error) {
+	a, b := balancing.Shard{ID: "system"}, balancing.Shard{ID: "second"}
+	var x, y, d balancing.Vector
+	for i := range a.Capacity {
+		a.Resources[i] = "system"
+		b.Resources[i] = "second"
+		a.Capacity[i] = 100
+		b.Capacity[i] = 100
+		x[i] = 90
+		y[i] = 10
+		d[i] = 30
+	}
+	return balancing.Snapshot{Shards: []balancing.Shard{a, b}, Samples: []balancing.Sample{{At: s.at.Add(-time.Second), Shard: "system", Usage: x}, {At: s.at, Shard: "system", Usage: x}, {At: s.at.Add(-time.Second), Shard: "second", Usage: y}, {At: s.at, Shard: "second", Usage: y}}, Partitions: []balancing.Partition{{Namespace: ns, ID: 0, Owner: "system", Generation: 1, Demand: d}}}, nil
 }

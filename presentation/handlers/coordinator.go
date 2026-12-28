@@ -70,6 +70,7 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 		return ErrCoordinatorInvalid
 	}
 	r.coordinatorStarting = true
+	r.coordinatorStopping = false
 	r.coordinatorMu.Unlock()
 
 	if r.fileRepairs != nil {
@@ -178,7 +179,10 @@ func (r *Runtime) activateCoordinator(ctx context.Context) error {
 	if service == nil {
 		return appcoord.ErrInstanceNotReady
 	}
-	return service.Activate(ctx)
+	if err := service.Activate(ctx); err != nil {
+		return err
+	}
+	return r.startAutoBalance(service)
 }
 
 func (r *Runtime) coordinatorReady() bool {
@@ -251,11 +255,25 @@ func (r *Runtime) closeCoordinator(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
-	r.coordinatorMu.RLock()
+	r.coordinatorMu.Lock()
 	service := r.coordinator
-	r.coordinatorMu.RUnlock()
+	if service != nil {
+		r.coordinatorStopping = true
+	}
+	cancel, done := r.balanceCancel, r.balanceDone
+	r.coordinatorMu.Unlock()
 	if service == nil {
 		return nil
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if err := service.Close(ctx); err != nil {
 		return err
@@ -263,6 +281,7 @@ func (r *Runtime) closeCoordinator(ctx context.Context) error {
 	r.coordinatorMu.Lock()
 	if r.coordinator == service {
 		r.coordinator = nil
+		r.balanceCancel, r.balanceDone = nil, nil
 	}
 	r.coordinatorMu.Unlock()
 	return nil

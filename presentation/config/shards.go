@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	appaccess "github.com/Zubrium/core/v3/application/access"
+	"github.com/Zubrium/core/v3/application/balancing"
 	"github.com/Zubrium/core/v3/domain/topology"
+	"reflect"
 	"time"
 )
 
@@ -28,6 +30,15 @@ type ShardingConfig struct {
 	SystemID              string
 	Shards                []ShardConfig
 	Assignments           []PartitionAssignment
+	AutoBalance           *AutoBalanceConfig
+}
+
+// AutoBalance enables operator-approved automatic migrations. Measurements
+// must come from a trusted adapter, never from an HTTP request.
+type AutoBalanceConfig struct {
+	Interval     time.Duration
+	Scopes       []balancing.Scope
+	Measurements balancing.Measurements `json:"-"`
 }
 
 func (cfg RuntimeConfig) validateShards() error {
@@ -69,6 +80,30 @@ func (cfg RuntimeConfig) validateShards() error {
 		seen[endpoint(shard.Database)] = true
 		if err := cfg.ForShard(shard).Validate(); err != nil {
 			return err
+		}
+	}
+	if b := s.AutoBalance; b != nil {
+		if b.Interval <= 0 || len(b.Scopes) == 0 || b.Measurements == nil ||
+			(reflect.ValueOf(b.Measurements).Kind() == reflect.Pointer && reflect.ValueOf(b.Measurements).IsNil()) {
+			return errors.New("invalid automatic balancing configuration")
+		}
+		seenScopes := map[[2]string]bool{}
+		for _, scope := range b.Scopes {
+			key := [2]string{scope.Module, scope.Namespace}
+			found := false
+			for _, a := range s.Assignments {
+				if a.ModuleID == scope.Module && a.Namespace == scope.Namespace {
+					found = true
+					break
+				}
+			}
+			if !found || seenScopes[key] {
+				return errors.New("invalid or duplicate balancing scope")
+			}
+			if _, err := balancing.Plan(time.Now(), scope.Policy, nil, nil, nil); err != nil {
+				return err
+			}
+			seenScopes[key] = true
 		}
 	}
 	return nil

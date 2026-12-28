@@ -28,17 +28,21 @@ import (
 )
 
 type Runtime struct {
-	fileRepairs      *repositories.FileRepairs
-	fileRepairWorker config.FileRepairWorkerConfig
-	directory        *routing.Directory
-	migrationStorage *repositories.MigrationStorage
-	migrationWorker  config.MigrationWorkerConfig
-	shardingAccess   config.ShardingAccess
-	closeShards      func() error
-	telemetry        telemetry.Observer
-	resources        *resource.Manager
-	writerResources  *resource.Manager
-	database         db.Pool
+	fileRepairs         *repositories.FileRepairs
+	fileRepairWorker    config.FileRepairWorkerConfig
+	directory           *routing.Directory
+	migrationStorage    *repositories.MigrationStorage
+	migrationWorker     config.MigrationWorkerConfig
+	shardingAccess      config.ShardingAccess
+	autoBalance         *config.AutoBalanceConfig
+	balanceCancel       context.CancelFunc
+	balanceDone         chan struct{}
+	coordinatorStopping bool
+	closeShards         func() error
+	telemetry           telemetry.Observer
+	resources           *resource.Manager
+	writerResources     *resource.Manager
+	database            db.Pool
 
 	watch                      bootstrap.InvalidationSource
 	objects                    objectdomain.Store

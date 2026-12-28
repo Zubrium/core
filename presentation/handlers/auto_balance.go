@@ -1,0 +1,66 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/Zubrium/core/v3/application/balancing"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	"github.com/Zubrium/core/v3/domain/topology"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+)
+
+type balanceSubmitter struct {
+	runtime *Runtime
+	client  *WorkflowClient
+}
+
+func (s balanceSubmitter) SubmitMigration(ctx context.Context, m topology.Migration) error {
+	if s.runtime == nil || s.runtime.migrationStorage == nil || s.client == nil ||
+		s.runtime.migrationStorage.Shards[m.Source] == nil || s.runtime.migrationStorage.Shards[m.Target] == nil || !m.Valid() {
+		return ErrCoordinatorInvalid
+	}
+	payload, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = s.client.Start(ctx, WorkflowStartRequest{OperationID: appcoord.PartitionOperation, ContractVersion: 1,
+		IdempotencyKey: "balance-" + m.ID, Payload: payload})
+	return err
+}
+
+// startAutoBalance is called only after worker activation. A single loop per
+// runtime submits durable, idempotent migrations. Other runtimes may submit
+// the same decision safely; the catalog and migration fence arbitrate it.
+func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
+	r.coordinatorMu.Lock()
+	defer r.coordinatorMu.Unlock()
+	if r.coordinatorStopping || r.coordinator != service {
+		return appcoord.ErrInstanceNotReady
+	}
+	if r.autoBalance == nil {
+		return nil
+	}
+	if r.balanceCancel != nil || r.migrationStorage == nil {
+		return ErrCoordinatorInvalid
+	}
+	client, err := service.NewWorkflowClient(appcoord.PartitionTaskClass)
+	if err != nil {
+		return err
+	}
+	cfg := *r.autoBalance
+	scopes := append([]balancing.Scope(nil), cfg.Scopes...)
+	controller := balancing.Controller{Measurements: cfg.Measurements,
+		Catalog: repositories.PlacementCatalog{Pool: r.database}, Submitter: balanceSubmitter{runtime: r, client: client}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	r.balanceCancel, r.balanceDone = cancel, done
+	go func() {
+		defer close(done)
+		if err := controller.Run(ctx, cfg.Interval, scopes, r.report); err != nil && !errors.Is(err, context.Canceled) {
+			r.report(err)
+		}
+	}()
+	return nil
+}
