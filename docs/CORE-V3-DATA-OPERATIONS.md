@@ -40,6 +40,15 @@ quota atomically. Journal configuration is fingerprinted in the partition.
 Changing it requires a controlled journal transition after draining.
 The current API rejects mismatched configuration.
 
+DeliverEvents runs a bounded scanner for one configured subscriber. The host
+supplies a cancellation-aware handler, a trusted dependency recovery probe,
+and concurrent-safe observation and pause callbacks. Paused keys are reported
+on each scan. Only temporary pauses within the recovery budget can resume
+automatically. Permanent pauses require an authorized operator retry.
+Independent keys run concurrently. Multiple processes may deliver the same
+event, so handlers must persist effects idempotently by event ID. Cancellation
+or failure before acknowledgement leaves the event available for replay.
+
 ## Counters
 
 Strict counters use CAS and return the committed value. An unknown write
