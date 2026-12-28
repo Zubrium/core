@@ -265,6 +265,8 @@ CREATE TABLE coordination_partition_streams (
   descriptor text NOT NULL,
   last_sequence integer NOT NULL,
   applied_sequence integer NOT NULL,
+  copy_cursor text NOT NULL,
+  copy_complete integer NOT NULL,
   PRIMARY KEY (migration_id)
 );
 
@@ -281,6 +283,21 @@ CREATE TABLE coordination_partition_fences (
   partition_id integer NOT NULL,
   generation integer NOT NULL,
   state text NOT NULL,
+  migration_id text NOT NULL,
+  PRIMARY KEY (engine_id, namespace, partition_id)
+);
+
+CREATE TABLE coordination_partition_migrations (
+  migration_id text NOT NULL,
+  descriptor text NOT NULL,
+  phase text NOT NULL,
+  PRIMARY KEY (migration_id)
+);
+
+CREATE TABLE coordination_partition_claims (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  partition_id integer NOT NULL,
   migration_id text NOT NULL,
   PRIMARY KEY (engine_id, namespace, partition_id)
 );

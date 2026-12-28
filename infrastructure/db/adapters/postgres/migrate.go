@@ -28,7 +28,7 @@ var coreSchemaTables = []string{
 	"uploads.requests", "uploads.staged",
 	"file_index.sets", "file_index.members",
 	"data.records",
-	"coordination.runtime", "coordination.instances", "coordination.workflows", "coordination.tasks", "coordination.dependencies", "coordination.placements", "coordination.partition_streams", "coordination.partition_journal", "coordination.partition_fences",
+	"coordination.runtime", "coordination.instances", "coordination.workflows", "coordination.tasks", "coordination.dependencies", "coordination.placements", "coordination.partition_streams", "coordination.partition_journal", "coordination.partition_fences", "coordination.partition_migrations", "coordination.partition_claims",
 	"coordination.transfer_state", "coordination.schema_state",
 }
 

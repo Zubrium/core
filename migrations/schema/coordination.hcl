@@ -1210,6 +1210,18 @@ table "placements" {
 }
 
 table "partition_streams" {
+  column "copy_cursor" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb { type = "longtext" }
+  }
+  column "copy_complete" {
+    null = "false"
+    postgres { type = "bigint" }
+    sqlite { type = "integer" }
+    mariadb { type = "bigint" }
+  }
   column "migration_id" {
     null = "false"
     postgres {
@@ -1386,6 +1398,124 @@ table "partition_fences" {
       charset = "\"ascii\""
       collate = "\"ascii_bin\""
       type = "varchar(16)"
+    }
+  }
+  column "migration_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(128)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.engine_id, column.namespace, column.partition_id] }
+  }
+}
+
+table "partition_migrations" {
+  column "migration_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(128)"
+    }
+  }
+  column "descriptor" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      type = "longtext"
+    }
+  }
+  column "phase" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(16)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.migration_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.migration_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.migration_id] }
+  }
+}
+
+table "partition_claims" {
+  column "engine_id" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "namespace" {
+    null = "false"
+    postgres {
+      type = "text"
+    }
+    sqlite {
+      type = "text"
+    }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(255)"
+    }
+  }
+  column "partition_id" {
+    null = "false"
+    postgres {
+      type = "bigint"
+    }
+    sqlite {
+      type = "integer"
+    }
+    mariadb {
+      type = "bigint"
     }
   }
   column "migration_id" {

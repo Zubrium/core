@@ -41,7 +41,7 @@ func (j PartitionJournal) Open(ctx context.Context, m topology.Migration) error 
 	if err != nil || j.Pool == nil || j.MaxChangeBytes <= 0 {
 		return topology.ErrJournal
 	}
-	_, err = j.Pool.Exec(ctx, `INSERT INTO coordination.partition_streams(migration_id,descriptor,last_sequence,applied_sequence) VALUES($1,$2,0,0)`, m.ID, descriptor)
+	_, err = j.Pool.Exec(ctx, `INSERT INTO coordination.partition_streams(migration_id,descriptor,last_sequence,applied_sequence,copy_cursor,copy_complete) VALUES($1,$2,0,0,'',0)`, m.ID, descriptor)
 	if db.IsUniqueViolation(err) {
 		return j.check(ctx, j.Pool, m.ID, descriptor)
 	}
@@ -188,7 +188,7 @@ func (r ReplayJournal) Apply(ctx context.Context, id string, expected int64, cha
 	if err = r.Journal.check(ctx, tx, id, descriptor); err != nil {
 		return false, err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE coordination.partition_streams SET applied_sequence=$1 WHERE migration_id=$2 AND applied_sequence=$3`, next, id, expected)
+	tag, err := tx.Exec(ctx, `UPDATE coordination.partition_streams SET applied_sequence=$1 WHERE migration_id=$2 AND applied_sequence=$3 AND copy_complete=1`, next, id, expected)
 	if err != nil {
 		return false, err
 	}

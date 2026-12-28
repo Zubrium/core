@@ -84,9 +84,11 @@ var transferTables = []transferTable{
 	transferDefinition("coordination.workflows", "workflow_id:u root_task_id:u owner_class_id:s idempotency_key:s input_hash:x config_epoch:i state:s result:j created_at:t updated_at:t expires_at:t"),
 	transferDefinition("coordination.tasks", "task_id:u workflow_id:u task_kind:s task_class_id:s operation_id:s contract_version:i parent_task_id:u emission_key:s payload:j result:j state:s attempts:i max_attempts:i available_at:t lease_owner:u lease_until:t fencing_token:i config_epoch:i error_code:s created_at:t updated_at:t"),
 	transferDefinition("coordination.placements", "engine_id:s namespace:s generation:i manifest:s"),
-	transferDefinition("coordination.partition_streams", "migration_id:s descriptor:s last_sequence:i applied_sequence:i"),
+	transferDefinition("coordination.partition_streams", "migration_id:s descriptor:s last_sequence:i applied_sequence:i copy_cursor:s copy_complete:i"),
 	transferDefinition("coordination.partition_journal", "migration_id:s sequence:i change_data:s"),
 	transferDefinition("coordination.partition_fences", "engine_id:s namespace:s partition_id:i generation:i state:s migration_id:s"),
+	transferDefinition("coordination.partition_migrations", "migration_id:s descriptor:s phase:s"),
+	transferDefinition("coordination.partition_claims", "engine_id:s namespace:s partition_id:i migration_id:s"),
 	transferDefinition("coordination.dependencies", "workflow_id:u task_id:u depends_on:u"),
 }
 

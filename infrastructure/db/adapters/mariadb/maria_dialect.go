@@ -25,6 +25,9 @@ func rewriteMariaSQL(query string, args []any) (string, []any, error) {
 		return "", nil, errors.New("empty MariaDB query")
 	}
 	query = strings.ReplaceAll(query, `record_key COLLATE "C"`, `BINARY record_key`)
+	for _, column := range []string{"scope_type", "scope_id"} {
+		query = strings.ReplaceAll(query, column+` COLLATE "C"`, "BINARY "+column)
+	}
 	query = mariaInterval.ReplaceAllStringFunc(query, func(s string) string {
 		return "TIMESTAMPADD(MICROSECOND,$" + mariaInterval.FindStringSubmatch(s)[1] + ",UTC_TIMESTAMP(6))"
 	})

@@ -35,20 +35,8 @@ func (a PartitionImageApplier) Apply(ctx context.Context, tx db.Tx, c topology.C
 	if err != nil || part != m.Partition {
 		return topology.ErrJournal
 	}
-	// Serialize against activation and reject stale or unrelated migration writes.
-	tag, err := tx.Exec(ctx, `UPDATE coordination.partition_fences SET generation=generation+1 WHERE engine_id=$1 AND namespace=$2 AND partition_id=$3 AND generation=$4 AND state=$5 AND migration_id=$6`, m.Module, m.Namespace, int64(m.Partition), m.Generation+1, string(FenceStandby), m.ID)
-	if err != nil {
+	if err = lockStandby(ctx, tx, m); err != nil {
 		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return topology.ErrStaleMap
-	}
-	tag, err = tx.Exec(ctx, `UPDATE coordination.partition_fences SET generation=$1 WHERE engine_id=$2 AND namespace=$3 AND partition_id=$4 AND generation=$5`, m.Generation+1, m.Module, m.Namespace, int64(m.Partition), m.Generation+2)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return topology.ErrStaleMap
 	}
 	var record data.Record
 	var revision int64
@@ -73,4 +61,26 @@ func (a PartitionImageApplier) Apply(ctx context.Context, tx db.Tx, c topology.C
  VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb,$9,$10,$11,$12)`,
 		m.Module, k.Namespace, k.ScopeType, k.ScopeID, k.RecordKey, []byte(record.Payload), record.PayloadVersion, []byte(record.IndexData), revision, record.ExpiresAt, record.CreatedAt, record.UpdatedAt)
 	return err
+}
+
+func lockStandby(ctx context.Context, tx db.Tx, m topology.Migration) error {
+	if tx == nil || !m.Valid() || m.Generation >= math.MaxInt64-1 {
+		return topology.ErrMigrationState
+	}
+	// Serialize against activation and reject stale or unrelated migration writes.
+	tag, err := tx.Exec(ctx, `UPDATE coordination.partition_fences SET generation=generation+1 WHERE engine_id=$1 AND namespace=$2 AND partition_id=$3 AND generation=$4 AND state=$5 AND migration_id=$6`, m.Module, m.Namespace, int64(m.Partition), m.Generation+1, string(FenceStandby), m.ID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return topology.ErrStaleMap
+	}
+	tag, err = tx.Exec(ctx, `UPDATE coordination.partition_fences SET generation=$1 WHERE engine_id=$2 AND namespace=$3 AND partition_id=$4 AND generation=$5`, m.Generation+1, m.Module, m.Namespace, int64(m.Partition), m.Generation+2)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return topology.ErrStaleMap
+	}
+	return nil
 }

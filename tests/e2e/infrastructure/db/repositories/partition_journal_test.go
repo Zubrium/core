@@ -80,6 +80,9 @@ func TestSQLitePartitionJournalRecovery(t *testing.T) {
 		t.Fatalf("read %+v %v", changes, err)
 	}
 	failure := errors.New("injected")
+	if _, err = pool.Exec(ctx, `UPDATE coordination.partition_streams SET copy_complete=1 WHERE migration_id=$1`, m.ID); err != nil {
+		t.Fatal(err)
+	}
 	replay := ReplayJournal{Journal: journal, Migration: m, ApplyChange: func(ctx context.Context, tx db.Tx, c topology.Change) error {
 		_, err := tx.Exec(ctx, `UPDATE coordination.partition_streams SET last_sequence=last_sequence+1 WHERE migration_id=$1`, m.ID)
 		if err != nil {
@@ -282,6 +285,9 @@ func TestSQLitePartitionImagePreservesRevision(t *testing.T) {
 	}
 	change := topology.Change{Sequence: 1, Key: string(keyJSON), Record: raw}
 	applier := PartitionImageApplier{Migration: m, Policy: policy, Shard: "two"}
+	if ok, e := CopyJournalPage(ctx, journal, m, applier, "", CopyPage{Complete: true}, 4096); e != nil || !ok {
+		t.Fatalf("copy completion %v %v", ok, e)
+	}
 	replay := ReplayJournal{Journal: journal, Migration: m, ApplyChange: applier.Apply}
 	bad := change
 	bad.Key = `{"Namespace":"other"}`
@@ -319,4 +325,187 @@ func TestSQLitePartitionImagePreservesRevision(t *testing.T) {
 		t.Fatalf("active import %v", err)
 	}
 	_ = tx.Rollback(ctx)
+}
+
+func TestSQLiteMigrationCatalogDecision(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, "catalog.db"), MaxConnections: 4, BusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	pool := database.RelationalPool()
+	placements := PlacementCatalog{Pool: pool}
+	m := topology.Migration{ID: "move", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
+	initial := topology.Map{Generation: 1, Policy: topology.Placement{Strategy: topology.Single, Partitions: 1}, Owners: []string{"one"}}
+	if err = placements.Create(ctx, m.Module, m.Namespace, initial); err != nil {
+		t.Fatal(err)
+	}
+	migrations := MigrationCatalog{Pool: pool}
+	if err = migrations.Create(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	other := m
+	other.ID = "other"
+	if err = migrations.Create(ctx, other); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("claim %v", err)
+	}
+	if _, err = migrations.Load(ctx, other.ID); !errors.Is(err, topology.ErrMigrationState) {
+		t.Fatalf("partial create %v", err)
+	}
+	if err = migrations.Switch(ctx, m.ID); !errors.Is(err, topology.ErrMigrationState) {
+		t.Fatalf("unfenced switch %v", err)
+	}
+	if err = migrations.Advance(ctx, m.ID, topology.Copying, topology.Fenced); err != nil {
+		t.Fatal(err)
+	}
+	if err = migrations.Switch(ctx, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := placements.Load(ctx, m.Module, m.Namespace)
+	if err != nil || got.Generation != 2 || got.Owners[0] != "two" {
+		t.Fatalf("map %+v %v", got, err)
+	}
+	state, err := migrations.Load(ctx, m.ID)
+	if err != nil || state.Phase != topology.Switched {
+		t.Fatalf("state %+v %v", state, err)
+	}
+	if err = migrations.Switch(ctx, m.ID); !errors.Is(err, topology.ErrMigrationState) {
+		t.Fatalf("repeat switch %v", err)
+	}
+	if err = migrations.Advance(ctx, m.ID, topology.Switched, topology.Finished); err != nil {
+		t.Fatal(err)
+	}
+	other.Generation = 2
+	other.Source = "two"
+	other.Target = "one"
+	if err = migrations.Create(ctx, other); err != nil {
+		t.Fatalf("claim not released %v", err)
+	}
+}
+
+func TestSQLitePartitionCopyConcurrentChanges(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	open := func(name string) *sqliteadapter.SQLiteDatabase {
+		d, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, name), MaxConnections: 4, BusyTimeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	left, right := open("source.db"), open("target.db")
+	defer left.Close()
+	defer right.Close()
+	source, target := left.RelationalPool(), right.RelationalPool()
+	m := topology.Migration{ID: "copy", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
+	policy := topology.Placement{Strategy: topology.Single, Partitions: 1}
+	sf := LocalFence{Module: m.Module, Namespace: m.Namespace, Partition: 0, Generation: 1, State: FenceActive}
+	tf := LocalFence{Module: m.Module, Namespace: m.Namespace, Partition: 0, Generation: 2, State: FenceStandby, MigrationID: m.ID}
+	fs, ft := PartitionFences{Pool: source}, PartitionFences{Pool: target}
+	if err := fs.Provision(ctx, sf); err != nil {
+		t.Fatal(err)
+	}
+	if err := ft.Provision(ctx, tf); err != nil {
+		t.Fatal(err)
+	}
+	sj, tj := PartitionJournal{Pool: source, MaxChangeBytes: 4096}, PartitionJournal{Pool: target, MaxChangeBytes: 4096}
+	if err := sj.Open(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if err := tj.Open(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	repo := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: source}, Fence: sf, Policy: policy, Shard: "one", Journal: sj}
+	key := func(k string) data.Key {
+		return data.Key{Namespace: m.Namespace, ScopeType: "item", ScopeID: "a", RecordKey: k}
+	}
+	value := data.Value{Payload: []byte(`{"n":1}`), PayloadVersion: 1}
+	records := map[string]data.Record{}
+	for _, k := range []string{"a", "b", "c"} {
+		r, err := repo.Put(ctx, m.Module, key(k), value, "", 1024, 1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records[k] = r
+	}
+	if err := fs.Transition(ctx, sf, FenceCopying, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	scanner := PartitionSource{Pool: source, Shard: "one", MaxChangeBytes: 4096, MaxPageBytes: 8192}
+	applier := PartitionImageApplier{Migration: m, Policy: policy, Shard: "two"}
+	cursor := ""
+	for i := 0; i < 10; i++ {
+		page, err := scanner.Page(ctx, m, policy, cursor, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, err := CopyJournalPage(ctx, tj, m, applier, cursor, page, 8192)
+		if err != nil || !ok {
+			t.Fatalf("copy %v %v", ok, err)
+		}
+		if i == 0 {
+			if _, err = repo.Put(ctx, m.Module, key("a"), data.Value{Payload: []byte(`{"n":2}`), PayloadVersion: 1}, records["a"].Revision, 1024, 1024); err != nil {
+				t.Fatal(err)
+			}
+			if err = repo.Delete(ctx, m.Module, key("b"), records["b"].Revision); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = repo.Put(ctx, m.Module, key("0"), value, "", 1024, 1024); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cursor = page.Next
+		if page.Complete {
+			break
+		}
+		if i == 9 {
+			t.Fatal("copy did not finish")
+		}
+	}
+	if _, done, err := tj.CopyProgress(ctx, m); err != nil || !done {
+		t.Fatalf("progress %v %v", done, err)
+	}
+	copying, err := fs.Load(ctx, sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fs.Transition(ctx, copying, FenceFenced, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := sj.Read(ctx, m, 0, 10)
+	if err != nil || len(changes) != 3 {
+		t.Fatalf("journal %+v %v", changes, err)
+	}
+	replay := ReplayJournal{Journal: tj, Migration: m, ApplyChange: applier.Apply}
+	if n, err := coordinator.Replay(ctx, replay, m.ID, changes); err != nil || n != 3 {
+		t.Fatalf("replay %d %v", n, err)
+	}
+	if err = ft.Transition(ctx, tf, FenceActive, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	active, err := ft.Load(ctx, tf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: target}, Fence: active, Policy: policy, Shard: "two", Journal: tj}
+	for _, k := range []string{"0", "a", "c"} {
+		if _, err = dst.Get(ctx, m.Module, key(k)); err != nil {
+			t.Fatalf("missing %s %v", k, err)
+		}
+	}
+	if _, err = dst.Get(ctx, m.Module, key("b")); !errors.Is(err, data.ErrNotFound) {
+		t.Fatalf("deleted record %v", err)
+	}
+	a, err := dst.Get(ctx, m.Module, key("a"))
+	if err != nil || string(a.Payload) != `{"n":2}` {
+		t.Fatalf("updated %+v %v", a, err)
+	}
 }

@@ -21,6 +21,9 @@ func rewriteSQL(query string, args []any) (string, []any, error) {
 	}
 	// Match PostgreSQL's bytewise keyset ordering for engine records.
 	query = strings.ReplaceAll(query, `record_key COLLATE "C"`, `record_key COLLATE BINARY`)
+	for _, column := range []string{"scope_type", "scope_id"} {
+		query = strings.ReplaceAll(query, column+` COLLATE "C"`, column+" COLLATE BINARY")
+	}
 	query = adapters.ClockAddPattern.ReplaceAllStringFunc(query, func(match string) string {
 		return "core_add_duration(core_now(),$" + adapters.ClockAddPattern.FindStringSubmatch(match)[1] + ",'microseconds')"
 	})

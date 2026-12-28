@@ -61,6 +61,9 @@ func testPartitionImageOnPool(t *testing.T, pool db.Pool) {
 		t.Fatal(err)
 	}
 	applier := PartitionImageApplier{Migration: m, Policy: policy, Shard: "two"}
+	if ok, e := CopyJournalPage(ctx, journal, m, applier, "", CopyPage{Complete: true}, 4096); e != nil || !ok {
+		t.Fatalf("copy completion %v %v", ok, e)
+	}
 	replay := ReplayJournal{Journal: journal, Migration: m, ApplyChange: applier.Apply}
 	if n, err := coordinator.Replay(ctx, replay, m.ID, []topology.Change{{Sequence: 1, Key: string(keyJSON), Record: raw}}); err != nil || n != 1 {
 		t.Fatalf("replay %d %v", n, err)

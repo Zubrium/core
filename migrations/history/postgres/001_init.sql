@@ -306,6 +306,8 @@ CREATE TABLE coordination.partition_streams (
   descriptor text NOT NULL,
   last_sequence bigint NOT NULL,
   applied_sequence bigint NOT NULL,
+  copy_cursor text NOT NULL,
+  copy_complete bigint NOT NULL,
   PRIMARY KEY (migration_id)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_streams TO zubrium_core_runtime;
@@ -348,3 +350,20 @@ END
 $$;
 REVOKE ALL ON FUNCTION data.ensure_revision_floor(bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION data.ensure_revision_floor(bigint) TO zubrium_core_runtime;
+
+CREATE TABLE coordination.partition_migrations (
+  migration_id text NOT NULL,
+  descriptor text NOT NULL,
+  phase text NOT NULL,
+  PRIMARY KEY (migration_id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_migrations TO zubrium_core_runtime;
+
+CREATE TABLE coordination.partition_claims (
+  engine_id text NOT NULL,
+  namespace text NOT NULL,
+  partition_id bigint NOT NULL,
+  migration_id text NOT NULL,
+  PRIMARY KEY (engine_id, namespace, partition_id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.partition_claims TO zubrium_core_runtime;
