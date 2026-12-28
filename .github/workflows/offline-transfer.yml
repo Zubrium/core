@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'infrastructure/db/**'
+      - 'application/storage/**'
+      - 'presentation/handlers/offlineobjects/**'
+      - 'tests/fixtures/core-v2.0.1/**'
       - 'migrations/**'
       - 'tests/e2e/infrastructure/db/**'
       - '.github/workflows/offline-transfer.yml'
@@ -51,7 +54,7 @@ jobs:
         env:
           PGPASSWORD: transfer-ci-only
         run: psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE zubrium_core_runtime NOLOGIN"
-      - name: Verify six transfers and six interruptions
+      - name: Verify transfers, interruptions and v2 upgrades
         env:
           TEST_CORE_TRANSFER_REQUIRED: '1'
           TEST_CORE_TRANSFER_POSTGRES_URL: postgres://qa:transfer-ci-only@127.0.0.1:5432/postgres?sslmode=disable
@@ -61,7 +64,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           export TEST_ATLAS_BINARY="$RUNNER_TEMP/atlas"
           export TEST_CORE_TRANSFER_RUN_ID="$(printf '%s' "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-16)"
-          python3 tests/run.py e2e --verbose --run '^TestOfflineTransferMatrix$'
+          python3 tests/run.py e2e --verbose --run '^Test(OfflineTransferMatrix|LegacyUpgradeMatrix)$'
       - name: Install pinned MinIO
         run: |
           set -eu

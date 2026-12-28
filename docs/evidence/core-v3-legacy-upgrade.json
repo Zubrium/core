@@ -1,0 +1,42 @@
+{
+  "run_id": "83a64ef42e491f25",
+  "checkout": "/Users/docup/Projects/core",
+  "commit": "dadaa9e0b93abf3637091ee09e15226594168d34",
+  "network": "core-legacy-83a64ef42e491f25",
+  "containers": {
+    "postgres": "core-legacy-83a64ef42e491f25-postgres",
+    "mariadb": "core-legacy-83a64ef42e491f25-mariadb"
+  },
+  "ports": {
+    "postgres": 61529,
+    "mariadb": 61530
+  },
+  "databases": [
+    "zubrium_legacy_83a64ef42e491f25_src_sqlite",
+    "zubrium_legacy_83a64ef42e491f25_dst_sqlite_sqlite",
+    "zubrium_legacy_83a64ef42e491f25_dst_sqlite_postgres",
+    "zubrium_legacy_83a64ef42e491f25_dst_sqlite_mariadb",
+    "zubrium_legacy_83a64ef42e491f25_src_postgres",
+    "zubrium_legacy_83a64ef42e491f25_dst_postgres_sqlite",
+    "zubrium_legacy_83a64ef42e491f25_dst_postgres_postgres",
+    "zubrium_legacy_83a64ef42e491f25_dst_postgres_mariadb",
+    "zubrium_legacy_83a64ef42e491f25_src_mariadb",
+    "zubrium_legacy_83a64ef42e491f25_dst_mariadb_sqlite",
+    "zubrium_legacy_83a64ef42e491f25_dst_mariadb_postgres",
+    "zubrium_legacy_83a64ef42e491f25_dst_mariadb_mariadb"
+  ],
+  "volumes": [],
+  "images": [
+    "postgres:16-alpine",
+    "mariadb:11.4"
+  ],
+  "temporary_root": "/var/folders/qk/694xx2l56_l01zmd37h82szh0000gn/T/core-legacy-83a64ef42e491f25-muyf0yf5",
+  "sqlite_paths": "temporary_root/go-test-*/{src,dst}_*.db",
+  "result": {
+    "command": "python3 tests/run.py e2e --verbose --run '^TestLegacyUpgradeMatrix$'",
+    "passed": 9,
+    "total": 9,
+    "cleanup": "both labeled containers and network absent; databases lived only in container tmpfs or test temporary directory",
+    "checkout_note": "Working tree based on dadaa9e; uncommitted v2 upgrade implementation and tests."
+  }
+}
