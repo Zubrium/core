@@ -31,7 +31,8 @@ func streamDescriptor(m topology.Migration) (string, error) {
 		Partition         uint32
 		Generation        int64
 		Source, Target    string
-	}{m.Module, m.Namespace, m.Partition, m.Generation, m.Source, m.Target})
+		Automatic         bool `json:",omitempty"`
+	}{m.Module, m.Namespace, m.Partition, m.Generation, m.Source, m.Target, m.Automatic})
 	return string(b), err
 }
 

@@ -89,3 +89,29 @@ func TestControllerRejectsForeignScopeAndPropagatesFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestControllerRechecksAutomaticMove(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}}
+	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
+	cancel, err := c.ShouldCancel(context.Background(), now, scope, m)
+	if err != nil || cancel {
+		t.Fatalf("stable: %v %v", cancel, err)
+	}
+	parts[0].Demand = Vector{}
+	cancel, err = c.ShouldCancel(context.Background(), now, scope, m)
+	if err != nil || !cancel {
+		t.Fatalf("no improvement: %v %v", cancel, err)
+	}
+	failure := errors.New("measurements unavailable")
+	c.Measurements = measurementStub{err: failure}
+	if cancel, err = c.ShouldCancel(context.Background(), now, scope, m); cancel || !errors.Is(err, failure) {
+		t.Fatalf("measurement failure: %v %v", cancel, err)
+	}
+	p := Proposal{Generation: 2, Partition: 1, Source: "a", Target: "b"}
+	if AutomaticID(now, scope, p) != AutomaticID(now, scope, p) ||
+		AutomaticID(now, scope, p) == AutomaticID(now.Add(policy.MaxSampleAge), scope, p) {
+		t.Fatal("automatic attempt identity must be stable only within its window")
+	}
+}

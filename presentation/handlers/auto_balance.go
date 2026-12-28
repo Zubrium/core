@@ -4,12 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/Zubrium/core/v3/application/balancing"
 	appcoord "github.com/Zubrium/core/v3/application/coordination"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 )
+
+func (r *Runtime) shouldCancelAutomatic(ctx context.Context, m topology.Migration) (bool, error) {
+	if r.autoBalance == nil {
+		return true, nil
+	}
+	for _, scope := range r.autoBalance.Scopes {
+		if scope.Module == m.Module && scope.Namespace == m.Namespace {
+			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements}).ShouldCancel(ctx, time.Now(), scope, m)
+			if err != nil && ctx.Err() == nil {
+				r.report(err)
+				// Stop copying while measurements are unavailable. Cancellation
+				// still resolves the physical fence race before cleanup.
+				return true, nil
+			}
+			return cancel, err
+		}
+	}
+	return true, nil
+}
 
 type balanceSubmitter struct {
 	runtime *Runtime

@@ -99,7 +99,7 @@ func (s MigrationStorage) Prepare(ctx context.Context, m topology.Migration) err
 		if err == nil {
 			existing, err = tf.Load(ctx, wanted)
 		}
-	} else if err == nil && existing.State == FenceRetired && existing.Generation < wanted.Generation {
+	} else if err == nil && existing.State == FenceRetired && existing.Generation <= wanted.Generation && existing.MigrationID != m.ID {
 		// Retired means the previous owner completed physical cleanup.
 		if err = verifyEmptyPartition(ctx, target, m, policy); err != nil {
 			return err
@@ -131,7 +131,7 @@ func (s MigrationStorage) Prepare(ctx context.Context, m topology.Migration) err
 		}
 		return nil
 	}
-	if f.State != FenceActive || f.Generation > m.Generation {
+	if f.State != FenceActive || f.Generation > m.Generation || f.MigrationID == m.ID {
 		return topology.ErrStaleMap
 	}
 	// Rebase an unchanged partition to the current namespace generation while
@@ -155,6 +155,13 @@ func (s MigrationStorage) CopyPage(ctx context.Context, m topology.Migration) (b
 	p, err := s.policy(ctx, m)
 	if err != nil {
 		return false, err
+	}
+	f, err := (PartitionFences{Pool: target}).Load(ctx, migrationFence(m, m.Generation+1, FenceStandby))
+	if err != nil {
+		return false, err
+	}
+	if f.State != FenceStandby || f.Generation != m.Generation+1 || f.MigrationID != m.ID {
+		return false, topology.ErrStaleMap
 	}
 	j := s.journal(target)
 	cursor, done, err := j.CopyProgress(ctx, m)

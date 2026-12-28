@@ -155,7 +155,7 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 		cfg.Pools = append(append([]appcoord.TaskPoolConfig(nil), cfg.Pools...), appcoord.TaskPoolConfig{
 			ClassID: appcoord.PartitionTaskClass, Enabled: true, Concurrency: r.migrationWorker.Concurrency,
 			LeaseDuration: r.migrationWorker.LeaseDuration, TaskTimeout: r.migrationWorker.TaskTimeout, PollInterval: r.migrationWorker.PollInterval,
-			Executor: appcoord.PartitionExecutor{Workflow: appcoord.PartitionMigration{Decisions: r.migrationStorage.Catalog, Storage: *r.migrationStorage},
+			Executor: appcoord.PartitionExecutor{Workflow: appcoord.PartitionMigration{Decisions: r.migrationStorage.Catalog, Storage: *r.migrationStorage, ShouldCancel: r.shouldCancelAutomatic},
 				Registrar: r.migrationStorage.Catalog, StepsPerTask: r.migrationWorker.StepsPerTask, MaxAttempts: cfg.MaxAttempts},
 		})
 		raw, _ := json.Marshal(struct {

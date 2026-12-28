@@ -116,7 +116,7 @@ func (p PartitionFences) Transition(ctx context.Context, from LocalFence, to Fen
 	}
 	allowed := from.State == FenceActive && to == FenceCopying ||
 		from.State == FenceCopying && (to == FenceFenced || to == FenceActive) ||
-		from.State == FenceStandby && to == FenceActive ||
+		from.State == FenceStandby && (to == FenceActive || to == FenceRetired) ||
 		from.State == FenceFenced && to == FenceRetired
 	if !allowed || from.State != FenceActive && from.MigrationID != migrationID {
 		return topology.ErrMigrationState

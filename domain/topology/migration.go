@@ -7,11 +7,12 @@ var ErrMigrationState = errors.New("invalid partition migration transition")
 type MigrationPhase string
 
 const (
-	Copying   MigrationPhase = "copying"
-	Fenced    MigrationPhase = "fenced"
-	Switched  MigrationPhase = "switched"
-	Finished  MigrationPhase = "finished"
-	Cancelled MigrationPhase = "cancelled"
+	Copying    MigrationPhase = "copying"
+	Cancelling MigrationPhase = "cancelling"
+	Fenced     MigrationPhase = "fenced"
+	Switched   MigrationPhase = "switched"
+	Finished   MigrationPhase = "finished"
+	Cancelled  MigrationPhase = "cancelled"
 )
 
 // Migration describes the durable decisions required for moving one partition.
@@ -24,6 +25,7 @@ type Migration struct {
 	Source     string         `json:"source"`
 	Target     string         `json:"target"`
 	Phase      MigrationPhase `json:"phase"`
+	Automatic  bool           `json:"automatic,omitempty"`
 }
 
 func (m Migration) Valid() bool {
@@ -31,7 +33,7 @@ func (m Migration) Valid() bool {
 		return false
 	}
 	switch m.Phase {
-	case Copying, Fenced, Switched, Finished, Cancelled:
+	case Copying, Cancelling, Fenced, Switched, Finished, Cancelled:
 		return true
 	}
 	return false
@@ -43,7 +45,9 @@ func (m Migration) Advance(next MigrationPhase) (Migration, error) {
 	if !m.Valid() {
 		return Migration{}, ErrMigrationState
 	}
-	allowed := m.Phase == Copying && (next == Fenced || next == Cancelled) || m.Phase == Fenced && next == Switched || m.Phase == Switched && next == Finished
+	allowed := m.Phase == Copying && (next == Fenced || next == Cancelling) ||
+		m.Phase == Cancelling && (next == Cancelled || next == Fenced) ||
+		m.Phase == Fenced && next == Switched || m.Phase == Switched && next == Finished
 	if !allowed {
 		return Migration{}, ErrMigrationState
 	}

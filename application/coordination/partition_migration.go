@@ -26,8 +26,30 @@ type MigrationStorage interface {
 }
 
 type PartitionMigration struct {
-	Decisions MigrationDecisions
-	Storage   MigrationStorage
+	Decisions    MigrationDecisions
+	Storage      MigrationStorage
+	ShouldCancel func(context.Context, topology.Migration) (bool, error)
+}
+
+// CancellationStorage resolves the physical fence race before discarding
+// standby data. A fenced source must finish switching instead.
+type CancellationStorage interface {
+	CancelPage(context.Context, topology.Migration) (done, sourceFenced bool, err error)
+}
+
+func (w PartitionMigration) checkCancellation(ctx context.Context, m topology.Migration) (bool, error) {
+	if !m.Automatic {
+		return false, nil
+	}
+	if w.ShouldCancel == nil {
+		return false, topology.ErrMigrationState
+	}
+	cancel, err := w.ShouldCancel(ctx, m)
+	if err != nil || !cancel {
+		return false, err
+	}
+	err = w.Decisions.Advance(ctx, m.ID, topology.Copying, topology.Cancelling)
+	return true, err
 }
 
 // Step performs bounded work. A durable Coordinator task can retry this step
@@ -42,6 +64,9 @@ func (w PartitionMigration) Step(ctx context.Context, id string) (bool, error) {
 	}
 	switch m.Phase {
 	case topology.Copying:
+		if cancel, e := w.checkCancellation(ctx, m); e != nil || cancel {
+			return false, e
+		}
 		if err = w.Storage.Prepare(ctx, m); err != nil {
 			return false, err
 		}
@@ -49,10 +74,32 @@ func (w PartitionMigration) Step(ctx context.Context, id string) (bool, error) {
 		if e != nil || !done {
 			return false, e
 		}
+		if cancel, e := w.checkCancellation(ctx, m); e != nil || cancel {
+			return false, e
+		}
 		if err = w.Storage.Fence(ctx, m); err != nil {
 			return false, err
 		}
 		return false, w.Decisions.Advance(ctx, id, topology.Copying, topology.Fenced)
+	case topology.Cancelling:
+		storage, ok := w.Storage.(CancellationStorage)
+		if !ok {
+			return false, topology.ErrMigrationState
+		}
+		done, fenced, e := storage.CancelPage(ctx, m)
+		if e != nil {
+			return false, e
+		}
+		if fenced {
+			return false, w.Decisions.Advance(ctx, id, topology.Cancelling, topology.Fenced)
+		}
+		if !done {
+			return false, nil
+		}
+		if e = w.Decisions.Advance(ctx, id, topology.Cancelling, topology.Cancelled); e != nil {
+			return false, e
+		}
+		return true, nil
 	case topology.Fenced:
 		done, e := w.Storage.ReplayPage(ctx, m)
 		if e != nil || !done {

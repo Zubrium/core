@@ -4,11 +4,12 @@ package topology
 type RecoveryAction string
 
 const (
-	ResumeCopy    RecoveryAction = "resume_copy"
-	ResolveFence  RecoveryAction = "resolve_fence"
-	FinishSwitch  RecoveryAction = "finish_switch"
-	CleanupSource RecoveryAction = "cleanup_source"
-	NoAction      RecoveryAction = "none"
+	ResumeCopy          RecoveryAction = "resume_copy"
+	ResolveFence        RecoveryAction = "resolve_fence"
+	FinishSwitch        RecoveryAction = "finish_switch"
+	CleanupSource       RecoveryAction = "cleanup_source"
+	ResolveCancellation RecoveryAction = "resolve_cancellation"
+	NoAction            RecoveryAction = "none"
 )
 
 // Recovery validates the catalog decision before allowing any recovery action.
@@ -26,12 +27,15 @@ func (m Migration) Recovery(catalog Map) (RecoveryAction, error) {
 		return NoAction, nil
 	}
 	switch m.Phase {
-	case Copying, Cancelled:
+	case Copying, Cancelling, Cancelled:
 		if catalog.Generation != m.Generation || owner != m.Source {
 			return "", ErrMigrationState
 		}
 		if m.Phase == Cancelled {
 			return NoAction, nil
+		}
+		if m.Phase == Cancelling {
+			return ResolveCancellation, nil
 		}
 		return ResumeCopy, nil
 	case Fenced:

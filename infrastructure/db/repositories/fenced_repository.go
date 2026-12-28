@@ -59,11 +59,12 @@ func (r FencedPartitionRepository) begin(ctx context.Context) (db.Tx, *topology.
 		Partition         uint32
 		Generation        int64
 		Source, Target    string
+		Automatic         bool
 	}
 	if json.Unmarshal([]byte(raw), &d) != nil {
 		return fail(topology.ErrMigrationState)
 	}
-	m := topology.Migration{ID: fence.MigrationID, Module: d.Module, Namespace: d.Namespace, Partition: d.Partition, Generation: d.Generation, Source: d.Source, Target: d.Target, Phase: topology.Copying}
+	m := topology.Migration{ID: fence.MigrationID, Module: d.Module, Namespace: d.Namespace, Partition: d.Partition, Generation: d.Generation, Source: d.Source, Target: d.Target, Phase: topology.Copying, Automatic: d.Automatic}
 	canonical, e := streamDescriptor(m)
 	if e != nil || canonical != raw || m.Module != fence.Module || m.Namespace != fence.Namespace || m.Partition != fence.Partition || m.Generation != fence.Generation || m.Source != r.Shard {
 		return fail(topology.ErrMigrationState)

@@ -41,6 +41,41 @@ type Controller struct {
 	Submitter    Submitter
 }
 
+// AutomaticID coalesces proposals within a measurement window. A later
+// window may submit a new attempt after a cancelled migration.
+func AutomaticID(now time.Time, scope Scope, p Proposal) string {
+	window := int64(scope.Policy.MaxSampleAge)
+	if window <= 0 {
+		return ""
+	}
+	identity := fmt.Sprintf("%q/%q/%d/%d/%q/%q/%d", scope.Module, scope.Namespace, p.Generation, p.Partition, p.Source, p.Target, now.UnixNano()/window)
+	sum := sha256.Sum256([]byte(identity))
+	return hex.EncodeToString(sum[:])
+}
+
+// ShouldCancel re-evaluates an automatic move before the source is fenced.
+// Measurement errors defer the decision. An unavailable or no longer useful
+// proposal is safe to cancel while the original owner is still authoritative.
+func (c Controller) ShouldCancel(ctx context.Context, now time.Time, scope Scope, m topology.Migration) (bool, error) {
+	if ctx == nil || c.Measurements == nil || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
+		return false, ErrMeasurements
+	}
+	snapshot, err := c.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return false, err
+	}
+	for _, p := range snapshot.Partitions {
+		if p.Namespace != scope.Namespace {
+			return false, ErrMeasurements
+		}
+	}
+	p, err := Plan(now, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
+	if err != nil {
+		return false, err
+	}
+	return p == nil || p.Partition != m.Partition || p.Generation != m.Generation || p.Source != m.Source || p.Target != m.Target, nil
+}
+
 // Tick proposes at most one move. Placement is rechecked against the
 // authoritative catalog immediately before submission. The migration workflow
 // must still fence and compare the generation when it executes.
@@ -74,10 +109,8 @@ func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topo
 	// The identity includes the generation, so a later move cannot replay an
 	// earlier decision. Delimiters cannot occur in validated shard IDs; quote
 	// the module and namespace to keep their boundaries unambiguous.
-	identity := fmt.Sprintf("%q/%q/%d/%d/%q/%q", scope.Module, scope.Namespace, proposal.Generation, proposal.Partition, proposal.Source, proposal.Target)
-	sum := sha256.Sum256([]byte(identity))
-	m := topology.Migration{ID: hex.EncodeToString(sum[:]), Module: scope.Module, Namespace: scope.Namespace,
-		Partition: proposal.Partition, Generation: proposal.Generation, Source: proposal.Source, Target: proposal.Target, Phase: topology.Copying}
+	m := topology.Migration{ID: AutomaticID(now, scope, *proposal), Module: scope.Module, Namespace: scope.Namespace,
+		Partition: proposal.Partition, Generation: proposal.Generation, Source: proposal.Source, Target: proposal.Target, Phase: topology.Copying, Automatic: true}
 	if !m.Valid() {
 		return nil, ErrMeasurements
 	}

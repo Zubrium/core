@@ -35,11 +35,12 @@ func readMigration(ctx context.Context, r streamReader, id string) (topology.Mig
 		Partition         uint32
 		Generation        int64
 		Source, Target    string
+		Automatic         bool
 	}
 	if json.Unmarshal([]byte(raw), &d) != nil {
 		return topology.Migration{}, topology.ErrMigrationState
 	}
-	m := topology.Migration{ID: id, Module: d.Module, Namespace: d.Namespace, Partition: d.Partition, Generation: d.Generation, Source: d.Source, Target: d.Target, Phase: topology.MigrationPhase(phase)}
+	m := topology.Migration{ID: id, Module: d.Module, Namespace: d.Namespace, Partition: d.Partition, Generation: d.Generation, Source: d.Source, Target: d.Target, Phase: topology.MigrationPhase(phase), Automatic: d.Automatic}
 	canonical, err := streamDescriptor(m)
 	if err != nil || canonical != raw {
 		return topology.Migration{}, topology.ErrMigrationState

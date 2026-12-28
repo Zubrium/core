@@ -4,8 +4,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
@@ -509,15 +507,16 @@ func TestSQLiteAutomaticBalanceMigratesPartition(t *testing.T) {
 	if err = runtime.activateCoordinator(ctx); err != nil {
 		t.Fatal(err)
 	}
-	identity := fmt.Sprintf("%q/%q/%d/%d/%q/%q", module, "records", 1, 0, "system", "second")
-	hash := sha256.Sum256([]byte(identity))
-	migrationID := hex.EncodeToString(hash[:])
 	for {
 		placement, err := runtime.Sharding().Placement(ctx, session, module, "records")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if placement.Generation == 2 && placement.Owners[0] == "second" {
+			var migrationID string
+			if err = runtime.database.QueryRow(ctx, `SELECT migration_id FROM coordination.partition_migrations`).Scan(&migrationID); err != nil {
+				t.Fatal(err)
+			}
 			migration, err := runtime.migrationStorage.Catalog.Load(ctx, migrationID)
 			if err != nil {
 				t.Fatal(err)
