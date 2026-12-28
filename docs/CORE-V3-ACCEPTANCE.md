@@ -91,6 +91,10 @@ The Atlas CI workflow provisions five explicitly named disposable PostgreSQL
 databases and five MariaDB databases on its ephemeral service containers. It
 applies the checked-in Atlas histories and uses a restricted runtime principal
 to run both the three-database migration workflow and the four-shard
-pagination, migration and outage scenario with the race detector. These server
-checks are pending the first run of this workflow. On the local host they were
-skipped because the required disposable services were not configured.
+pagination, migration and outage scenario with the race detector.
+[CI run 52333762456](https://github.com/Zubrium/core/actions/runs/52333762456)
+on 43c578e passed 4/4 server scenarios. The job reports successful service
+container shutdown. No host volumes or external database were used. The first
+run failed during provisioning because the Atlas user lacked MariaDB database
+permissions; that grant was corrected before this run. Local server cases were
+skipped because disposable services were not configured on the host.
