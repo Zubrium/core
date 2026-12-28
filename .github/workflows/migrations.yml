@@ -144,3 +144,34 @@ jobs:
           psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zubrium_core_qa_shard_pg'
           docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE zubrium_core_qa_shard_maria CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON zubrium_core_qa_shard_maria.* TO 'qa'@'%';"
           python3 tests/run.py e2e --verbose --run '^Test(Postgres|Maria)PhysicalShardCatalog$'
+      - name: Verify physical migrations, pagination and outage across four database shards
+        env:
+          PGPASSWORD: atlas-ci-only
+          MARIA_ID: ${{ job.services.mariadb.id }}
+        run: |
+          set -eu
+          # Both servers are ephemeral services belonging to this GitHub job.
+          # Ten fixed QA-prefixed databases are created here and removed with
+          # the services. No host volumes or external resources are used.
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE shard_runtime LOGIN PASSWORD 'shard-runtime-ci-only'"
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'GRANT zubrium_core_runtime TO shard_runtime'
+          docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE USER 'shard_runtime'@'%' IDENTIFIED BY 'shard-runtime-ci-only';"
+          for name in catalog one two three four; do
+            pg_db="zubrium_core_qa_shard_pg_$name"
+            maria_db="zubrium_core_qa_shard_maria_$name"
+            psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $pg_db"
+            psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE $pg_db TO shard_runtime"
+            docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE $maria_db CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT, INSERT, UPDATE, DELETE ON $maria_db.* TO 'shard_runtime'@'%';"
+            "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/postgres" --url "postgres://qa:atlas-ci-only@127.0.0.1:5432/$pg_db?sslmode=disable"
+            "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "mariadb://qa:atlas-ci-only@127.0.0.1:3306/$maria_db"
+            upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+            export "TEST_FOUR_SHARD_PG_${upper}_URL=postgres://shard_runtime:shard-runtime-ci-only@127.0.0.1:5432/$pg_db?sslmode=disable"
+            export "TEST_FOUR_SHARD_MARIA_${upper}_URL=mariadb://shard_runtime:shard-runtime-ci-only@127.0.0.1:3306/$maria_db"
+          done
+          export TEST_PARTITION_PG_CATALOG_URL="$TEST_FOUR_SHARD_PG_CATALOG_URL"
+          export TEST_PARTITION_PG_SOURCE_URL="$TEST_FOUR_SHARD_PG_ONE_URL"
+          export TEST_PARTITION_PG_TARGET_URL="$TEST_FOUR_SHARD_PG_TWO_URL"
+          export TEST_PARTITION_MARIA_CATALOG_URL="$TEST_FOUR_SHARD_MARIA_CATALOG_URL"
+          export TEST_PARTITION_MARIA_SOURCE_URL="$TEST_FOUR_SHARD_MARIA_ONE_URL"
+          export TEST_PARTITION_MARIA_TARGET_URL="$TEST_FOUR_SHARD_MARIA_TWO_URL"
+          GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(Postgres|Maria)(FourShardPaginationAndOutage|PartitionMigrationWorkflow)$'

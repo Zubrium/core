@@ -84,3 +84,13 @@ All three tests passed under `GOFLAGS=-race python3 tests/run.py unit`.
 `python3 tests/run.py e2e`, `python3 tests/run.py lint`, `go test ./...`,
 `go vet ./...` and `go build ./...` exited successfully locally.
 External storage and multi-zone checks are outside this result.
+
+## Cross-dialect migration coverage
+
+The Atlas CI workflow provisions five explicitly named disposable PostgreSQL
+databases and five MariaDB databases on its ephemeral service containers. It
+applies the checked-in Atlas histories and uses a restricted runtime principal
+to run both the three-database migration workflow and the four-shard
+pagination, migration and outage scenario with the race detector. These server
+checks are pending the first run of this workflow. On the local host they were
+skipped because the required disposable services were not configured.

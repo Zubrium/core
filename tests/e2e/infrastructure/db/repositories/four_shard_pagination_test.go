@@ -26,12 +26,9 @@ func TestSQLiteFourShardPaginationAndOutage(t *testing.T) {
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
+	ctx := t.Context()
 	names := []string{"one", "two", "three", "four"}
-	databases := make(map[string]*sqliteadapter.SQLiteDatabase)
 	pools := make(map[string]db.Pool)
-	stores := make(map[string]routing.PhysicalStore)
 	for _, name := range append([]string{"catalog"}, names...) {
 		path := filepath.Join(root, name+".db")
 		t.Logf("disposable SQLite %s", path)
@@ -39,12 +36,28 @@ func TestSQLiteFourShardPaginationAndOutage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		databases[name] = database
 		t.Cleanup(func() { _ = database.Close() })
 		pools[name] = database.RelationalPool()
-		if name != "catalog" {
-			stores[name] = PhysicalRepository{Pool: pools[name], Shard: name, MaxChangeBytes: 4096}
+	}
+	testFourShardPaginationAndOutage(t, pools)
+}
+
+// The caller owns five pre-migrated disposable databases. Each dialect runs
+// exactly the same scenario with its own pools.
+func testFourShardPaginationAndOutage(t *testing.T, pools map[string]db.Pool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	names := []string{"one", "two", "three", "four"}
+	stores := make(map[string]routing.PhysicalStore)
+	for _, name := range names {
+		if pools[name] == nil {
+			t.Fatalf("missing pool %s", name)
 		}
+		stores[name] = PhysicalRepository{Pool: pools[name], Shard: name, MaxChangeBytes: 4096}
+	}
+	if pools["catalog"] == nil {
+		t.Fatal("missing catalog")
 	}
 	const module, namespace = "engine.pagination", "records"
 	policy := topology.Placement{Strategy: topology.Hash, Partitions: 4}
@@ -123,7 +136,7 @@ func TestSQLiteFourShardPaginationAndOutage(t *testing.T) {
 	if !slices.Equal(got, expected) {
 		t.Fatalf("lost or duplicated records: got %d expected %d", len(got), len(expected))
 	}
-	if err = databases["four"].Close(); err != nil {
+	if err = pools["four"].Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = repo.Get(ctx, module, healthy); err != nil {
