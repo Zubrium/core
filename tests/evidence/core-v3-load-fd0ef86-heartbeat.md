@@ -1,0 +1,14 @@
+# PostgreSQL/FS smoke: Coordinator heartbeat failure
+
+[GitHub Actions run 52398015557, attempt 1](https://github.com/Zubrium/core/actions/runs/52398015557), commit `fd0ef86`: 3/4 load jobs passed; `postgres-fs` failed. The runner was Linux x64, 4 logical CPUs; fixture settings were 3 resource slots, 12 PostgreSQL connections, 6-second instance lease and 1-second heartbeat interval.
+
+| Observation | Evidence and scope |
+|---|---|
+| Fatal cause reported | Metrics first show `coordinator: Coordinator instance: instance heartbeat: deadline exceeded` at 22:24:14.655 UTC. |
+| Timing | Fault-stage JMeter starts at 22:24:19.494 UTC. The fatal event therefore preceded fault injection, despite the harness message `during fault recovery`. |
+| Concurrent failures | In the preceding normal-load interval, JMeter recorded HTTP 503 across reads, writes, sessions and workflows. A later cache listener reported unexpected EOF. |
+| Resource admission | Sampled critical-lane rejection count was zero; PostgreSQL activity observer reported five runtime connections against configured pool maximum 12. Neither metric proves absence of DB-level lock waits or pool acquisition delay. |
+| PostgreSQL log | At 22:24:15 a statement checking the Coordinator instance lease was cancelled on request. The captured log does not identify its wait reason or earlier heartbeat attempts. |
+| Follow-up | Attempt 2 reruns the failed job on the same commit; no result is assumed until completion. |
+
+The evidence confirms the heartbeat deadline and its timing, not the underlying cause of the delay. A six-second lease cannot safely be treated as valid after its last confirmed deadline. Do not mask the failure or extend the lease without a demonstrated cause and regression test.

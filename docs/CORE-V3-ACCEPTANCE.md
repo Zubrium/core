@@ -103,6 +103,9 @@ skipped because disposable services were not configured on the host.
 
 ## Open implementation and verification work
 
+- PostgreSQL/FS load smoke `fd0ef86` reported a fatal instance heartbeat before fault injection; root cause remains open. See [diagnostic evidence](../tests/evidence/core-v3-load-fd0ef86-heartbeat.md).
+- The 40 RPS SQLite/MinIO two-hour repeat passed on `72f12e5`; the earlier p99 failure and current-head acceptance remain open. See [repeat evidence](../tests/evidence/core-v3-sqlite-minio-52388377888.md).
+
 - Bounded per-key admission has local race-tested queue coverage; load and
   multi-process fairness acceptance remain open (local queues are not shared).
 - Automatic balancing still requires a trusted measurement provider. The
