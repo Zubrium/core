@@ -68,3 +68,104 @@ func TestPlanRequiresCompleteCurrentMeasurements(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPlanRejectsStaleWindow(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	// The first synchronized sample is older than the permitted window even
+	// though the newest sample is fresh.
+	samples[0].At = now.Add(-2 * cfg.MaxSampleAge)
+	samples[2].At = samples[0].At
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("stale window proposed %+v: %v", p, err)
+	}
+
+}
+
+func TestPlanRejectsImpossibleDemand(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	// Source a and shard c share the requests resource. Partition demand is
+	// smaller than the shared total but larger than a's own contribution.
+	c := Shard{ID: "c"}
+	var cUsage Vector
+	for i := range c.Capacity {
+		c.Capacity[i] = 100
+		c.Resources[i] = "c"
+	}
+	c.Resources[Requests] = shards[0].Resources[Requests]
+	cUsage[Requests] = 80
+	for i := range samples {
+		if samples[i].Shard == "a" {
+			samples[i].Usage[Requests] = 10
+		}
+	}
+	samples = append(samples, Sample{At: now.Add(-time.Second), Shard: "c", Usage: cUsage}, Sample{At: now, Shard: "c", Usage: cUsage})
+	shards = append(shards, c)
+	if p, err := Plan(now, cfg, shards, samples, parts); p != nil || !errors.Is(err, ErrMeasurements) {
+		t.Fatalf("impossible demand proposed %+v: %v", p, err)
+	}
+}
+
+func TestPlanDoesNotOverloadDestination(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	for i := range samples {
+		for metric := range samples[i].Usage {
+			if samples[i].Shard == "a" {
+				samples[i].Usage[metric] = 180
+			} else {
+				samples[i].Usage[metric] = 70
+			}
+		}
+	}
+	for metric := range parts[0].Demand {
+		parts[0].Demand[metric] = 70
+	}
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("overloaded destination proposed %+v: %v", p, err)
+	}
+}
+
+func TestSQLiteCapacityRequiresFreshWindow(t *testing.T) {
+	now, cfg, shards, samples, _ := fixturePlan()
+	for i := range samples {
+		for metric := range samples[i].Usage {
+			samples[i].Usage[metric] = 90
+		}
+	}
+	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || !needed {
+		t.Fatalf("sustained pressure: %v %v", needed, err)
+	}
+	samples[0].At = now.Add(-2 * cfg.MaxSampleAge)
+	samples[2].At = samples[0].At
+	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || needed {
+		t.Fatalf("stale capacity window: %v %v", needed, err)
+	}
+}
+
+func TestPlanMeasurementAndCapacityBoundaries(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	for i := range samples {
+		if samples[i].At.Before(now) {
+			samples[i].At = now.Add(-cfg.MaxSampleAge)
+		}
+		for metric := range samples[i].Usage {
+			if samples[i].Shard == "a" {
+				samples[i].Usage[metric] = 150
+			} else {
+				samples[i].Usage[metric] = 50
+			}
+		}
+	}
+	for metric := range parts[0].Demand {
+		parts[0].Demand[metric] = 50
+	}
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p == nil || p.After != 1 {
+		t.Fatalf("exact bounds: %+v %v", p, err)
+	}
+	if p, err := Plan(now.Add(time.Nanosecond), cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("expired window: %+v %v", p, err)
+	}
+	parts[0].Demand[Requests] = 50.0001
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("capacity exceeded: %+v %v", p, err)
+	}
+}

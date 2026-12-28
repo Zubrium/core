@@ -23,3 +23,9 @@ advances only after deletion commits, so retries after a lost acknowledgement
 are safe. The claim is released after cleanup. If the source was already fenced,
 cancellation resolves to `fenced` and completes the original switch instead.
 The catalog never grants a second owner during cancellation.
+
+Every sample in the selected window must be within `MaxSampleAge`. Partition
+demand is checked against its source shard's own measured contribution, even
+when multiple shards share a resource. A proposal is rejected if its destination
+would exceed a configured capacity. Exact capacity and age boundaries are
+accepted. An inconsistent demand fails validation and cannot trigger a move.

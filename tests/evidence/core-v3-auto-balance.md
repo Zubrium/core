@@ -26,3 +26,17 @@ available. After a later measurement window, a new migration completes with a
 workflow limit of two tasks. Both scenarios passed on two disposable SQLite
 shards. Measurements are controlled test inputs, so production collection and
 multi-node behavior are still separate acceptance work.
+
+The planner regression reproduced four invalid decisions: an expired first
+sample accepted as sustained pressure, partition demand larger than its source
+shard contribution, an overloaded projected destination, and SQLite capacity
+creation from a stale window. The corresponding four tests now pass under the
+race detector. Boundary checks cover exactly `MaxSampleAge` and exactly the
+configured destination capacity. Both cancellation/replan SQLite scenarios
+were repeated successfully after the validation changes. This does not verify
+production measurement sources.
+
+After the planner fix, `GOFLAGS=-race python3 tests/run.py unit`,
+`python3 tests/run.py e2e`, `python3 tests/run.py lint`, `go test ./...`,
+`go vet ./...` and `go build ./...` exited successfully on the local checkout.
+Server-dependent E2E cases without configured disposable services may skip.

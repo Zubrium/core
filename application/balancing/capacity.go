@@ -56,6 +56,9 @@ func NeedsSQLiteCapacity(now time.Time, cfg Config, shards []Shard, samples []Sa
 			return false, nil
 		}
 		h = h[len(h)-cfg.Window:]
+		if now.Sub(h[0].At) > cfg.MaxSampleAge {
+			return false, nil
+		}
 		if times == nil {
 			times = make([]time.Time, len(h))
 			for i := range h {

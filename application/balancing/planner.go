@@ -119,6 +119,10 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 			return nil, nil
 		}
 		h = h[len(h)-cfg.Window:]
+		// Every sample used to establish sustained pressure must be fresh.
+		if now.Sub(h[0].At) > cfg.MaxSampleAge {
+			return nil, nil
+		}
 		for i := 1; i < len(h); i++ {
 			if !h[i].At.After(h[i-1].At) {
 				return nil, ErrMeasurements
@@ -189,8 +193,11 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 			return nil, ErrMeasurements
 		}
 		seen[key] = true
-		for _, v := range p.Demand {
-			if !finite(v) {
+		latest := windows[p.Owner][cfg.Window-1]
+		for metric, v := range p.Demand {
+			// Shared resource totals contain other shards. A partition cannot
+			// account for more than its own source shard contribution.
+			if !finite(v) || v > latest.Usage[metric] {
 				return nil, ErrMeasurements
 			}
 		}
@@ -209,6 +216,10 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 			for m := Metric(0); m < metricCount; m++ {
 				a, b := resourceKey(m, src.Resources[m]), resourceKey(m, dst.Resources[m])
 				if a == b {
+					if projected[b] > capacity[b] {
+						valid = false
+						break
+					}
 					continue
 				}
 				if projected[a] < p.Demand[m] {
@@ -217,7 +228,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 				}
 				projected[a] -= p.Demand[m]
 				projected[b] += p.Demand[m]
-				if !finite(projected[b]) {
+				if !finite(projected[b]) || projected[b] > capacity[b] {
 					valid = false
 					break
 				}
