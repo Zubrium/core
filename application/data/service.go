@@ -71,6 +71,7 @@ type CounterConfig struct {
 }
 
 type ModuleDataNamespace struct {
+	ChangeWatch       *ChangeWatchConfig
 	ReadCoalescing    *ReadCoalescingConfig
 	AllowReplicaReads bool
 	AllowPartialReads bool
@@ -117,6 +118,7 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
+	watch             *changeWatch
 	reads             *readCoalescer
 	allowReplicaReads bool
 	allowPartial      bool
@@ -242,6 +244,17 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			counter = &copy
 		}
+		var watch *changeWatch
+		if namespace.ChangeWatch != nil {
+			if namespace.Mode != StoragePersistent || counter != nil {
+				return nil, ErrModuleDataInvalid
+			}
+			var err error
+			watch, err = newChangeWatch(*namespace.ChangeWatch)
+			if err != nil {
+				return nil, err
+			}
+		}
 		var reads *readCoalescer
 		if namespace.ReadCoalescing != nil {
 			if !namespace.AllowReplicaReads || namespace.Mode != StoragePersistent {
@@ -261,7 +274,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{reads: reads, placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads, allowReplicaReads: namespace.AllowReplicaReads}
+		result[namespace.Name] = moduleDataNamespace{watch: watch, reads: reads, placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads, allowReplicaReads: namespace.AllowReplicaReads}
 	}
 	return result, nil
 }
@@ -482,6 +495,9 @@ func (s *Store) Put(ctx context.Context, key ModuleDataKey, value ModuleDataValu
 	defer release()
 	row, err := s.repo(key.Namespace).Put(ctx, s.moduleID, domainengine.Key(key), converted,
 		expectedRevision, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes)
+	if err == nil {
+		s.notifyChanges(key)
+	}
 	return ModuleDataRecord(row), moduleDataStoreError(err)
 }
 
@@ -518,7 +534,11 @@ func (s *Store) Delete(ctx context.Context, key ModuleDataKey, expectedRevision 
 		return err
 	}
 	defer release()
-	return moduleDataStoreError(s.repo(key.Namespace).Delete(ctx, s.moduleID, domainengine.Key(key), expectedRevision))
+	err = s.repo(key.Namespace).Delete(ctx, s.moduleID, domainengine.Key(key), expectedRevision)
+	if err == nil {
+		s.notifyChanges(key)
+	}
+	return moduleDataStoreError(err)
 }
 
 func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error {
@@ -567,8 +587,12 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 		return err
 	}
 	defer release()
-	return moduleDataStoreError(s.repo(mutations[0].Key.Namespace).Batch(ctx, s.moduleID, converted, s.limits.MaxBatchOperations,
-		s.limits.MaxBatchBytes, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes))
+	err = s.repo(mutations[0].Key.Namespace).Batch(ctx, s.moduleID, converted, s.limits.MaxBatchOperations,
+		s.limits.MaxBatchBytes, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes)
+	if err == nil {
+		s.notifyChanges(keys...)
+	}
+	return moduleDataStoreError(err)
 }
 
 // validateModuleDataBatch keeps a transaction inside one owner's namespace

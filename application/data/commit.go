@@ -185,6 +185,7 @@ func (s *Store) Commit(ctx context.Context, request CommitRequest) (CommitResult
 	}
 	err = repo.Batch(ctx, s.moduleID, ops, s.limits.MaxBatchOperations, s.limits.MaxBatchBytes, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes)
 	if err == nil {
+		s.notifyChanges(keys...)
 		return CommitResult{Result: append(json.RawMessage(nil), request.Result...)}, nil
 	}
 	if !errors.Is(err, ErrModuleDataConflict) {
