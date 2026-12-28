@@ -78,7 +78,7 @@ jobs:
           PROFILE: ${{ inputs.profile }}
         run: |
           set -eu
-          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --faults --no-html --max-requests 1500000
+          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --faults --no-html --max-requests 1500000 --resource-slots 24 --db-connections 32
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Summarize results

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/metrics"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -131,11 +132,26 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		}
 	}
 	f.sqlitePath = filepath.Join(root, "database", "core.db")
+	// Standalone Go benchmarks use the same explicit baseline as run.py.
+	slots, connections := 3, 12
+	for name, dest := range map[string]*int{"CORE_LOAD_RESOURCE_SLOTS": &slots, "CORE_LOAD_DB_CONNECTIONS": &connections} {
+		if raw := os.Getenv(name); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil || n < 2 || n > 512 {
+				return fail(errors.New("invalid load fixture resource limits"))
+			}
+			*dest = n
+		}
+	}
+	if slots < 3 || connections > 256 || slots >= connections {
+		return fail(errors.New("invalid load fixture resource limits"))
+	}
+
 	cfg := core.RuntimeConfig{
 		ExecutionProfile:      core.Full,
 		ResilienceProfile:     core.Standalone,
 		FileReadPolicy:        core.FileReadPolicy{Mode: core.DrainActive, MaxLifetime: time.Minute},
-		Resources:             core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Resources:             core.ResourceConfig{Total: slots, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
 		CacheObserver:         f.metrics,
@@ -155,7 +171,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	if strings.HasPrefix(opts.Backend, "sqlite-") {
 		cfg.Database = core.DatabaseConfig{PrimaryMode: core.LocalPrimary, Type: core.DatabaseTypeSQLite, SQLitePath: f.sqlitePath,
-			SQLiteBusyTimeout: 5 * time.Second, MaxConnections: 8}
+			SQLiteBusyTimeout: 5 * time.Second, MaxConnections: int32(connections)}
 	} else if strings.HasPrefix(opts.Backend, "mariadb-") {
 		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
 		if opts.Atlas == "" || core.ValidateMariaDBURLs(dsn, migration) != nil {
@@ -184,7 +200,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			}
 			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
 		}
-		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
+		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: int32(connections),
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	} else {
@@ -222,7 +238,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			}
 			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
 		}
-		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: 12,
+		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: int32(connections),
 			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	}

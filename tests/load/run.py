@@ -155,6 +155,8 @@ def main():
     parser.add_argument("--storage-timing", action="store_true")
     parser.add_argument("--faults", action="store_true", help="Run separate fault phase under load")
     parser.add_argument("--max-requests", type=int, default=1_000_000)
+    parser.add_argument("--resource-slots", type=int, default=3, help="Core resource-manager slots in the test fixture")
+    parser.add_argument("--db-connections", type=int, default=12, help="Server database pool size in the test fixture")
     parser.add_argument("--max-inflight", type=int, default=1024)
     parser.add_argument("--request-timeout", type=int, default=30)
     parser.add_argument("--pace-ms", type=int, default=100, help="Think time between requests per virtual user")
@@ -162,6 +164,8 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
     parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
     args = parser.parse_args()
+    if not 3 <= args.resource_slots < args.db_connections <= 256:
+        parser.error("resource slots must be at least 3 and fewer than database connections (max 256)")
     if args.profile in ("release-peak", "release-endurance"):
         if args.target_rps is None or args.target_rps < 1:
             parser.error("release profiles require a positive --target-rps")
@@ -232,7 +236,9 @@ def main():
     if not enough_space(report_parent, tempfile.gettempdir()):
         parser.error("insufficient free disk space for the configured reserve")
     report.mkdir(parents=True, mode=0o700, exist_ok=False)
-    env = {**os.environ, "CORE_LOAD_CONFIRM": run_id}
+    env = {**os.environ, "CORE_LOAD_CONFIRM": run_id,
+           "CORE_LOAD_RESOURCE_SLOTS": str(args.resource_slots),
+           "CORE_LOAD_DB_CONNECTIONS": str(args.db_connections)}
 
     with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch:
         scratch = Path(scratch)
@@ -242,7 +248,8 @@ def main():
                     "listener": "127.0.0.1:ephemeral", "database": "zubrium_core_load_" + run_id if args.backend.startswith(("postgres", "mariadb")) else "SQLite in fixture",
                     "bucket": "zubrium-core-load-" + run_id if args.backend.endswith(("-s3", "-minio")) else None,
                     "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
-                    "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults}
+                    "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults,
+                    "resource_slots": args.resource_slots, "db_connections": args.db_connections}
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
                             "runner_os": os.environ.get("RUNNER_OS"),
                             "runner_arch": os.environ.get("RUNNER_ARCH")}
