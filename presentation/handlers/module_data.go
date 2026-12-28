@@ -66,6 +66,12 @@ type ModuleDataCommitConfig = appengine.CommitConfig
 type ModuleDataCommitToken = appengine.CommitToken
 type ModuleDataCommitRequest = appengine.CommitRequest
 type ModuleDataCommitResult = appengine.CommitResult
+type ModuleDataCounterMode = appengine.CounterMode
+type ModuleDataStripedCounterConfig = appengine.StripedCounterConfig
+
+const ModuleDataCounterStrict = appengine.CounterStrict
+const ModuleDataCounterStriped = appengine.CounterStriped
+
 type ModuleDataCounterValue = appengine.CounterValue
 type ModuleDataCounterConfig = appengine.CounterConfig
 type ModuleDataKeyLimit = appengine.KeyLimitConfig

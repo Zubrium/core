@@ -64,7 +64,11 @@ type Placement = topology.Placement
 type KeyLimitConfig = resource.KeyLimitConfig
 
 // CounterConfig enables strict CAS counters for a persistent namespace.
-type CounterConfig struct{ MaxAttempts int }
+type CounterConfig struct {
+	Mode        CounterMode
+	MaxAttempts int
+	Striped     *StripedCounterConfig
+}
 
 type ModuleDataNamespace struct {
 	AllowPartialReads bool
@@ -223,10 +227,15 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 		}
 		var counter *CounterConfig
 		if namespace.Counter != nil {
-			if namespace.Mode != StoragePersistent || len(fields) != 0 || namespace.Counter.MaxAttempts < 1 || namespace.Counter.MaxAttempts > 100 {
+			if namespace.Mode != StoragePersistent || len(fields) != 0 || namespace.Counter.MaxAttempts < 1 || namespace.Counter.MaxAttempts > 100 || !namespace.Counter.valid() ||
+				namespace.Counter.Mode == CounterStriped && namespace.KeyLimit == nil {
 				return nil, ErrModuleDataInvalid
 			}
 			copy := *namespace.Counter
+			if copy.Striped != nil {
+				stripe := *copy.Striped
+				copy.Striped = &stripe
+			}
 			counter = &copy
 		}
 		var limiter *resource.KeyLimiter

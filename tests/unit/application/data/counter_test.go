@@ -52,7 +52,7 @@ func (r *counterRepository) Put(_ context.Context, _ string, key d.Key, v d.Valu
 func TestStrictCounterCASAndUnknownOutcome(t *testing.T) {
 	repo := &counterRepository{records: map[d.Key]d.Record{}}
 	limits := ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1024, MaxIndexBytes: 1024, MaxBatchBytes: 2048, MaxPageBytes: 4096, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 10}
-	ns := ModuleDataNamespace{Name: "counts", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Counter: &CounterConfig{MaxAttempts: 100}}
+	ns := ModuleDataNamespace{Name: "counts", Mode: StoragePersistent, Placement: Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Counter: &CounterConfig{Mode: CounterStrict, MaxAttempts: 100}}
 	store, err := NewStore(repo, repo, ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []ModuleDataNamespace{ns}}, limits)
 	if err != nil {
 		t.Fatal(err)

@@ -22,7 +22,7 @@ func TestSQLiteStrictCounterSurvivesRestart(t *testing.T) {
 	cfg := sqlite.SQLiteConfig{Path: filepath.Join(dir, "counter.db"), MaxConnections: 4, BusyTimeout: 2 * time.Second}
 	ctx := context.Background()
 	limits := app.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1024, MaxIndexBytes: 1024, MaxBatchBytes: 2048, MaxPageBytes: 4096, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 10}
-	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "counts", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Counter: &app.CounterConfig{MaxAttempts: 100}}}}
+	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "counts", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Counter: &app.CounterConfig{Mode: app.CounterStrict, MaxAttempts: 100}}}}
 	open := func() (*sqlite.SQLiteDatabase, *app.Store) {
 		t.Helper()
 		db, err := sqlite.OpenSQLite(ctx, cfg)

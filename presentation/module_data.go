@@ -54,6 +54,12 @@ type ModuleDataCommitConfig = handlers.ModuleDataCommitConfig
 type ModuleDataCommitToken = handlers.ModuleDataCommitToken
 type ModuleDataCommitRequest = handlers.ModuleDataCommitRequest
 type ModuleDataCommitResult = handlers.ModuleDataCommitResult
+type ModuleDataCounterMode = handlers.ModuleDataCounterMode
+type ModuleDataStripedCounterConfig = handlers.ModuleDataStripedCounterConfig
+
+const ModuleDataCounterStrict = handlers.ModuleDataCounterStrict
+const ModuleDataCounterStriped = handlers.ModuleDataCounterStriped
+
 type ModuleDataCounterValue = handlers.ModuleDataCounterValue
 type ModuleDataCounterConfig = handlers.ModuleDataCounterConfig
 type ModuleDataKeyLimit = handlers.ModuleDataKeyLimit

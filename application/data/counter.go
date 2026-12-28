@@ -30,7 +30,7 @@ func decodeCounter(record coredata.Record) (int64, error) {
 // GetCounter reads a strictly consistent counter from an explicitly registered
 // persistent counter namespace. A missing counter is reported as not found.
 func (s *Store) GetCounter(ctx context.Context, key ModuleDataKey) (CounterValue, error) {
-	if !s.validateKey(key) || s.namespaces[key.Namespace].counter == nil {
+	if !s.validateKey(key) || s.namespaces[key.Namespace].counter == nil || s.namespaces[key.Namespace].counter.Mode != CounterStrict {
 		return CounterValue{}, ErrModuleDataInvalid
 	}
 	record, err := s.Get(ctx, key)
@@ -48,7 +48,7 @@ func (s *Store) AddCounter(ctx context.Context, key ModuleDataKey, delta int64) 
 		return CounterValue{}, ErrModuleDataInvalid
 	}
 	cfg := s.namespaces[key.Namespace].counter
-	if cfg == nil || ctx == nil {
+	if cfg == nil || cfg.Mode != CounterStrict || ctx == nil {
 		return CounterValue{}, ErrModuleDataInvalid
 	}
 	release, err := s.admitKeys(ctx, key)
