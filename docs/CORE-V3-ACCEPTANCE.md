@@ -36,6 +36,16 @@ in order at page size 7. This uses synthetic repositories. Physical migration
 and CSV transport need separate evidence. Local E2E, lint, Go test, vet and
 build also exited successfully.
 
+TestSQLiteFourShardPaginationAndOutage uses four disposable SQLite shard
+files and a fifth SQLite catalog. After the first page, the actual partition
+migration worker copied and switched partition 2 from `three` to `two`.
+The remaining pages contained all 100 seeded keys in order, without duplicates.
+Closing the `four` pool left an independent read available, complete listing
+returned no partial page or cursor, and diagnostic listing identified exactly
+partition 3 as missing. Both normal and race-enabled targeted E2E passed.
+`tests/run.py lint` passed. The test temporary directory was removed. CSV and
+remote PostgreSQL/MariaDB cases remain separate acceptance work.
+
 ## Earlier evidence for 1c2b3c6
 
 | Gate | Result | Evidence |
