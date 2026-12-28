@@ -3,6 +3,7 @@ package presentation
 
 import (
 	"context"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 
 	"github.com/Zubrium/core/v3/presentation/bootstrap"
 	"github.com/Zubrium/core/v3/presentation/config"
@@ -49,3 +50,6 @@ type CoordinatorCapability = handlers.CoordinatorCapability
 
 type ShardingCapability = handlers.ShardingCapability
 type MigrationRequest = handlers.MigrationRequest
+
+// ShardAuditCursor addresses a bounded operator audit page.
+type ShardAuditCursor = repositories.ShardAuditCursor
