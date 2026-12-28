@@ -181,6 +181,14 @@ func TestBlockManifestUploadAndVerifiedRead(t *testing.T) {
 	if err != nil || string(got) != "cdefghi" {
 		t.Fatalf("range %q: %v", got, err)
 	}
+	emptyID, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 0, strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := (repositories.Objects{Pool: pool}).Find(ctx, emptyID)
+	if err != nil || empty.BlockManifest == nil || !empty.BlockManifest.Valid() || len(empty.BlockManifest.Blocks) != 0 {
+		t.Fatalf("empty manifest: %+v %v", empty.BlockManifest, err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, obj.Key), []byte("abcdXfghijk"), 0600); err != nil {
 		t.Fatal(err)
 	}

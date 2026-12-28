@@ -139,7 +139,7 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 	if err != nil {
 		return nil, Object{}, err
 	}
-	if object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
+	if object.BlockManifest == nil && object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
 			return view, object, nil
 		}
@@ -200,7 +200,7 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 	if start < 0 || end < start || end >= object.Size {
 		return nil, Object{}, errors.New("invalid file range")
 	}
-	if object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
+	if object.BlockManifest == nil && object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
 			return &sectionReadCloser{SectionReader: io.NewSectionReader(view, start, end-start+1), closer: view}, object, nil
 		}
@@ -381,8 +381,12 @@ func (s Service) authorizedObjectCached(ctx context.Context, principalID, id str
 		Ready: object.Ready, Groups: object.Groups, Metadata: cloneMetadata(object.Metadata),
 		SHA256: object.SHA256, ContentType: object.ContentType, State: object.State,
 	}
-	if err := s.cacheStore.PutMetadata(ctx, cached); err != nil {
-		return Object{}, err
+	// Block manifests are authoritative integrity metadata. The generic cache
+	// does not carry them, so never cache a lossy representation of this object.
+	if object.BlockManifest == nil {
+		if err := s.cacheStore.PutMetadata(ctx, cached); err != nil {
+			return Object{}, err
+		}
 	}
 	object.Groups = filterGroups(object.Groups, auth.Groups)
 	return object, nil

@@ -13,6 +13,7 @@ import (
 	appaccess "github.com/Zubrium/core/v3/application/access"
 	appcache "github.com/Zubrium/core/v3/application/cache"
 	"github.com/Zubrium/core/v3/domain/access"
+	blockdomain "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/infrastructure/cache"
 )
 
@@ -407,5 +408,21 @@ func TestServiceRejectsMissingDependenciesAndHidesUnavailableObjects(t *testing.
 	metadata.assignments[0].Active = false
 	if _, err := service.Stat(context.Background(), access.Principal{ID: "user-id", Active: true}, "file-id"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("inactive group granted access: %v", err)
+	}
+}
+
+func TestBlockManifestNeverBypassesVerificationThroughCache(t *testing.T) {
+	service, metadata, _, _, _, _, _ := testService()
+	metadata.object.BlockManifest = &blockdomain.BlockManifest{Size: metadata.object.Size, BlockBytes: 4}
+	ctx := context.Background()
+	actor := metadata.principal
+	for i := 0; i < 2; i++ {
+		obj, err := service.Stat(ctx, actor, metadata.object.ID)
+		if err != nil || obj.BlockManifest == nil {
+			t.Fatalf("stat %d lost manifest: %v", i, err)
+		}
+	}
+	if _, _, err := service.Read(ctx, actor, metadata.object.ID); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("missing verified reader must fail closed: %v", err)
 	}
 }
