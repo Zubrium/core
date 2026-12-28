@@ -59,7 +59,7 @@ func AutomaticID(now time.Time, scope Scope, p Proposal) string {
 // Measurement errors defer the decision. An unavailable or no longer useful
 // proposal is safe to cancel while the original owner is still authoritative.
 func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Migration) (bool, error) {
-	if ctx == nil || c.Measurements == nil || c.Now == nil || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
 		return false, ErrMeasurements
 	}
 	if err := ctx.Err(); err != nil {
@@ -86,10 +86,62 @@ func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Mi
 	if checked.Before(now) {
 		return false, ErrMeasurements
 	}
-	if p != nil && !checked.Before(p.ValidUntil) {
+	if p == nil || !checked.Before(p.ValidUntil) {
 		return true, nil
 	}
-	return p == nil || p.Partition != m.Partition || p.Generation != m.Generation || p.Source != m.Source || p.Target != m.Target, nil
+	placement, err := c.Catalog.Load(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	later := c.Now()
+	if later.Before(checked) {
+		return false, ErrMeasurements
+	}
+	p, err = Plan(later, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
+	if err != nil {
+		return false, err
+	}
+	if p == nil {
+		return true, nil
+	}
+	if err := validateObservedPlacement(snapshot, placement); err != nil {
+		return false, err
+	}
+	checked = c.Now()
+	if checked.Before(later) {
+		return false, ErrMeasurements
+	}
+	if !checked.Before(p.ValidUntil) {
+		return true, nil
+	}
+	return p.Partition != m.Partition || p.Generation != m.Generation || p.Source != m.Source || p.Target != m.Target, nil
+}
+
+// validateObservedPlacement verifies all current owners for this namespace and
+// every supplied partition against the authoritative map. It cannot prove the
+// measurement source included unrelated namespaces sharing physical resources.
+func validateObservedPlacement(snapshot Snapshot, placement topology.Map) error {
+	if !placement.Valid() {
+		return topology.ErrStaleMap
+	}
+	observed := make(map[string]struct{}, len(snapshot.Shards))
+	for _, shard := range snapshot.Shards {
+		observed[shard.ID] = struct{}{}
+	}
+	for _, owner := range placement.Owners {
+		if _, ok := observed[owner]; !ok {
+			return ErrMeasurements
+		}
+	}
+	for _, part := range snapshot.Partitions {
+		if part.Generation != placement.Generation || uint64(part.ID) >= uint64(len(placement.Owners)) || placement.Owners[part.ID] != part.Owner {
+			return topology.ErrStaleMap
+		}
+	}
+	return nil
 }
 
 // Tick proposes at most one move. Placement is rechecked against the
@@ -137,7 +189,10 @@ func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration,
 		return nil, err
 	}
 	now = later
-	if !placement.Valid() || placement.Generation != proposal.Generation || uint64(proposal.Partition) >= uint64(len(placement.Owners)) || placement.Owners[proposal.Partition] != proposal.Source {
+	if err := validateObservedPlacement(snapshot, placement); err != nil {
+		return nil, err
+	}
+	if placement.Generation != proposal.Generation || uint64(proposal.Partition) >= uint64(len(placement.Owners)) || placement.Owners[proposal.Partition] != proposal.Source {
 		return nil, topology.ErrStaleMap
 	}
 	// The identity includes the generation, so a later move cannot replay an

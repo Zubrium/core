@@ -30,6 +30,7 @@ type replanMeasurements struct {
 	migration   string
 	overloaded  atomic.Bool
 	unavailable atomic.Bool
+	staleOther  atomic.Bool
 	gated       atomic.Bool
 	copied      chan struct{}
 	resume      chan struct{}
@@ -68,16 +69,20 @@ func (m *replanMeasurements) Snapshot(ctx context.Context, module, namespace str
 			a[i], d[i] = 90, 30
 		}
 	}
+	parts := []balancing.Partition{{Namespace: namespace, ID: 0, Owner: "system", Generation: 1, Demand: d}}
+	if m.staleOther.Load() {
+		parts = append(parts, balancing.Partition{Namespace: namespace, ID: 1, Owner: "system", Generation: 1})
+	}
 	return balancing.Snapshot{Shards: []balancing.Shard{source, target}, Samples: []balancing.Sample{
 		{At: at.Add(-200 * time.Millisecond), Shard: "system", Usage: a}, {At: at, Shard: "system", Usage: a},
 		{At: at.Add(-200 * time.Millisecond), Shard: "second", Usage: b}, {At: at, Shard: "second", Usage: b},
-	}, Partitions: []balancing.Partition{{Namespace: namespace, ID: 0, Owner: "system", Generation: 1, Demand: d}}}, nil
+	}, Partitions: parts}, nil
 }
 
 func (m *replanMeasurements) unblock() { m.release.Do(func() { close(m.resume) }) }
 
 func TestSQLiteAutomaticBalanceCancelsAndReplansDuringCopy(t *testing.T) {
-	for _, reason := range []string{"pressure_relief", "measurements_unavailable"} {
+	for _, reason := range []string{"pressure_relief", "measurements_unavailable", "stale_other_partition"} {
 		t.Run(reason, func(t *testing.T) { testSQLiteAutomaticBalanceReplan(t, reason) })
 	}
 }
@@ -176,9 +181,12 @@ func testSQLiteAutomaticBalanceReplan(t *testing.T, reason string) {
 	if _, err = store.Put(ctx, independent, data.Value{Payload: []byte(`{"n":2}`), PayloadVersion: 1}, record.Revision); err != nil {
 		t.Fatalf("independent write: %v", err)
 	}
-	if reason == "measurements_unavailable" {
+	switch reason {
+	case "measurements_unavailable":
 		measurements.unavailable.Store(true)
-	} else {
+	case "stale_other_partition":
+		measurements.staleOther.Store(true)
+	default:
 		measurements.overloaded.Store(false)
 	}
 	measurements.unblock()
@@ -219,6 +227,7 @@ func testSQLiteAutomaticBalanceReplan(t *testing.T, reason string) {
 		t.Fatalf("target cleanup count=%d error=%v", stale, err)
 	}
 	measurements.unavailable.Store(false)
+	measurements.staleOther.Store(false)
 	measurements.overloaded.Store(false)
 	// Automatic IDs change at the next measurement window after cancellation.
 	select {

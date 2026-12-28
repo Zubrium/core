@@ -18,7 +18,7 @@ func (r *Runtime) shouldCancelAutomatic(ctx context.Context, m topology.Migratio
 	}
 	for _, scope := range r.autoBalance.Scopes {
 		if scope.Module == m.Module && scope.Namespace == m.Namespace {
-			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements, Now: time.Now}).ShouldCancel(ctx, scope, m)
+			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements, Catalog: repositories.PlacementCatalog{Pool: r.database}, Now: time.Now}).ShouldCancel(ctx, scope, m)
 			if err != nil && ctx.Err() == nil {
 				r.report(err)
 				// Stop copying while measurements are unavailable. Cancellation

@@ -94,7 +94,7 @@ func TestControllerRejectsForeignScopeAndPropagatesFailures(t *testing.T) {
 func TestControllerRechecksAutomaticMove(t *testing.T) {
 	now, policy, shards, samples, parts := fixturePlan()
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
-	c := Controller{Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}}
+	c := Controller{Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}}}
 	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
 	cancel, err := c.ShouldCancel(context.Background(), scope, m)
 	if err != nil || cancel {
@@ -215,7 +215,7 @@ func (s countingMeasurement) Snapshot(context.Context, string, string) (Snapshot
 
 func TestControllerRecheckDoesNotQueryAfterCancellation(t *testing.T) {
 	calls := 0
-	c := Controller{Measurements: countingMeasurement{&calls}, Now: time.Now}
+	c := Controller{Measurements: countingMeasurement{&calls}, Catalog: catalogStub{}, Now: time.Now}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	scope := Scope{Module: "engine", Namespace: "content"}
@@ -279,7 +279,7 @@ func TestControllerBoundsSubmissionByMeasurementAndCallerDeadlines(t *testing.T)
 func TestControllerRecheckCancelsWhenWindowExpiresDuringPlanning(t *testing.T) {
 	now, policy, shards, samples, parts := fixturePlan()
 	calls := 0
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Now: func() time.Time {
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{}, Now: func() time.Time {
 		calls++
 		if calls == 1 {
 			return now
@@ -291,5 +291,81 @@ func TestControllerRecheckCancelsWhenWindowExpiresDuringPlanning(t *testing.T) {
 	cancel, err := c.ShouldCancel(context.Background(), scope, m)
 	if err != nil || !cancel {
 		t.Fatalf("expired recheck: cancel=%v err=%v", cancel, err)
+	}
+}
+
+func TestControllerRejectsIncompleteAndStalePlacementObservations(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	t.Run("missing owner", func(t *testing.T) {
+		placement := base
+		placement.Owners = []string{"c", "a"}
+		submit := &submitStub{}
+		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
+		move, err := c.Tick(context.Background(), scope)
+		if !errors.Is(err, ErrMeasurements) || move != nil || len(submit.moves) != 0 {
+			t.Fatalf("missing owner: move=%+v err=%v", move, err)
+		}
+	})
+	t.Run("stale other partition", func(t *testing.T) {
+		observed := append([]Partition(nil), parts...)
+		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2})
+		submit := &submitStub{}
+		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Submitter: submit, Now: func() time.Time { return now }}
+		move, err := c.Tick(context.Background(), scope)
+		if !errors.Is(err, topology.ErrStaleMap) || move != nil || len(submit.moves) != 0 {
+			t.Fatalf("stale partition: move=%+v err=%v", move, err)
+		}
+	})
+}
+
+func TestControllerRecheckRejectsIncompleteAndStalePlacementObservations(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
+	t.Run("missing owner", func(t *testing.T) {
+		placement := base
+		placement.Owners = []string{"c", "a"}
+		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Now: func() time.Time { return now }}
+		_, err := c.ShouldCancel(context.Background(), scope, m)
+		if !errors.Is(err, ErrMeasurements) {
+			t.Fatalf("missing owner: %v", err)
+		}
+	})
+	t.Run("stale other partition", func(t *testing.T) {
+		observed := append([]Partition(nil), parts...)
+		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2})
+		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Now: func() time.Time { return now }}
+		_, err := c.ShouldCancel(context.Background(), scope, m)
+		if !errors.Is(err, topology.ErrStaleMap) {
+			t.Fatalf("stale partition: %v", err)
+		}
+	})
+}
+
+func TestControllerRecheckCancelsWhenCatalogReadOutlastsWindow(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	clock := now
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: advancingCatalog{catalogStub: catalogStub{placement: base}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Now: func() time.Time { return clock }}
+	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
+	cancel, err := c.ShouldCancel(context.Background(), scope, m)
+	if err != nil || !cancel {
+		t.Fatalf("stale after catalog: cancel=%v err=%v", cancel, err)
+	}
+}
+
+func TestControllerRecheckPropagatesCatalogFailure(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	failure := errors.New("catalog unavailable")
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{err: failure}, Now: func() time.Time { return now }}
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
+	cancel, err := c.ShouldCancel(context.Background(), scope, m)
+	if cancel || !errors.Is(err, failure) {
+		t.Fatalf("catalog failure: cancel=%v err=%v", cancel, err)
 	}
 }
