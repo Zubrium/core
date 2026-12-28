@@ -54,6 +54,7 @@ func TestMaintenanceStopsOnCancellation(t *testing.T) {
 
 func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
+		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Database:             hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 3},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,
@@ -70,6 +71,7 @@ func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 
 func TestRuntimeRejectsPoolTooSmallForStagedStreaming(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
+		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Database:             hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 2},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,

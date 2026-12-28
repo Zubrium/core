@@ -131,6 +131,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	f.sqlitePath = filepath.Join(root, "database", "core.db")
 	cfg := core.RuntimeConfig{
+		FileReadPolicy:        core.FileReadPolicy{Mode: core.DrainActive, MaxLifetime: time.Minute},
 		Resources:             core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,

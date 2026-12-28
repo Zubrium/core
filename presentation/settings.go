@@ -9,6 +9,11 @@ type ShardConfig = config.ShardConfig
 type PartitionAssignment = config.PartitionAssignment
 
 type RuntimeConfig = config.RuntimeConfig
+type FileReadPolicy = config.FileReadPolicy
+
+const RevokeActive = config.RevokeActive
+const DrainActive = config.DrainActive
+
 type DatabaseConfig = config.DatabaseConfig
 type ObjectStoreConfig = config.ObjectStoreConfig
 type S3Config = config.S3Config

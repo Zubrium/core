@@ -221,6 +221,10 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	files := storage.NewService(metadata, objects, writer, writer, writer,
 		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes)
 	files = files.WithBlockVerification(objectinfra.VerifiedStoreReader{Store: objects})
+	files, err = files.WithReadPolicy(cfg.FileReadPolicy)
+	if err != nil {
+		return nil, "", err
+	}
 	if replicas != nil {
 		files = files.WithReplicatedReads(replicas)
 	}

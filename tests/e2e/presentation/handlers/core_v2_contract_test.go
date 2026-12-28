@@ -1599,6 +1599,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, accessKey, secretKey string) hostconfig.RuntimeConfig {
 	t.Helper()
 	cfg := hostconfig.RuntimeConfig{
+		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Resources:            hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database:             hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: migrationDSN,

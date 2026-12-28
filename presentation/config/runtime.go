@@ -11,6 +11,7 @@ import (
 	appengine "github.com/Zubrium/core/v3/application/data"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/files"
 	blockdomain "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/domain/telemetry"
 	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
@@ -42,6 +43,12 @@ type ResourceConfig = resource.Config
 type ResourceLane = resource.Lane
 
 type FileBlockConfig = blockdomain.BlockConfig
+type FileReadPolicy = files.ReadPolicy
+
+const (
+	RevokeActive = files.RevokeActive
+	DrainActive  = files.DrainActive
+)
 
 // FileReplicationConfig explicitly identifies physical destinations and their
 // failure domains. Keep old target IDs configured until their files are deleted.
@@ -62,6 +69,7 @@ type FileReplicaTarget struct {
 	Store         ObjectStoreConfig
 }
 type RuntimeConfig struct {
+	FileReadPolicy           FileReadPolicy
 	FileBlocks               *FileBlockConfig
 	FileReplication          *FileReplicationConfig
 	Sharding                 *ShardingConfig
@@ -132,6 +140,9 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	if !cfg.FileReadPolicy.Valid() {
+		return errors.New("explicit valid file read policy is required")
+	}
 	if cfg.FileReplication != nil {
 		r := cfg.FileReplication
 		w := r.Worker

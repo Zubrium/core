@@ -47,3 +47,12 @@ The current configuration defines one policy for all newly created files.
 It does not verify physical failure domains through infrastructure adapters.
 An unread file has no periodic full integrity audit. Active-stream revocation
 and per-class drain policies require separate acceptance coverage.
+
+## Active streams
+
+Every Runtime requires an explicit `FileReadPolicy`. `RevokeActive`
+rechecks authorization at `RecheckInterval` with `CheckTimeout` and closes
+the stream on a failed check. `DrainActive` allows an already opened stream
+to finish until `MaxLifetime`. Both modes reject new reads after deletion
+or authorization revocation. The lifetime also bounds stalled reads.
+The current policy applies to all files in the Runtime.

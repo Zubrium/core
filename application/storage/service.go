@@ -37,6 +37,7 @@ type ContentTypeWriter = files.ContentTypeWriter
 type Deleter = files.Deleter
 
 type Service struct {
+	readPolicy           *files.ReadPolicy
 	metadata             MetadataReader
 	bytes                ByteReader
 	verified             files.VerifiedByteReader
@@ -144,7 +145,7 @@ func (s Service) create(ctx context.Context, actor access.Principal, requestKey 
 	return verifiedCreator.CreateVerified(ctx, current, requestKey, groups, cloneMetadata(metadata), contentType, size, expectedSHA256, body)
 }
 
-func (s Service) Read(ctx context.Context, actor access.Principal, id string) (io.ReadCloser, Object, error) {
+func (s Service) read(ctx context.Context, actor access.Principal, id string) (io.ReadCloser, Object, error) {
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
 	}
@@ -202,7 +203,7 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 	return reader, object, nil
 }
 
-func (s Service) ReadRange(ctx context.Context, actor access.Principal, id string, start, end int64) (io.ReadCloser, Object, error) {
+func (s Service) readRange(ctx context.Context, actor access.Principal, id string, start, end int64) (io.ReadCloser, Object, error) {
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
 	}
