@@ -89,3 +89,22 @@ func testPartitionImageOnPool(t *testing.T, pool db.Pool) {
 		t.Fatalf("revision reused: %d", n)
 	}
 }
+
+func TestPostgresPartitionMigrationWorkflow(t *testing.T) {
+	urls := []string{os.Getenv("TEST_PARTITION_PG_CATALOG_URL"), os.Getenv("TEST_PARTITION_PG_SOURCE_URL"), os.Getenv("TEST_PARTITION_PG_TARGET_URL")}
+	for _, url := range urls {
+		if url == "" {
+			t.Skip("requires three disposable PostgreSQL databases")
+		}
+	}
+	var pools []db.Pool
+	for _, url := range urls {
+		pg, err := pgxpool.New(context.Background(), url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pg.Close()
+		pools = append(pools, pgadapter.WrapPostgreSQL(pg))
+	}
+	testPartitionMigrationWorkflow(t, pools[0], pools[1], pools[2])
+}

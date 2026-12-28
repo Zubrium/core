@@ -39,3 +39,33 @@ func PartitionFor(p Placement, k data.Key) (uint32, error) {
 	}
 	return 0, data.ErrInvalid
 }
+
+// ScopePartitions returns every partition that may contain records for a
+// scoped list, independent of the record key.
+func ScopePartitions(p Placement, scopeType, scopeID string) ([]uint32, error) {
+	if !p.Valid() {
+		return nil, data.ErrInvalid
+	}
+	switch p.Strategy {
+	case Single, Global:
+		return []uint32{0}, nil
+	case Hash:
+		result := make([]uint32, p.Partitions)
+		for i := range result {
+			result[i] = uint32(i)
+		}
+		return result, nil
+	case Affinity, Striped:
+		start := keyHash(scopeType, scopeID) % uint64(p.Partitions)
+		count := uint32(1)
+		if p.Strategy == Striped {
+			count = p.Stripes
+		}
+		result := make([]uint32, count)
+		for i := range result {
+			result[i] = uint32((start + uint64(i)) % uint64(p.Partitions))
+		}
+		return result, nil
+	}
+	return nil, data.ErrInvalid
+}

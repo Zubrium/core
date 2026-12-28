@@ -529,6 +529,12 @@ func TestSQLitePartitionMigrationWorkflowRecovery(t *testing.T) {
 	defer sourceDB.Close()
 	defer targetDB.Close()
 	catalog, source, target := catalogDB.RelationalPool(), sourceDB.RelationalPool(), targetDB.RelationalPool()
+	testPartitionMigrationWorkflow(t, catalog, source, target)
+}
+
+func testPartitionMigrationWorkflow(t *testing.T, catalog, source, target db.Pool) {
+	t.Helper()
+	ctx := context.Background()
 	m := topology.Migration{ID: "workflow", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
 	policy := topology.Placement{Strategy: topology.Single, Partitions: 1}
 	directory, err := routing.OpenDirectory(ctx, PlacementCatalog{Pool: catalog}, []topology.Assignment{{ModuleID: m.Module, Namespace: m.Namespace, Policy: policy, InitialOwners: []string{"one"}, Initialize: true}}, map[string]routing.PhysicalStore{

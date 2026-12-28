@@ -80,7 +80,7 @@ func (r PhysicalRepository) BindPhysicalPlacement(ctx context.Context, module, n
 			return nil, err
 		}
 	}
-	if err := b.verifyOwned(ctx, true); err != nil {
+	if err := b.verifyOwned(ctx, true, nil); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -153,7 +153,7 @@ func (b *physicalBinding) ListExpired(ctx context.Context, m, ns, t, id, after s
 
 // verifyOwned checks the entire shard binding after a range read. Checking
 // only returned keys would miss a partition whose rows were already removed.
-func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool) error {
+func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool, relevant map[uint32]bool) error {
 	rows, err := b.physical.Pool.Query(ctx, `SELECT partition_id,generation,state,migration_id FROM coordination.partition_fences WHERE engine_id=$1 AND namespace=$2`, b.module, b.namespace)
 	if err != nil {
 		return err
@@ -169,7 +169,7 @@ func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool) er
 		if part < 0 || part >= int64(b.policy.Partitions) {
 			return topology.ErrInvalidMap
 		}
-		if !b.owned[uint32(part)] {
+		if !b.owned[uint32(part)] || relevant != nil && !relevant[uint32(part)] {
 			continue
 		}
 		standby := allowStandby && FenceState(state) == FenceStandby && gen == b.generation && migrationIDPattern.MatchString(id)
@@ -181,7 +181,16 @@ func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool) er
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	if seen != len(b.owned) {
+	expected := len(b.owned)
+	if relevant != nil {
+		expected = 0
+		for part := range relevant {
+			if b.owned[part] {
+				expected++
+			}
+		}
+	}
+	if seen != expected {
 		return topology.ErrStaleMap
 	}
 	return nil
@@ -190,6 +199,14 @@ func (b *physicalBinding) verifyOwned(ctx context.Context, allowStandby bool) er
 func (b *physicalBinding) page(ctx context.Context, m, ns, t, id, after string, s []data.ContainmentSelector, limit int, expired bool) ([]data.Key, []data.Record, string, error) {
 	if m != b.module || ns != b.namespace || limit < 1 || limit > 1000 {
 		return nil, nil, "", data.ErrInvalid
+	}
+	parts, err := topology.ScopePartitions(b.policy, t, id)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	relevant := make(map[uint32]bool, len(parts))
+	for _, part := range parts {
+		relevant[part] = true
 	}
 	raw := ModuleDataRepository{Pool: b.physical.Pool}
 	var keys []data.Key
@@ -218,14 +235,14 @@ func (b *physicalBinding) page(ctx context.Context, m, ns, t, id, after string, 
 			keys = append(keys, k)
 			records = append(records, vs[i])
 			if len(keys) > limit {
-				if err = b.verifyOwned(ctx, false); err != nil {
+				if err = b.verifyOwned(ctx, false, relevant); err != nil {
 					return nil, nil, "", err
 				}
 				return keys[:limit], records[:limit], keys[limit-1].RecordKey, nil
 			}
 		}
 		if next == "" {
-			if err = b.verifyOwned(ctx, false); err != nil {
+			if err = b.verifyOwned(ctx, false, relevant); err != nil {
 				return nil, nil, "", err
 			}
 			return keys, records, "", nil

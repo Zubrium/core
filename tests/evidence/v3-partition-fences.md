@@ -30,3 +30,16 @@ TestSQLiteShardMigrationCoordinatorAcceptance. These cover a lost fence
 acknowledgement, target orphan rejection, durable copy/replay, catalog switch,
 activation, cleanup, live routing refresh and authenticated workflow submission.
 The coordinator test also checks idempotent submission and unauthenticated denial.
+
+## Cross-dialect migration workflow
+
+PASS: TestPostgresPartitionMigrationWorkflow and
+TestMariaPartitionMigrationWorkflow, each with three disposable databases
+and a restricted runtime account. SQL baselines were applied directly.
+PASS: four SQLite migration tests under the Go race detector using
+`GOFLAGS=-race python3 tests/run.py e2e --run 'TestSQLitePartitionMigrationWorkflowRecovery|TestSQLiteShardMigrationCoordinatorAcceptance|TestSQLiteFencedRepositoryCaptureAndRejection|TestSQLitePartitionCopyConcurrentChanges' --verbose`.
+
+| Run | Container | Network | Port | Cleanup |
+|---|---|---|---|---|
+| a6a0957c47e6 | zubrium-core-pg-a6a0957c47e6 | zubrium-core-qa-a6a0957c47e6 | 55439 | absent |
+| fed460a39f68 | zubrium-core-maria-fed460a39f68 | zubrium-core-qa-fed460a39f68 | 55440 | absent |
