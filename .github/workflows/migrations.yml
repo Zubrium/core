@@ -161,7 +161,7 @@ jobs:
             maria_db="zubrium_core_qa_shard_maria_$name"
             psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE $pg_db"
             psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE $pg_db TO shard_runtime"
-            docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE $maria_db CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT, INSERT, UPDATE, DELETE ON $maria_db.* TO 'shard_runtime'@'%';"
+            docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE $maria_db CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON $maria_db.* TO 'qa'@'%'; GRANT SELECT, INSERT, UPDATE, DELETE ON $maria_db.* TO 'shard_runtime'@'%';"
             "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/postgres" --url "postgres://qa:atlas-ci-only@127.0.0.1:5432/$pg_db?sslmode=disable"
             "$ATLAS" migrate apply --dir "file://$PWD/migrations/history/mariadb" --url "mariadb://qa:atlas-ci-only@127.0.0.1:3306/$maria_db"
             upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
