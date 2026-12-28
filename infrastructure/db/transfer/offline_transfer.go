@@ -75,6 +75,7 @@ var transferTables = []transferTable{
 	transferDefinition("files.objects", "id:u object_key:u metadata:j content_type:s size_bytes:i sha256:x revision:i state:s updated_at:t"),
 	transferDefinition("files.memberships", "object_id:u group_key:s"),
 	transferDefinition("files.block_manifests", "object_id:u block_bytes:i hashes:x"),
+	transferDefinition("files.replica_targets", "object_id:u target_id:s confirmed:b generation:i"),
 	transferDefinition("uploads.requests", "user_id:u request_key:u request_hash:x object_id:u state:s updated_at:t"),
 	transferDefinition("uploads.staged", "id:u object_key:u user_id:u group_keys:a size_bytes:i sha256:x state:s updated_at:t"),
 	transferDefinition("file_index.sets", "id:u namespace:s name:s management_group:s revision:i created_at:t updated_at:t"),

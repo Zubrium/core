@@ -42,8 +42,28 @@ type ResourceConfig = resource.Config
 type ResourceLane = resource.Lane
 
 type FileBlockConfig = blockdomain.BlockConfig
+
+// FileReplicationConfig explicitly identifies physical destinations and their
+// failure domains. Keep old target IDs configured until their files are deleted.
+type FileRepairWorkerConfig struct {
+	Concurrency, ScanBatchSize                                          int
+	LeaseDuration, TaskTimeout, PollInterval, ReportTimeout, RetryAfter time.Duration
+}
+
+type FileReplicationConfig struct {
+	Worker  FileRepairWorkerConfig
+	Targets []FileReplicaTarget
+	Copies  int
+	Minimum int
+}
+type FileReplicaTarget struct {
+	ID            string
+	FailureDomain string
+	Store         ObjectStoreConfig
+}
 type RuntimeConfig struct {
 	FileBlocks               *FileBlockConfig
+	FileReplication          *FileReplicationConfig
 	Sharding                 *ShardingConfig
 	Telemetry                TelemetryObserver
 	Resources                ResourceConfig
@@ -112,6 +132,16 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	if cfg.FileReplication != nil {
+		r := cfg.FileReplication
+		w := r.Worker
+		if w.Concurrency < 1 || w.Concurrency > 256 || w.ScanBatchSize < 1 || w.ScanBatchSize > 10000 || w.LeaseDuration < 3*time.Second || w.TaskTimeout <= 0 || w.PollInterval <= 0 || w.ReportTimeout <= 0 || w.RetryAfter <= 0 {
+			return errors.New("invalid file repair worker configuration")
+		}
+		if cfg.FileBlocks == nil || r.Minimum < 1 || r.Copies < r.Minimum || r.Copies > len(r.Targets) || len(r.Targets) > 256 {
+			return errors.New("invalid file replication configuration")
+		}
+	}
 	if cfg.FileBlocks != nil {
 		b := cfg.FileBlocks
 		if b.BlockBytes < 1 || b.BlockBytes > 4<<20 || b.MaxBlocks < 1 || b.MaxBlocks > 1<<20 || cfg.MaxObjectBytes > int64(b.BlockBytes)*int64(b.MaxBlocks) {

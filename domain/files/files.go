@@ -26,6 +26,7 @@ var (
 
 type Object struct {
 	BlockManifest *storage.BlockManifest `json:"-"`
+	ReplicaIDs    []string               `json:"-"`
 	ID            string
 	Key           string
 	Groups        []string
@@ -69,6 +70,10 @@ type ByteReader interface {
 
 type VerifiedByteReader interface {
 	ReadVerified(context.Context, string, storage.BlockManifest, int64, int64) (io.ReadCloser, error)
+}
+
+type ReplicatedByteReader interface {
+	ReadReplicated(context.Context, string, storage.BlockManifest, []string, int64, int64) (io.ReadCloser, error)
 }
 
 type Creator interface {

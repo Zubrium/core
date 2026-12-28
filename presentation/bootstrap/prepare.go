@@ -38,6 +38,9 @@ type Dependencies struct {
 
 	Watch                InvalidationSource
 	Objects              objectdomain.Store
+	CloseReplicas        func() error
+	FileRepairs          *repositories.FileRepairs
+	FileRepairWorker     config.FileRepairWorkerConfig
 	LocalLocks           []*lock.Lock
 	Files                storage.Service
 	FileIndex            storage.IndexService
@@ -81,12 +84,57 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if err != nil {
 		return nil, "", err
 	}
+	var replicaStores []objectdomain.Store
+	closeReplicas := func() error {
+		var errs []error
+		for i := len(replicaStores) - 1; i >= 0; i-- {
+			if replicaStores[i] == nil {
+				continue
+			}
+			if err := replicaStores[i].Close(); err != nil {
+				errs = append(errs, err)
+			} else {
+				replicaStores[i] = nil
+			}
+		}
+		return errors.Join(errs...)
+	}
+	var replicas *objectinfra.ReplicaWriter
 	objectStoreStarted := false
 	defer func() {
 		if !objectStoreStarted {
 			_ = objects.Close()
+			_ = closeReplicas()
 		}
 	}()
+	if cfg.FileReplication != nil {
+		var targets []objectinfra.ReplicaTarget
+		for _, target := range cfg.FileReplication.Targets {
+			sc := target.Store
+			if sc.Type == string(TypeFS) {
+				l, err := lock.Acquire(filepath.Join(sc.Directory, ".website-engine.lock"))
+				if err != nil {
+					return nil, "", fmt.Errorf("lock replica %s: %w", target.ID, err)
+				}
+				localLocks = append(localLocks, l)
+			}
+			st, err := Open(ctx, Config{Type: Type(sc.Type), Directory: sc.Directory, S3: s3store.S3Config(sc.S3)})
+			if err != nil {
+				return nil, "", fmt.Errorf("open replica %s: %w", target.ID, err)
+			}
+			replicaStores = append(replicaStores, st)
+			if recovery, ok := st.(interface{ Recover(context.Context) error }); ok {
+				if err := recovery.Recover(ctx); err != nil {
+					return nil, "", fmt.Errorf("recover replica %s: %w", target.ID, err)
+				}
+			}
+			targets = append(targets, objectinfra.ReplicaTarget{ID: target.ID, FailureDomain: target.FailureDomain, Store: st})
+		}
+		replicas, err = objectinfra.NewReplicaWriter(targets, objectinfra.ReplicaPolicy{Copies: cfg.FileReplication.Copies, Minimum: cfg.FileReplication.Minimum})
+		if err != nil {
+			return nil, "", fmt.Errorf("configure file replicas: %w", err)
+		}
+	}
 	if recovery, ok := objects.(interface{ Recover(context.Context) error }); ok {
 		if err := recovery.Recover(ctx); err != nil {
 			return nil, "", fmt.Errorf("recover local object store: %w", err)
@@ -156,14 +204,26 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if err != nil {
 		return nil, "", fmt.Errorf("bootstrap Core: %w", err)
 	}
+	if replicas != nil {
+		repairRepo := repositories.FileRepairs{Pool: database}
+		timeout := cfg.FileReplication.Worker.ReportTimeout
+		replicas = replicas.WithFailureReporter(func(ctx context.Context, key, target string, _ error) {
+			reportCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			_ = repairRepo.MarkSuspect(reportCtx, key, target)
+		})
+	}
 	metadata := repositories.Objects{Pool: database}
-	writer := repositories.Creator{Pool: database, Blocks: cfg.FileBlocks,
+	writer := repositories.Creator{Pool: database, Blocks: cfg.FileBlocks, Replicas: replicas,
 		Store:            objects,
 		MaxMetadataBytes: cfg.MaxMetadataBytes}
 
 	files := storage.NewService(metadata, objects, writer, writer, writer,
 		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes)
 	files = files.WithBlockVerification(objectinfra.VerifiedStoreReader{Store: objects})
+	if replicas != nil {
+		files = files.WithReplicatedReads(replicas)
+	}
 
 	var cacheStore *appcache.Store
 	var warmup *appcache.Runner
@@ -213,7 +273,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	}()
 	maintenanceService, err := appmaintenance.NewService(
 		repositories.MaintenanceRepository{Pool: database,
-			Store: objects}, cfg.PendingTTL, cfg.MaintenanceBatchSize)
+			Store: objects, Replicas: replicas}, cfg.PendingTTL, cfg.MaintenanceBatchSize)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core maintenance service: %w", err)
 	}
@@ -223,6 +283,12 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	var migrationWorker config.MigrationWorkerConfig
 	if cfg.Sharding != nil {
 		migrationWorker = cfg.Sharding.MigrationWorker
+	}
+	var fileRepairs *repositories.FileRepairs
+	var repairWorker config.FileRepairWorkerConfig
+	if replicas != nil {
+		fileRepairs = &repositories.FileRepairs{Pool: database, Replicas: replicas}
+		repairWorker = cfg.FileReplication.Worker
 	}
 	return &Dependencies{
 		Directory: directory, CloseShards: closeShards,
@@ -238,6 +304,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 		WriterResources: writerResources,
 		Database:        database,
 
+		CloseReplicas: closeReplicas, FileRepairs: fileRepairs, FileRepairWorker: repairWorker,
 		Watch:                conn.watch,
 		Objects:              objects,
 		Files:                files,

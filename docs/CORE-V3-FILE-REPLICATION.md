@@ -1,0 +1,49 @@
+# File replication in Core v3
+
+File replication is explicitly enabled through `RuntimeConfig.FileReplication`.
+It requires `FileBlocks` and an explicitly configured repair worker. Without
+replication, files use the configured primary object store. Existing files are
+not silently moved to new targets.
+
+## Placement and acknowledgements
+
+Each target has a stable ID, an object-store configuration and an operator
+supplied failure-domain identifier. The first `Copies` targets form the
+placement for a new file. `Minimum` is the required number of independently
+verified copies before the file and upload request become ready. A successful
+write reads each copy back and checks its length and SHA-256. A lost write
+acknowledgement is resolved by verification. The threshold is never reduced
+during an outage.
+
+The placement is persisted before streaming starts. Confirmations and the
+block manifest are committed with the ready state. Keep target IDs configured
+until all files placed on those targets have been deleted. IDs must continue
+to identify the same physical storage. Failure-domain labels are operator
+assertions, not proof of independent hardware.
+
+## Reads and repair
+
+Full and range reads verify whole blocks before returning bytes. A failed
+block is retried against the other recorded destinations. Failed reads report
+the target as suspect with a bounded SQL timeout. A missed report can leave
+a bad copy unrecognized until another read detects it.
+
+The maintenance loop scans pending placements in pages and schedules
+idempotent Coordinator workflows by file and placement generation. A worker
+checks the file state under the same advisory lock used by deletion, verifies
+sources before replacing a bad copy, and records successful repairs. Failed
+workflows can be retried after the configured cooling interval. Each execution
+uses the Coordinator's configured attempt and timeout limits. Repair requires
+an active Coordinator and its Core file-repair worker.
+
+Deletion closes access before removing all recorded copies. If a target is
+unavailable, the deleting record is retained and maintenance retries cleanup.
+Late repairs cannot recreate a deleted file. The primary object store remains
+responsible for staging objects.
+
+## Limits
+
+The current configuration defines one policy for all newly created files.
+It does not verify physical failure domains through infrastructure adapters.
+An unread file has no periodic full integrity audit. Active-stream revocation
+and per-class drain policies require separate acceptance coverage.

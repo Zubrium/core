@@ -24,7 +24,7 @@ var coreSchemas = []string{"access", "files", "uploads", "file_index", "data", "
 
 var coreSchemaTables = []string{
 	"access.users", "access.bootstrap", "access.credentials", "access.sessions", "access.groups", "access.grants",
-	"files.objects", "files.memberships", "files.block_manifests",
+	"files.objects", "files.memberships", "files.block_manifests", "files.replica_targets",
 	"uploads.requests", "uploads.staged",
 	"file_index.sets", "file_index.members",
 	"data.records",

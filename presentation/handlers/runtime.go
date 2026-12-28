@@ -28,6 +28,8 @@ import (
 )
 
 type Runtime struct {
+	fileRepairs      *repositories.FileRepairs
+	fileRepairWorker config.FileRepairWorkerConfig
 	directory        *routing.Directory
 	migrationStorage *repositories.MigrationStorage
 	migrationWorker  config.MigrationWorkerConfig
@@ -40,6 +42,7 @@ type Runtime struct {
 
 	watch                      bootstrap.InvalidationSource
 	objects                    objectdomain.Store
+	closeReplicas              func() error
 	localLocks                 []*lock.Lock
 	files                      storage.Service
 	fileIndex                  storage.IndexService
@@ -121,6 +124,12 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 			return fmt.Errorf("close Core object store: %w", err)
 		}
 		r.objects = nil
+	}
+	if r.closeReplicas != nil {
+		if err := r.closeReplicas(); err != nil {
+			return fmt.Errorf("close Core file replicas: %w", err)
+		}
+		r.closeReplicas = nil
 	}
 	if r.closeShards != nil {
 		if err := r.closeShards(); err != nil {

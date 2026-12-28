@@ -40,6 +40,7 @@ type Service struct {
 	metadata             MetadataReader
 	bytes                ByteReader
 	verified             files.VerifiedByteReader
+	replicated           files.ReplicatedByteReader
 	creator              Creator
 	updates              MetadataWriter
 	deleter              Deleter
@@ -65,7 +66,19 @@ func (s Service) WithBlockVerification(reader files.VerifiedByteReader) Service 
 	return s
 }
 
+// WithReplicatedReads binds the recorded placement to the configured targets.
+func (s Service) WithReplicatedReads(reader files.ReplicatedByteReader) Service {
+	s.replicated = reader
+	return s
+}
+
 func (s Service) open(ctx context.Context, object Object, start, length int64, full bool) (io.ReadCloser, error) {
+	if len(object.ReplicaIDs) > 0 {
+		if object.BlockManifest == nil || s.replicated == nil {
+			return nil, ErrUnavailable
+		}
+		return s.replicated.ReadReplicated(ctx, object.Key, *object.BlockManifest, object.ReplicaIDs, start, length)
+	}
 	if object.BlockManifest != nil {
 		if s.verified == nil {
 			return nil, ErrUnavailable

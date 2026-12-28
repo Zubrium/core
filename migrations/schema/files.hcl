@@ -371,7 +371,7 @@ table "block_manifests" {
       ref_columns = [table.objects.column.id]
       on_delete = CASCADE
     }
-    check "block_manifests_size" { expr = "block_bytes BETWEEN 1 AND 4194304 AND octet_length(hashes) % 32 = 0 AND octet_length(hashes) <= 33554432" }
+    check "block_manifests_size" { expr = "((block_bytes >= 1) AND (block_bytes <= 4194304)) AND ((octet_length(hashes) % 32) = 0) AND (octet_length(hashes) <= 33554432)" }
   }
   sqlite {
     primary_key { columns = [column.object_id] }
@@ -391,5 +391,71 @@ table "block_manifests" {
       on_delete = CASCADE
     }
     check "block_manifests_size" { expr = "block_bytes BETWEEN 1 AND 4194304 AND octet_length(hashes) % 32 = 0 AND octet_length(hashes) <= 33554432" }
+  }
+}
+
+table "replica_targets" {
+  column "object_id" {
+    null = "false"
+    postgres { type = "uuid" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "char(36)"
+    }
+  }
+  column "target_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "confirmed" {
+    null = "false"
+    postgres { type = "boolean" }
+    sqlite { type = "integer" }
+    mariadb { type = "boolean" }
+  }
+  column "generation" {
+    null = "false"
+    postgres { type = "bigint" }
+    sqlite { type = "integer" }
+    mariadb { type = "bigint" }
+  }
+  postgres {
+    primary_key { columns = [column.object_id, column.target_id] }
+    check "replica_targets_generation" { expr = "generation > 0" }
+    foreign_key "replica_targets_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.objects.column.id]
+      on_delete = CASCADE
+    }
+    check "replica_targets_id" { expr = "length(target_id) BETWEEN 1 AND 64" }
+  }
+  sqlite {
+    primary_key { columns = [column.object_id, column.target_id] }
+    check "replica_targets_generation" { expr = "generation > 0" }
+    foreign_key "replica_targets_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.files_objects.column.id]
+      on_delete = CASCADE
+    }
+    check "replica_targets_id" { expr = "length(target_id) BETWEEN 1 AND 64 AND confirmed IN (0,1)" }
+  }
+  mariadb {
+    primary_key { columns = [column.object_id, column.target_id] }
+    check "replica_targets_generation" { expr = "generation > 0" }
+    foreign_key "replica_targets_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.files_objects.column.id]
+      on_update = RESTRICT
+      on_delete = CASCADE
+    }
+    check "replica_targets_id" { expr = "length(target_id) BETWEEN 1 AND 64 AND confirmed IN (0,1)" }
   }
 }

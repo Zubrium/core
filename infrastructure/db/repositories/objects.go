@@ -15,6 +15,7 @@ import (
 	storage "github.com/Zubrium/core/v3/domain/files"
 	objectstorage "github.com/Zubrium/core/v3/domain/storage"
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	objectinfra "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/google/uuid"
 )
 
@@ -131,7 +132,16 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 			return storage.Object{}, storage.ErrUnavailable
 		}
 		object.BlockManifest = &manifest
+
 	}
+	ids, err := fileReplicaIDs(ctx, r.Pool, id)
+	if err != nil {
+		return storage.Object{}, err
+	}
+	if len(ids) > 0 && object.BlockManifest == nil {
+		return storage.Object{}, storage.ErrUnavailable
+	}
+	object.ReplicaIDs = ids
 	object.SHA256 = hex.EncodeToString(checksum)
 	object.Ready = true
 	return object, nil
@@ -145,6 +155,7 @@ type ObjectWriter interface {
 }
 
 type Creator struct {
+	Replicas         *objectinfra.ReplicaWriter
 	Blocks           *objectstorage.BlockConfig
 	Pool             sqldb.Pool
 	Store            ObjectWriter
@@ -152,7 +163,7 @@ type Creator struct {
 }
 
 func (c Creator) Create(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body, c.Blocks)
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body, c.Blocks, c.Replicas)
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +171,7 @@ func (c Creator) Create(ctx context.Context, actor access.Principal, requestKey 
 }
 
 func (c Creator) CreateVerified(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body, c.Blocks)
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body, c.Blocks, c.Replicas)
 	if err != nil {
 		return "", err
 	}
@@ -269,7 +280,24 @@ func (c Creator) Delete(ctx context.Context, actor access.Principal, objectValue
 	if err != nil {
 		return err
 	}
-	tx, err := c.Pool.Begin(ctx)
+	conn, err := c.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	var key string
+	if err := conn.QueryRow(ctx, `SELECT object_key::text FROM files.objects WHERE id=$1`, id).Scan(&key); err != nil {
+		conn.Release()
+		if errors.Is(err, sqldb.ErrNoRows) {
+			return storage.ErrNotFound
+		}
+		return err
+	}
+	if err := sqldb.LockAdvisory(ctx, conn, key); err != nil {
+		conn.Release()
+		return err
+	}
+	defer sqldb.ReleaseAdvisoryLocks(conn, []string{key})
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -285,21 +313,18 @@ func (c Creator) Delete(ctx context.Context, actor access.Principal, objectValue
 	if tag.RowsAffected() == 0 {
 		return revisionOrMissing(ctx, tx, id)
 	}
-	var key string
-	if err := tx.QueryRow(ctx, `SELECT object_key::text FROM files.objects WHERE id=$1`, id).Scan(&key); err != nil {
-		return err
-	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if err := c.Store.Delete(ctx, key); err != nil {
+	if err := deleteFileBytes(ctx, conn, c.Store, c.Replicas, id, key); err != nil {
 		return fmt.Errorf("delete stored file: %w", err)
 	}
-	return c.finalizeDelete(ctx, id)
+	return c.finalizeDelete(ctx, conn, id)
 }
 
-func (c Creator) finalizeDelete(ctx context.Context, id uuid.UUID) error {
-	tx, err := c.Pool.Begin(ctx)
+func (c Creator) finalizeDelete(ctx context.Context, conn sqldb.Conn, id uuid.UUID) error {
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
 	}

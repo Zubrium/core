@@ -88,6 +88,7 @@ type BlockReader struct {
 	buf        []byte
 	preferred  int
 	closed     bool
+	onFailure  func(int, error)
 }
 
 func NewBlockReader(ctx context.Context, m domain.BlockManifest, replicas []Replica, start, length int64) (*BlockReader, error) {
@@ -119,6 +120,9 @@ func (r *BlockReader) load(index int64) error {
 		stream, err := replica.Store.ReadRange(r.ctx, replica.Key, start, length)
 		if err != nil {
 			last = err
+			if r.onFailure != nil && r.ctx.Err() == nil {
+				r.onFailure(i, err)
+			}
 			continue
 		}
 		buf := make([]byte, int(length))
@@ -139,6 +143,9 @@ func (r *BlockReader) load(index int64) error {
 		}
 		if err != nil {
 			last = err
+			if r.onFailure != nil && r.ctx.Err() == nil {
+				r.onFailure(i, err)
+			}
 			continue
 		}
 		r.buf = buf

@@ -24,15 +24,18 @@ import (
 // UploadNew reserves a new immutable object row, streams its bytes to private
 // object storage, then publishes the object and idempotency result atomically.
 func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
-	return uploadNew(ctx, pool, store, actor, requestKey, groups, metadata, maxMetadataBytes, contentType, size, expectedSHA256, body, nil)
+	return uploadNew(ctx, pool, store, actor, requestKey, groups, metadata, maxMetadataBytes, contentType, size, expectedSHA256, body, nil, nil)
 }
 
-func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader, blocks *objectdomain.BlockConfig) (uuid.UUID, error) {
+func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader, blocks *objectdomain.BlockConfig, replicas *objectinfra.ReplicaWriter) (uuid.UUID, error) {
 	if pool == nil || store == nil || !actor.Active || body == nil || size < 0 || !appstorage.ValidUUID(requestKey) || !appstorage.ValidGroups(groups) || !appstorage.ValidContentType(contentType) {
 		return uuid.Nil, errors.New("invalid upload")
 	}
 	if !appstorage.ValidMetadata(metadata, maxMetadataBytes) {
 		return uuid.Nil, errors.New("invalid upload metadata")
+	}
+	if replicas != nil && blocks == nil {
+		return uuid.Nil, objectdomain.ErrInvalid
 	}
 	var blockHasher *objectinfra.BlockHasher
 	if blocks != nil {
@@ -174,6 +177,11 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 		VALUES($1,$2,$3::jsonb,$4,$5,1,'pending')`, objectID, objectKey, string(metadataJSON), contentType, size); err != nil {
 		return uuid.Nil, err
 	}
+	for _, target := range replicas.TargetIDs() {
+		if _, err := tx.Exec(ctx, `INSERT INTO files.replica_targets(object_id,target_id,confirmed,generation) VALUES($1,$2,false,1)`, objectID, target); err != nil {
+			return uuid.Nil, err
+		}
+	}
 	for _, group := range groups {
 		if _, err := tx.Exec(ctx, `INSERT INTO files.memberships(object_id,group_key) VALUES($1,$2)`, objectID, group); err != nil {
 			return uuid.Nil, err
@@ -199,19 +207,33 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	if blockHasher != nil {
 		hashWriter = io.MultiWriter(bodyHash, blockHasher)
 	}
-	if absent, err := putObject(ctx, store, objectKey.String(), io.TeeReader(body, hashWriter), size, contentType); err != nil {
-		if absent {
-			if markErr := failInterruptedUpload(ctx, conn, principalID, requestID, objectID); markErr != nil {
-				return uuid.Nil, fmt.Errorf("upload failed: %v; mark reservation: %w", err, markErr)
-			}
+	var confirmed []string
+	if replicas != nil {
+		var writeErr error
+		confirmed, writeErr = replicas.Write(ctx, objectKey.String(), io.TeeReader(body, hashWriter), size, contentType)
+		if writeErr != nil {
+			return uuid.Nil, fmt.Errorf("upload replicas: %w", writeErr)
 		}
-		// An uncertain object remains pending for recovery. Never delete it
-		// before checking whether the write reached the store.
-		return uuid.Nil, fmt.Errorf("upload object: %w", err)
+	} else {
+		if absent, err := putObject(ctx, store, objectKey.String(), io.TeeReader(body, hashWriter), size, contentType); err != nil {
+			if absent {
+				if markErr := failInterruptedUpload(ctx, conn, principalID, requestID, objectID); markErr != nil {
+					return uuid.Nil, fmt.Errorf("upload failed: %v; mark reservation: %w", err, markErr)
+				}
+			}
+			// An uncertain object remains pending for recovery. Never delete it
+			// before checking whether the write reached the store.
+			return uuid.Nil, fmt.Errorf("upload object: %w", err)
+		}
 	}
+
 	if expectedDigest != nil && !bytes.Equal(bodyHash.Sum(nil), expectedDigest) {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = store.Delete(cleanupCtx, objectKey.String())
+		if replicas != nil {
+			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDs())
+		} else {
+			_ = store.Delete(cleanupCtx, objectKey.String())
+		}
 		_, markErr := conn.Exec(cleanupCtx, `UPDATE files.objects SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'`, objectID)
 		if markErr == nil {
 			_, markErr = conn.Exec(cleanupCtx, `UPDATE uploads.requests SET state='failed',updated_at=now() WHERE user_id=$1 AND request_key=$2 AND object_id=$3`, principalID, requestID, objectID)
@@ -231,7 +253,11 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	if err := requireUploadAccess(ctx, finalTx, principalID, groups); err != nil {
 		_ = finalTx.Rollback(context.Background())
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = store.Delete(cleanupCtx, objectKey.String())
+		if replicas != nil {
+			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDs())
+		} else {
+			_ = store.Delete(cleanupCtx, objectKey.String())
+		}
 		_, markErr := conn.Exec(cleanupCtx, `UPDATE files.objects SET state='failed',updated_at=now() WHERE id=$1 AND state='pending'`, objectID)
 		if markErr == nil {
 			_, markErr = conn.Exec(cleanupCtx, `UPDATE uploads.requests SET state='failed',updated_at=now() WHERE user_id=$1 AND request_key=$2 AND object_id=$3`, principalID, requestID, objectID)
@@ -246,6 +272,15 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 		// Callers without an expected digest still persist the computed digest.
 		// Verified callers must present the digest they committed against.
 		expectedDigest = bodyHash.Sum(nil)
+	}
+	for _, target := range confirmed {
+		tag, err := finalTx.Exec(ctx, `UPDATE files.replica_targets SET confirmed=true WHERE object_id=$1 AND target_id=$2`, objectID, target)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if tag.RowsAffected() != 1 {
+			return uuid.Nil, errors.New("replica placement lost")
+		}
 	}
 	if blockHasher != nil {
 		manifest, e := blockHasher.Finish()

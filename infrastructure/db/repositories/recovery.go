@@ -7,6 +7,7 @@ import (
 	"time"
 
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	objectinfra "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/google/uuid"
 )
 
@@ -14,6 +15,10 @@ import (
 // completes permanent file deletions. Advisory locks keep cleanup from racing
 // active uploads and staging streams.
 func RecoverPending(ctx context.Context, pool sqldb.Pool, store ObjectWriter, before time.Time, limit int) error {
+	return RecoverPendingWithReplicas(ctx, pool, store, nil, before, limit)
+}
+
+func RecoverPendingWithReplicas(ctx context.Context, pool sqldb.Pool, store ObjectWriter, replicas *objectinfra.ReplicaWriter, before time.Time, limit int) error {
 	if pool == nil || store == nil || before.IsZero() || limit <= 0 || limit > 10000 {
 		return errors.New("invalid recovery configuration")
 	}
@@ -42,14 +47,14 @@ func RecoverPending(ctx context.Context, pool sqldb.Pool, store ObjectWriter, be
 		return err
 	}
 	for _, item := range items {
-		if err := recoverOne(ctx, pool, store, item.id, item.key, before); err != nil {
+		if err := recoverOne(ctx, pool, store, item.id, item.key, before, replicas); err != nil {
 			return err
 		}
 	}
 	return recoverStaged(ctx, pool, store, before, limit-len(items))
 }
 
-func recoverOne(ctx context.Context, pool sqldb.Pool, store ObjectWriter, id uuid.UUID, key string, before time.Time) error {
+func recoverOne(ctx context.Context, pool sqldb.Pool, store ObjectWriter, id uuid.UUID, key string, before time.Time, replicas *objectinfra.ReplicaWriter) error {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -75,7 +80,7 @@ func recoverOne(ctx context.Context, pool sqldb.Pool, store ObjectWriter, id uui
 	if state != "pending" && state != "deleting" && state != "failed" {
 		return nil
 	}
-	if err := store.Delete(ctx, key); err != nil {
+	if err := deleteFileBytes(ctx, conn, store, replicas, id, key); err != nil {
 		return fmt.Errorf("remove abandoned file bytes: %w", err)
 	}
 	tx, err := conn.Begin(ctx)

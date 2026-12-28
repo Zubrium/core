@@ -1,3 +1,4 @@
-h1:Ydw9ItCR1AQo1HtGSDmBL3KM4ucfKrReW/hrfiA+Z7Q=
+h1:v2fooRf0UUxeLWTco744QMAy8tcm+AmE7d8Wk0cbTjM=
 001_init.sql h1:DioLONIBBsmj8VNEyIDEN9cSwLaR4vXxi6CLer1OIDw=
 002_block_manifests.sql h1:yBsw3hkkjXyb6VnGepHzpxaNdVLwgWKQyrXdVywlRy0=
+003_replica_targets.sql h1:G3f/etFLWcDwHLUyc0d+1EY+2QHDADHVIdPMsoZrv3g=

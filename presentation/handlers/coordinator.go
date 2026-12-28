@@ -72,6 +72,38 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 	r.coordinatorStarting = true
 	r.coordinatorMu.Unlock()
 
+	if r.fileRepairs != nil {
+		invalid := false
+		for _, class := range cfg.TaskClasses {
+			if class == appcoord.FileRepairTaskClass {
+				invalid = true
+			}
+		}
+		for _, pool := range cfg.Pools {
+			if pool.ClassID == appcoord.FileRepairTaskClass {
+				invalid = true
+			}
+		}
+		fingerprint, err := hex.DecodeString(cfg.Fingerprint)
+		if invalid || err != nil || len(fingerprint) != 32 || hex.EncodeToString(fingerprint) != cfg.Fingerprint {
+			r.coordinatorMu.Lock()
+			r.coordinatorStarting = false
+			r.coordinatorMu.Unlock()
+			return ErrCoordinatorInvalid
+		}
+		cfg.TaskClasses = append(append([]string(nil), cfg.TaskClasses...), appcoord.FileRepairTaskClass)
+		w := r.fileRepairWorker
+		cfg.Pools = append(append([]appcoord.TaskPoolConfig(nil), cfg.Pools...), appcoord.TaskPoolConfig{
+			ClassID: appcoord.FileRepairTaskClass, Enabled: true, Concurrency: w.Concurrency, LeaseDuration: w.LeaseDuration,
+			TaskTimeout: w.TaskTimeout, PollInterval: w.PollInterval, Executor: appcoord.FileRepairExecutor{Store: r.fileRepairs},
+		})
+		raw, _ := json.Marshal(struct {
+			Fingerprint string
+			Worker      hostconfig.FileRepairWorkerConfig
+		}{cfg.Fingerprint, w})
+		hash := sha256.Sum256(raw)
+		cfg.Fingerprint = hex.EncodeToString(hash[:])
+	}
 	if r.migrationStorage != nil {
 		fingerprint, decodeErr := hex.DecodeString(cfg.Fingerprint)
 		if decodeErr != nil || len(fingerprint) != 32 || hex.EncodeToString(fingerprint) != cfg.Fingerprint {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"time"
 
 	"github.com/Zubrium/core/v3/application/resource"
@@ -16,12 +18,40 @@ func (r *Runtime) maintain(ctx context.Context, cfg hostconfig.RuntimeConfig) {
 	defer close(r.done)
 	ticker := time.NewTicker(cfg.MaintenanceInterval)
 	defer ticker.Stop()
+	var repairCursor string
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
 			r.sessions.Prune(now)
+			if r.fileRepairs != nil {
+				service := r.coordinatorService()
+				if service != nil && service.Ready() {
+					op, stop := context.WithTimeout(ctx, cfg.MaintenanceTimeout)
+					client, err := service.NewWorkflowClient(appcoord.FileRepairTaskClass)
+					if err == nil {
+						var ids []repositories.FileRepairRequest
+						ids, err = r.fileRepairs.Pending(op, repairCursor, r.fileRepairWorker.ScanBatchSize)
+						if err == nil {
+							if len(ids) == 0 {
+								repairCursor = ""
+							} else {
+								for _, id := range ids {
+									if err = appcoord.ScheduleFileRepair(op, client, id.ID, id.Generation, r.fileRepairWorker.RetryAfter); err != nil {
+										break
+									}
+									repairCursor = id.ID
+								}
+							}
+						}
+					}
+					stop()
+					if err != nil && ctx.Err() == nil {
+						r.report(fmt.Errorf("schedule file repair: %w", err))
+					}
+				}
+			}
 			operation, cancel := context.WithTimeout(ctx, cfg.MaintenanceTimeout)
 			err := r.maintenance.Run(resource.WithClass(operation, resource.Background), now)
 			cancel()

@@ -6,15 +6,17 @@ import (
 
 	"github.com/Zubrium/core/v3/domain/maintenance"
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	objectinfra "github.com/Zubrium/core/v3/infrastructure/storage"
 )
 
 type MaintenanceRepository struct {
-	Pool  sqldb.Pool
-	Store ObjectWriter
+	Replicas *objectinfra.ReplicaWriter
+	Pool     sqldb.Pool
+	Store    ObjectWriter
 }
 
 func (r MaintenanceRepository) RecoverPending(ctx context.Context, before time.Time, limit int) error {
-	return RecoverPending(ctx, r.Pool, r.Store, before, limit)
+	return RecoverPendingWithReplicas(ctx, r.Pool, r.Store, r.Replicas, before, limit)
 }
 
 func (r MaintenanceRepository) PruneWorkflows(ctx context.Context, limit int) (int64, error) {

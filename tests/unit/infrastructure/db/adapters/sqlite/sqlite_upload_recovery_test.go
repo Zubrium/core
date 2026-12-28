@@ -202,3 +202,151 @@ func TestBlockManifestUploadAndVerifiedRead(t *testing.T) {
 		t.Fatalf("corruption leaked %q: %v", got, err)
 	}
 }
+
+type unavailableFileStore struct {
+	objects.Store
+	unavailable bool
+}
+
+func (s *unavailableFileStore) Put(ctx context.Context, key string, r io.Reader, n int64, ct string) error {
+	if s.unavailable {
+		return objects.ErrUnavailable
+	}
+	return s.Store.Put(ctx, key, r, n, ct)
+}
+func (s *unavailableFileStore) Read(ctx context.Context, key string) (io.ReadCloser, error) {
+	if s.unavailable {
+		return nil, objects.ErrUnavailable
+	}
+	return s.Store.Read(ctx, key)
+}
+func (s *unavailableFileStore) ReadRange(ctx context.Context, key string, start, n int64) (io.ReadCloser, error) {
+	if s.unavailable {
+		return nil, objects.ErrUnavailable
+	}
+	return s.Store.ReadRange(ctx, key, start, n)
+}
+func (s *unavailableFileStore) Delete(ctx context.Context, key string) error {
+	if s.unavailable {
+		return objects.ErrUnavailable
+	}
+	return s.Store.Delete(ctx, key)
+}
+
+func TestReplicatedFileUploadReadAndDeletionRecovery(t *testing.T) {
+	db, ctx := openTestPool(t)
+	pool := db.RelationalPool()
+	user := uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO access.users(id,name,active,can_manage_administrators) VALUES($1,'Operator',true,false)`, []any{user}},
+		{`INSERT INTO access.groups(group_key,active) VALUES('admin',true)`, nil},
+		{`INSERT INTO access.grants(user_id,group_key,access_level) VALUES($1,'admin',2)`, []any{user}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	var targets []blockstore.ReplicaTarget
+	var stores []*unavailableFileStore
+	for _, name := range []string{"a", "b", "c"} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := localfs.NewFS(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fs.Close()
+		store := &unavailableFileStore{Store: fs, unavailable: name == "c"}
+		stores = append(stores, store)
+		targets = append(targets, blockstore.ReplicaTarget{ID: name, FailureDomain: name, Store: store})
+	}
+	writer, err := blockstore.NewReplicaWriter(targets, blockstore.ReplicaPolicy{Copies: 3, Minimum: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repairs := repositories.FileRepairs{Pool: pool}
+	writer = writer.WithFailureReporter(func(ctx context.Context, key, target string, _ error) {
+		if err := repairs.MarkSuspect(ctx, key, target); err != nil {
+			t.Errorf("mark suspect: %v", err)
+		}
+	})
+	repairs.Replicas = writer
+	creator := repositories.Creator{Pool: pool, Store: stores[0], Replicas: writer, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
+	actor := access.Principal{ID: user.String(), Active: true}
+	id, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj, err := (repositories.Objects{Pool: pool}).Find(ctx, id)
+	if err != nil || len(obj.ReplicaIDs) != 3 || obj.BlockManifest == nil {
+		t.Fatalf("placement %+v: %v", obj, err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a", obj.Key), []byte("abXdefgh"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := writer.ReadReplicated(ctx, obj.Key, *obj.BlockManifest, obj.ReplicaIDs, 1, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil || string(got) != "bcdefg" {
+		t.Fatalf("failover %q: %v", got, err)
+	}
+	pending, err := repairs.Pending(ctx, "", 10)
+	if err != nil || len(pending) != 1 || pending[0].ID != id {
+		t.Fatalf("pending %v: %v", pending, err)
+	}
+	if err := repairs.Repair(ctx, id); err == nil {
+		t.Fatal("unavailable replica unexpectedly repaired")
+	}
+	repairedA, err := os.ReadFile(filepath.Join(root, "a", obj.Key))
+	if err != nil || string(repairedA) != "abcdefgh" {
+		t.Fatalf("corrupt copy not repaired %q: %v", repairedA, err)
+	}
+	pendingGeneration := pending[0].Generation
+	stores[2].unavailable = false
+	if err := repairs.Repair(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = repairs.Pending(ctx, "", 10)
+	if err != nil || len(pending) != 0 {
+		t.Fatalf("pending after repair %v: %v", pending, err)
+	}
+	restored, err := os.ReadFile(filepath.Join(root, "c", obj.Key))
+	if err != nil || string(restored) != "abcdefgh" {
+		t.Fatalf("restored %q: %v", restored, err)
+	}
+	if err := repairs.MarkSuspect(ctx, obj.Key, "a"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := repairs.Pending(ctx, "", 10)
+	if err != nil || len(again) != 1 || again[0].Generation <= pendingGeneration {
+		t.Fatalf("repair generation %v: %v", again, err)
+	}
+	if err := repairs.Repair(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	stores[2].unavailable = true
+	if err := creator.Delete(ctx, actor, id, obj.Revision); err == nil {
+		t.Fatal("deletion acknowledged unavailable target")
+	}
+	if _, err := (repositories.Objects{Pool: pool}).Find(ctx, id); !errors.Is(err, objects.ErrNotFound) && !errors.Is(err, files.ErrNotFound) {
+		t.Fatalf("deleted object visible: %v", err)
+	}
+	stores[2].unavailable = false
+	if err := repositories.RecoverPendingWithReplicas(ctx, pool, stores[0], writer, time.Now().Add(time.Hour), 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		if _, err := os.Stat(filepath.Join(root, name, obj.Key)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("target %s remains: %v", name, err)
+		}
+	}
+}

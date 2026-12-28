@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 
 	domain "github.com/Zubrium/core/v3/domain/storage"
 )
+
+var replicaIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
 
 // ReplicaTarget identifies a physical destination. FailureDomain must describe
 // the failure boundary required by the operator's placement policy.
@@ -27,6 +30,7 @@ type ReplicaPolicy struct {
 type ReplicaWriter struct {
 	targets []ReplicaTarget
 	policy  ReplicaPolicy
+	report  func(context.Context, string, string, error)
 }
 
 func NewReplicaWriter(targets []ReplicaTarget, policy ReplicaPolicy) (*ReplicaWriter, error) {
@@ -35,7 +39,7 @@ func NewReplicaWriter(targets []ReplicaTarget, policy ReplicaPolicy) (*ReplicaWr
 	}
 	ids, domains := map[string]bool{}, map[string]bool{}
 	for _, t := range targets {
-		if t.ID == "" || t.FailureDomain == "" || t.Store == nil || ids[t.ID] || domains[t.FailureDomain] {
+		if !replicaIDPattern.MatchString(t.ID) || t.FailureDomain == "" || t.Store == nil || ids[t.ID] || domains[t.FailureDomain] {
 			return nil, domain.ErrInvalid
 		}
 		ids[t.ID], domains[t.FailureDomain] = true, true
@@ -162,4 +166,156 @@ func equalDigest(a, b []byte) bool {
 		diff |= a[i] ^ b[i]
 	}
 	return diff == 0
+}
+
+// TargetIDs returns the immutable placement plan in preference order.
+func (w *ReplicaWriter) TargetIDs() []string {
+	if w == nil {
+		return nil
+	}
+	ids := make([]string, 0, w.policy.Copies)
+	for _, t := range w.targets[:w.policy.Copies] {
+		ids = append(ids, t.ID)
+	}
+	return ids
+}
+
+func (w *ReplicaWriter) targetsFor(ids []string) ([]ReplicaTarget, error) {
+	if w == nil || len(ids) == 0 || len(ids) > 256 {
+		return nil, domain.ErrInvalid
+	}
+	byID := make(map[string]ReplicaTarget, len(w.targets))
+	for _, t := range w.targets {
+		byID[t.ID] = t
+	}
+	seen := make(map[string]bool, len(ids))
+	out := make([]ReplicaTarget, 0, len(ids))
+	for _, id := range ids {
+		t, ok := byID[id]
+		if !ok || seen[id] {
+			return nil, domain.ErrUnavailable
+		}
+		seen[id] = true
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// WithFailureReporter returns a writer that reports failed verified reads.
+// Reporting is advisory and never permits unverified bytes to be returned.
+func (w *ReplicaWriter) WithFailureReporter(report func(context.Context, string, string, error)) *ReplicaWriter {
+	if w == nil {
+		return nil
+	}
+	copy := *w
+	copy.report = report
+	return &copy
+}
+
+// ReadReplicated resolves only the destinations recorded with the object.
+func (w *ReplicaWriter) ReadReplicated(ctx context.Context, key string, manifest domain.BlockManifest, ids []string, start, length int64) (io.ReadCloser, error) {
+	targets, err := w.targetsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+	replicas := make([]Replica, 0, len(targets))
+	for _, t := range targets {
+		replicas = append(replicas, Replica{Store: t.Store, Key: key})
+	}
+	reader, err := NewBlockReader(ctx, manifest, replicas, start, length)
+	if err != nil {
+		return nil, err
+	}
+	if w.report != nil {
+		reader.onFailure = func(index int, err error) { w.report(ctx, key, targets[index].ID, err) }
+	}
+	return reader, nil
+}
+
+// DeleteReplicas is idempotent and reports failure until every recorded
+// destination has acknowledged deletion.
+func (w *ReplicaWriter) DeleteReplicas(ctx context.Context, key string, ids []string) error {
+	targets, err := w.targetsFor(ids)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, t := range targets {
+		if err := t.Store.Delete(ctx, key); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			failures = append(failures, fmt.Errorf("delete target %s: %w", t.ID, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// Repair verifies pending destinations and rebuilds them from other recorded
+// copies. It never removes a destination until a complete verified source has
+// been read. The caller must fence concurrent deletion and persist successes.
+func (w *ReplicaWriter) Repair(ctx context.Context, key string, m domain.BlockManifest, ids, pending []string, contentType string) ([]string, error) {
+	if ctx == nil || !domain.ValidKey(key) || !m.Valid() || !domain.ValidContentType(contentType) {
+		return nil, domain.ErrInvalid
+	}
+	targets, err := w.targetsFor(ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]ReplicaTarget, len(targets))
+	for _, t := range targets {
+		byID[t.ID] = t
+	}
+	seen := map[string]bool{}
+	for _, id := range pending {
+		if _, ok := byID[id]; !ok || seen[id] {
+			return nil, domain.ErrInvalid
+		}
+		seen[id] = true
+	}
+	var confirmed []string
+	var failures []error
+	for _, id := range pending {
+		if err := ctx.Err(); err != nil {
+			return confirmed, err
+		}
+		target := byID[id]
+		if verifyReplica(ctx, target.Store, key, m.Size, m.SHA256[:]) == nil {
+			confirmed = append(confirmed, id)
+			continue
+		}
+		var sources []Replica
+		for _, t := range targets {
+			if t.ID != id {
+				sources = append(sources, Replica{Store: t.Store, Key: key})
+			}
+		}
+		if len(sources) == 0 {
+			failures = append(failures, domain.ErrUnavailable)
+			continue
+		}
+		source, err := NewBlockReader(ctx, m, sources, 0, m.Size)
+		if err != nil {
+			return confirmed, err
+		}
+		digest := sha256.New()
+		n, readErr := io.Copy(digest, source)
+		_ = source.Close()
+		if readErr != nil || n != m.Size || !equalDigest(digest.Sum(nil), m.SHA256[:]) {
+			failures = append(failures, fmt.Errorf("verify sources for %s: %w", id, errors.Join(domain.ErrIntegrity, readErr)))
+			continue
+		}
+		source, err = NewBlockReader(ctx, m, sources, 0, m.Size)
+		if err != nil {
+			return confirmed, err
+		}
+		if err = target.Store.Delete(ctx, key); err == nil || errors.Is(err, domain.ErrNotFound) {
+			_ = target.Store.Put(ctx, key, source, m.Size, contentType)
+			err = verifyReplica(ctx, target.Store, key, m.Size, m.SHA256[:])
+		}
+		_ = source.Close()
+		if err != nil {
+			failures = append(failures, fmt.Errorf("repair target %s: %w", id, err))
+			continue
+		}
+		confirmed = append(confirmed, id)
+	}
+	return confirmed, errors.Join(failures...)
 }
