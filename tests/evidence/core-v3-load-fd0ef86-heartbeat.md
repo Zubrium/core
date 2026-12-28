@@ -12,3 +12,12 @@
 | Follow-up | Attempt 2 reruns the failed job on the same commit; no result is assumed until completion. |
 
 The evidence confirms the heartbeat deadline and its timing, not the underlying cause of the delay. A six-second lease cannot safely be treated as valid after its last confirmed deadline. Do not mask the failure or extend the lease without a demonstrated cause and regression test.
+
+Follow-up instrumentation adds aggregate PostgreSQL activity counts for active
+sessions, lock waits, I/O waits, idle transactions and oldest transaction age.
+It exposes neither SQL text nor individual connection identifiers, and marks
+an unavailable query explicitly. The local fixture tests passed with `go test
+-race -tags=core_load_harness,core_test_sources ./tests/load/fixture`; load
+tool `go vet` and 16 Python unit tests also passed. The PostgreSQL CI workload
+must still verify the query against a real server; this instrumentation does
+not itself establish the cause of the earlier failure.

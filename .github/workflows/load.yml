@@ -67,6 +67,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/load -p 'test_*.py'
           go vet -tags=core_load_harness,core_test_sources ./tests/load/...
+          go test -tags=core_load_harness,core_test_sources -count=1 ./tests/load/fixture
           go test -tags=core_load_harness,core_test_sources -count=1 ./tests/load/bench
           go test -tags=core_load_harness,core_test_sources -run '^$' -bench BenchmarkCore -benchtime=1x ./tests/load/bench
       - name: Prepare disposable PostgreSQL
@@ -103,6 +104,18 @@ jobs:
           if [ "$FAULTS" = true ]; then set -- "$@" --faults; fi
           if [ "$PROFILE" = soak ]; then set -- "$@" --max-requests 10000000; fi
           "$@"
+      - name: Verify PostgreSQL activity diagnostics
+        if: startsWith(matrix.backend, 'postgres-')
+        run: |
+          python3 - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          path = Path('tests/load/reports') / os.environ['CORE_LOAD_RUN_ID'] / 'metrics.jsonl'
+          required = {'postgres_active', 'postgres_wait_lock', 'postgres_wait_io', 'postgres_idle_in_transaction', 'postgres_oldest_transaction_ms'}
+          with path.open() as stream:
+              if not any(required <= json.loads(line).keys() for line in stream):
+                  raise SystemExit('PostgreSQL activity diagnostics unavailable for the entire run')
+          PYCODE
       - name: Upload load reports
         if: always()
         uses: actions/upload-artifact@v4
