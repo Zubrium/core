@@ -6,3 +6,10 @@
 - Atlas community v1.3.0 validated the three histories. Schema projections were compared to histories for SQLite, PostgreSQL and MariaDB. PostgreSQL retained the documented Atlas Community sequence-default difference.
 - Disposable schema run f499827e951b used containers core-v3-schema-f499827e951b-pg and -maria, ports 62246 and 62247, databases core_qa_schema and core_qa_dev, tmpfs data and /tmp/core-v3-schema-f499827e951b. Cleanup verified.
 - Cleanup execution after cancellation was exercised on SQLite. The corresponding PostgreSQL and MariaDB workflow behavior still needs dedicated acceptance.
+
+The shared test now closes the original database pool without releasing its
+Coordinator instance, opens a new pool, registers a second instance, repeats
+cancellation and completes cleanup. The SQLite case passed locally under
+`GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestWorkflowCleanupSurvivesCancellationAndRestart$'`.
+The PostgreSQL and MariaDB variants are configured in Atlas CI and remain
+pending until that run completes.

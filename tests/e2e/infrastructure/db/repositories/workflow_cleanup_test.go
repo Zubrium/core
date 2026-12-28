@@ -13,22 +13,37 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v3/domain/coordination"
+	"github.com/Zubrium/core/v3/infrastructure/db"
 	sqlite "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
 	"github.com/google/uuid"
 )
 
 func TestWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {
-	ctx := context.Background()
 	dir := t.TempDir()
 	if e := os.Chmod(dir, 0700); e != nil {
 		t.Fatal(e)
 	}
 	cfg := sqlite.SQLiteConfig{Path: filepath.Join(dir, "cleanup.db"), MaxConnections: 4, BusyTimeout: time.Second}
-	d, e := sqlite.OpenSQLite(ctx, cfg)
+	open := func(ctx context.Context) (db.Pool, error) {
+		d, err := sqlite.OpenSQLite(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return d.RelationalPool(), nil
+	}
+	testWorkflowCleanupSurvivesCancellationAndRestart(t, open)
+}
+
+func testWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T, open func(context.Context) (db.Pool, error)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	pool, e := open(ctx)
 	if e != nil {
 		t.Fatal(e)
 	}
-	pool := d.RelationalPool()
+	firstPool := pool
+	t.Cleanup(func() { _ = firstPool.Close() })
 	owner := uuid.New()
 	epoch, e := RegisterCoordinatorInstance(ctx, pool, owner, fmt.Sprintf("%064x", 19), time.Minute, time.Hour)
 	if e != nil {
@@ -76,15 +91,25 @@ func TestWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {
 	if e != nil || status.State != "running" || status.Outcome != "cancelled" || status.Cleanup != "pending" {
 		t.Fatalf("before restart: %+v %v", status, e)
 	}
-	if e = d.Close(); e != nil {
+	// Simulate process loss without releasing the first instance. Reopen the
+	// database and register a different instance with the same cluster contract.
+	if e = pool.Close(); e != nil {
 		t.Fatal(e)
 	}
-	d, e = sqlite.OpenSQLite(ctx, cfg)
+	pool, e = open(ctx)
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer d.Close()
-	pool = d.RelationalPool()
+	secondPool := pool
+	t.Cleanup(func() { _ = secondPool.Close() })
+	owner = uuid.New()
+	epoch, e = RegisterCoordinatorInstance(ctx, pool, owner, fmt.Sprintf("%064x", 19), time.Minute, time.Hour)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = CancelCoordinatorWorkflow(ctx, pool, "worker.test", owner, epoch, id, time.Hour); e != nil {
+		t.Fatalf("repeat cancel: %v", e)
+	}
 	tasks = claim()
 	if len(tasks) != 1 || !tasks[0].Cleanup {
 		t.Fatalf("cleanup: %+v", tasks)

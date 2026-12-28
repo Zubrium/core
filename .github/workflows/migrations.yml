@@ -174,4 +174,4 @@ jobs:
           export TEST_PARTITION_MARIA_CATALOG_URL="$TEST_FOUR_SHARD_MARIA_CATALOG_URL"
           export TEST_PARTITION_MARIA_SOURCE_URL="$TEST_FOUR_SHARD_MARIA_ONE_URL"
           export TEST_PARTITION_MARIA_TARGET_URL="$TEST_FOUR_SHARD_MARIA_TWO_URL"
-          GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(Postgres|Maria)(FourShardPaginationAndOutage|PartitionMigrationWorkflow)$'
+          GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^Test(Postgres|Maria)(FourShardPaginationAndOutage|PartitionMigrationWorkflow|WorkflowCleanupSurvivesCancellationAndRestart)$'

@@ -90,3 +90,23 @@ func TestMariaFourShardPaginationAndOutage(t *testing.T) {
 	}
 	testFourShardPaginationAndOutage(t, pools)
 }
+
+func TestPostgresWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {
+	raw := fourShardURLs(t, "pg")["catalog"]
+	open := func(ctx context.Context) (db.Pool, error) {
+		pg, err := pgxpool.New(ctx, raw)
+		if err != nil {
+			return nil, err
+		}
+		return postgres.WrapPostgreSQL(pg), nil
+	}
+	testWorkflowCleanupSurvivesCancellationAndRestart(t, open)
+}
+
+func TestMariaWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {
+	raw := fourShardURLs(t, "maria")["catalog"]
+	open := func(ctx context.Context) (db.Pool, error) {
+		return maria.OpenMariaDB(ctx, maria.MariaDBConfig{URL: raw, MinConnections: 0, MaxConnections: 4, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute})
+	}
+	testWorkflowCleanupSurvivesCancellationAndRestart(t, open)
+}
