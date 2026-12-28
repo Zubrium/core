@@ -66,7 +66,8 @@ func (s CoordinatorStore) StartWorkflow(ctx context.Context, request coordinatio
 	if !s.valid() {
 		return coordination.Workflow{}, false, coordination.ErrInvalid
 	}
-	return StartCoordinatorWorkflow(ctx, s.Pool, request)
+	workflow, created, err := StartCoordinatorWorkflow(resource.WithClass(ctx, resource.Interactive), s.Pool, request)
+	return workflow, created, coordinatorStoreError(err)
 }
 
 func (s CoordinatorStore) GetWorkflow(ctx context.Context, owner string, instanceID uuid.UUID, epoch int64, workflowID uuid.UUID) (coordination.Workflow, error) {

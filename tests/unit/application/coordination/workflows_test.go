@@ -17,7 +17,7 @@ import (
 func TestWorkflowStartRejectsInvalidPayloadsBeforePersistence(t *testing.T) {
 	store := &serviceStore{}
 	config := serviceTestConfig(store)
-	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: config.TaskClasses,
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: config.TaskClasses,
 		InstanceID: uuid.New(), ConfigEpoch: 1,
 		MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {

@@ -1533,7 +1533,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		Fingerprint: strings.Repeat("c", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second,
 		MaxAttempts: 2, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2,
-		WorkflowRetention: time.Hour, ShutdownTimeout: 10 * time.Second, TaskClasses: []string{"engine.example"}, Admissions: admissioncoord.UniformAdmission([]string{"engine.example"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
+		WorkflowRetention: time.Hour, ShutdownTimeout: 10 * time.Second, TaskClasses: []string{"engine.example"}, Admissions: admissioncoord.UniformAdmission([]string{"engine.example"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 		Pools: []TaskPoolConfig{{ClassID: "engine.example", Enabled: true, Concurrency: 1,
 			LeaseDuration: 4 * time.Second, TaskTimeout: 15 * time.Second, PollInterval: 100 * time.Millisecond, Executor: executor}},
 	}); err != nil {

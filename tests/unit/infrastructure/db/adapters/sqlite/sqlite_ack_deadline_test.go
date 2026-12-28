@@ -53,7 +53,7 @@ func TestSQLiteRecoversTaskAfterUnconfirmedCompletion(t *testing.T) {
 		Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second,
 		HeartbeatInterval: 100 * time.Millisecond, RetryBase: 10 * time.Millisecond,
 		RetryMaximum: time.Second, MaxAttempts: 3, MaxWorkflowTasks: 10,
-		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
+		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 		Pools: []coordinator.TaskPoolConfig{{ClassID: "test.worker", Enabled: true, Concurrency: 1,
 			LeaseDuration: 3 * time.Second, TaskTimeout: time.Second, PollInterval: 20 * time.Millisecond,
 			Executor: coordinator.OperationExecutorFunc(func(context.Context, coordinator.Task) (corecoord.TaskOutcome, error) {

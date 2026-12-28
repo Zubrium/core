@@ -101,6 +101,19 @@ jobs:
               test "$(find "$projection_root/history-$dialect" -name '*.sql' | wc -l | tr -d ' ')" = "$(find "migrations/history/$dialect" -name '*.sql' | wc -l | tr -d ' ')"
             fi
           done
+      - name: Verify Coordinator admission and freshness on disposable databases
+        env:
+          PGPASSWORD: atlas-ci-only
+          MYSQL_PWD: atlas-ci-only
+          MARIA_ID: ${{ job.services.mariadb.id }}
+          TEST_ATLAS_BINARY: ${{ env.ATLAS }}
+          TEST_COORDINATOR_ADMISSION_DATABASE_URL: postgres://qa:atlas-ci-only@127.0.0.1:5432/zubrium_core_qa_admission?sslmode=disable
+          TEST_COORDINATOR_ADMISSION_MARIA_URL: mariadb://qa:atlas-ci-only@127.0.0.1:3306/zubrium_core_qa_admission
+        run: |
+          set -eu
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE zubrium_core_qa_admission'
+          docker exec "$MARIA_ID" mariadb -uroot -patlas-ci-root-only -e "CREATE DATABASE zubrium_core_qa_admission CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT ALL ON zubrium_core_qa_admission.* TO 'qa'@'%';"
+          python3 tests/run.py e2e --verbose --run '^Test(SQLite|Postgres|Maria)WorkflowAdmission$'
       - name: Check MariaDB session storage modes and SQL write budget
         env:
           MARIA_ID: ${{ job.services.mariadb.id }}

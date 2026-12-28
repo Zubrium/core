@@ -362,7 +362,7 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
+	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{CoreAdmission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 100, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +502,7 @@ func TestSQLiteAutomaticBalanceMigratesPartition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
+	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{CoreAdmission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 100, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
 		t.Fatal(err)
 	}

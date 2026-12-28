@@ -167,7 +167,7 @@ func (s *capturingWorkflowStore) copyRequests() []corecoord.WorkflowRequest {
 
 func workflowClientForGaps(t *testing.T, store *capturingWorkflowStore) *WorkflowClient {
 	t.Helper()
-	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: []string{"engine.example"},
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.example", TaskClasses: []string{"engine.example"},
 		InstanceID: uuid.New(), ConfigEpoch: 5,
 		MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {

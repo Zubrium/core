@@ -156,15 +156,15 @@ table "instances" {
     null = "false"
     postgres {
       type = "text"
-      default = "''"
+      default = "\"\""
     }
     sqlite {
       type = "text"
-      default = "''"
+      default = "\"\""
     }
     mariadb {
       type = "text"
-      default = "''"
+      default = "\"\""
     }
   }
   postgres {
@@ -864,6 +864,39 @@ table "tasks" {
   }
 }
 table "workflows" {
+  column "freshness_key" {
+    null = "true"
+    postgres { type = "varchar(64)" }
+    sqlite { type = "text" }
+    mariadb { type = "varchar(64)" }
+  }
+  column "freshness_version" {
+    null = "false"
+    postgres {
+      type = "bigint"
+      default = "0"
+    }
+    sqlite {
+      type = "integer"
+      default = "0"
+    }
+    mariadb {
+      type = "bigint"
+      default = "0"
+    }
+  }
+  column "pending_until" {
+    null = "true"
+    postgres { type = "timestamptz" }
+    sqlite { type = "text" }
+    mariadb { type = "datetime(6)" }
+  }
+  column "termination_reason" {
+    null = "true"
+    postgres { type = "varchar(32)" }
+    sqlite { type = "text" }
+    mariadb { type = "varchar(32)" }
+  }
   column "cancel_requested" {
     null = "false"
     postgres {
@@ -1035,6 +1068,12 @@ table "workflows" {
       columns = [column.expires_at]
       where   = "(expires_at IS NOT NULL)"
     }
+    index "workflows_pending_idx" {
+      columns = [column.owner_class_id, column.state, column.pending_until]
+    }
+    index "workflows_freshness_idx" {
+      columns = [column.owner_class_id, column.freshness_key, column.freshness_version]
+    }
     index "workflows_state_idx" {
       columns = [column.state, column.updated_at]
     }
@@ -1071,6 +1110,12 @@ table "workflows" {
     index "workflows_expiry_idx" {
       columns = [column.expires_at]
       where   = "expires_at IS NOT NULL"
+    }
+    index "workflows_pending_idx" {
+      columns = [column.owner_class_id, column.state, column.pending_until]
+    }
+    index "workflows_freshness_idx" {
+      columns = [column.owner_class_id, column.freshness_key, column.freshness_version]
     }
     index "workflows_state_idx" {
       columns = [column.state, column.updated_at]
@@ -1110,6 +1155,12 @@ table "workflows" {
     }
     index "workflows_expiry_idx" {
       columns = [column.expires_at]
+    }
+    index "workflows_pending_idx" {
+      columns = [column.owner_class_id, column.state, column.pending_until]
+    }
+    index "workflows_freshness_idx" {
+      columns = [column.owner_class_id, column.freshness_key, column.freshness_version]
     }
     index "workflows_state_idx" {
       columns = [column.state, column.updated_at]

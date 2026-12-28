@@ -40,7 +40,7 @@ func TestSQLiteCoordinatorLeaseClaimCompleteRecoveryAcceptance(t *testing.T) {
 	payload := []byte(`{"request":"smoke"}`)
 	inputHash := sha256.Sum256([]byte("operation.test\x001\x00" + string(payload)))
 	workflowID, rootID := uuid.New(), uuid.New()
-	request := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
+	request := coordination.WorkflowRequest{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 		ID: workflowID, Owner: owner, OwnerClassID: "worker.test", IdempotencyKey: "sqlite-coordinator-smoke",
 		InputHash: inputHash[:], ConfigEpoch: epoch, Retention: retention,
 		Root: coordination.TaskRequest{ID: rootID, Kind: coordination.TaskKindOperation,

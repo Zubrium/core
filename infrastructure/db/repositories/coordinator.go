@@ -138,15 +138,16 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 	root := request.Root
 	var inputHash [sha256.Size]byte
 	if root.Operation != nil {
-		inputHash = coordination.WorkflowInputHash(root.Operation.ID, root.Operation.Version, root.Payload, root.AvailableAt)
+		inputHash = coordination.WorkflowFreshnessHash(root.Operation.ID, root.Operation.Version, root.Payload, root.AvailableAt, request.FreshnessKey, request.FreshnessVersion)
 	}
 	if ctx == nil || pool == nil || request.ID == uuid.Nil || request.Owner == uuid.Nil || request.ConfigEpoch <= 0 ||
 		!coordinatorTaskClassID.MatchString(request.OwnerClassID) || !validCoordinatorIdempotencyKey(request.IdempotencyKey) ||
+		(request.Admission.Freshness.Mode == coordination.Deduplicate && request.IdempotencyKey != coordination.DeduplicatedRequestKey(inputHash)) ||
 		len(request.InputHash) != sha256.Size || !equalBytes(request.InputHash, inputHash[:]) || root.ID == uuid.Nil ||
 		root.Kind != coordination.TaskKindOperation || root.Operation == nil || root.Operation.ClassID != request.OwnerClassID ||
 		!coordinatorOperationID.MatchString(root.Operation.ID) || root.Operation.Version < 1 || root.Operation.Version > 1<<16 ||
 		root.MaxAttempts < 1 || root.MaxAttempts > 100 || !validCoordinatorJSON(root.Payload) || !coordination.ValidScheduleTime(root.AvailableAt) ||
-		request.Retention <= 0 || request.Retention > maxCoordinatorWorkflowRetention || !request.Admission.Valid(root.AvailableAt) ||
+		request.Retention <= 0 || request.Retention > maxCoordinatorWorkflowRetention || !request.Admission.Valid(root.AvailableAt) || !coordination.ValidFreshnessRequest(request.Admission.Freshness, request.FreshnessKey, request.FreshnessVersion) ||
 		(root.WorkflowID != uuid.Nil && root.WorkflowID != request.ID) || root.ParentTaskID != uuid.Nil || root.EmissionKey != "" ||
 		len(root.DependsOn) > 0 || len(root.DependsOnEmissions) > 0 {
 		return coordination.Workflow{}, false, ErrCoordinatorInvalid
@@ -218,6 +219,14 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 			return coordination.Workflow{}, false, coordination.ErrExecutorUnavailable
 		}
 	}
+	if request.Admission.Freshness.Mode == coordination.LatestOnly {
+		if err = supersedePendingWorkflows(ctx, tx, request); err != nil {
+			return coordination.Workflow{}, false, err
+		}
+	}
+	if err = expirePendingWorkflows(ctx, tx, []string{request.OwnerClassID}, request.Retention); err != nil {
+		return coordination.Workflow{}, false, err
+	}
 	var pending int
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM coordination.workflows WHERE owner_class_id=$1 AND state IN ('queued','running')`, request.OwnerClassID).Scan(&pending); err != nil {
 		return coordination.Workflow{}, false, err
@@ -244,6 +253,22 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 			return coordination.Workflow{}, false, err
 		}
 		return workflow.Workflow, false, nil
+	}
+	if request.Admission.Freshness.Mode == coordination.LatestOnly {
+		keyHash := sha256.Sum256([]byte(request.FreshnessKey))
+		if _, err = tx.Exec(ctx, `UPDATE coordination.workflows SET freshness_key=$2,freshness_version=$3 WHERE workflow_id=$1`, request.ID, hex.EncodeToString(keyHash[:]), request.FreshnessVersion); err != nil {
+			return coordination.Workflow{}, false, err
+		}
+	}
+	if request.Admission.Freshness.Mode == coordination.ExpireAfter {
+		if root.AvailableAt.IsZero() {
+			_, err = tx.Exec(ctx, `UPDATE coordination.workflows SET pending_until=clock_timestamp()+($2::bigint*interval '1 microsecond') WHERE workflow_id=$1`, request.ID, request.Admission.Freshness.MaxWait.Microseconds())
+		} else {
+			_, err = tx.Exec(ctx, `UPDATE coordination.workflows SET pending_until=$2 WHERE workflow_id=$1`, request.ID, root.AvailableAt.UTC().Add(request.Admission.Freshness.MaxWait))
+		}
+		if err != nil {
+			return coordination.Workflow{}, false, err
+		}
 	}
 	var availableAt any
 	if !root.AvailableAt.IsZero() {
@@ -403,6 +428,90 @@ func scanWorkflow(row rowScanner) (workflowRow, error) {
 	return result, nil
 }
 
+// Replacement is serialized by the admission lock. A retained version acts
+// as the watermark, including after completion, until workflow retention ends.
+func supersedePendingWorkflows(ctx context.Context, tx sqldb.Tx, request coordination.WorkflowRequest) error {
+	key := sha256.Sum256([]byte(request.FreshnessKey))
+	encoded := hex.EncodeToString(key[:])
+	var latest int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(freshness_version),0) FROM coordination.workflows WHERE owner_class_id=$1 AND freshness_key=$2`, request.OwnerClassID, encoded).Scan(&latest); err != nil {
+		return err
+	}
+	if request.FreshnessVersion <= latest {
+		return coordination.ErrStale
+	}
+	rows, err := tx.Query(ctx, `SELECT w.workflow_id FROM coordination.workflows w JOIN coordination.tasks t ON t.workflow_id=w.workflow_id AND t.task_id=w.root_task_id
+ WHERE w.owner_class_id=$1 AND w.freshness_key=$2 AND w.state='queued' AND t.state='queued' AND t.attempts=0 ORDER BY w.workflow_id FOR UPDATE OF w`, request.OwnerClassID, encoded)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		tag, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',termination_reason='superseded',expires_at=clock_timestamp()+($2::bigint*interval '1 microsecond'),updated_at=clock_timestamp() WHERE workflow_id=$1 AND state='queued'`, id, request.Retention.Microseconds())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			if _, err = tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',error_code='superseded',updated_at=clock_timestamp() WHERE workflow_id=$1 AND state='queued' AND attempts=0`, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Expiration only applies before the root is first claimed. Locking the
+// workflow serializes expiration with claims and preserves running work.
+func expirePendingWorkflows(ctx context.Context, tx sqldb.Tx, classes []string, retention time.Duration) error {
+	rows, err := tx.Query(ctx, `SELECT w.workflow_id FROM coordination.workflows w
+        JOIN coordination.tasks t ON t.workflow_id=w.workflow_id AND t.task_id=w.root_task_id
+        WHERE w.owner_class_id=ANY($1::text[]) AND w.state='queued' AND t.state='queued'
+        AND t.attempts=0 AND w.pending_until<=clock_timestamp()
+        ORDER BY w.workflow_id LIMIT 256 FOR UPDATE OF w SKIP LOCKED`, classes)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err = rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err = tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',error_code='expired',updated_at=clock_timestamp()
+            WHERE workflow_id=$1 AND state='queued' AND attempts=0`, id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',termination_reason='expired',
+            expires_at=clock_timestamp()+($2::bigint*interval '1 microsecond'),updated_at=clock_timestamp()
+            WHERE workflow_id=$1 AND state='queued'`, id, retention.Microseconds()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int64, taskClasses []string, limit int, lease, workflowRetention time.Duration) ([]Task, error) {
 	if ctx == nil || pool == nil || owner == uuid.Nil || epoch <= 0 || len(taskClasses) == 0 || len(taskClasses) > 256 || limit < 1 || limit > 256 || lease < time.Second || lease > time.Hour ||
 		workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention {
@@ -427,7 +536,8 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	if err := pool.QueryRow(ctx, `SELECT
 		EXISTS(SELECT 1 FROM coordination.tasks WHERE task_kind='operation' AND state='queued'
 			AND task_class_id=ANY($1::text[]) AND available_at<=clock_timestamp())
-		OR EXISTS(SELECT 1 FROM coordination.tasks WHERE state='running' AND lease_until<=clock_timestamp())`, taskClasses).Scan(&work); err != nil {
+		OR EXISTS(SELECT 1 FROM coordination.tasks WHERE state='running' AND lease_until<=clock_timestamp())
+        OR EXISTS(SELECT 1 FROM coordination.workflows WHERE state='queued' AND owner_class_id=ANY($1::text[]) AND pending_until<=clock_timestamp())`, taskClasses).Scan(&work); err != nil {
 		return nil, err
 	}
 	if !work {
@@ -439,6 +549,9 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if err := verifyCoordinatorInstance(ctx, tx, owner, epoch); err != nil {
+		return nil, err
+	}
+	if err := expirePendingWorkflows(ctx, tx, taskClasses, workflowRetention); err != nil {
 		return nil, err
 	}
 	var expired bool
@@ -487,6 +600,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	rows, err := tx.Query(ctx, `SELECT t.task_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
 		WHERE t.task_kind='operation' AND t.task_class_id=ANY($1::text[]) AND t.state='queued' AND t.available_at<=clock_timestamp() AND t.attempts<t.max_attempts
 			AND w.state IN ('queued','running') AND w.config_epoch=$2
+            AND (w.state='running' OR w.pending_until IS NULL OR w.pending_until>clock_timestamp())
 		AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
 			ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
 			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded' AND (NOT t.is_cleanup OR prerequisite.state IN ('queued','running')))
@@ -511,7 +625,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	tasks := make([]Task, 0, len(ids))
 	for _, taskID := range ids {
 		if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='running',updated_at=clock_timestamp()
-			WHERE state='queued' AND workflow_id=(SELECT workflow_id FROM coordination.tasks WHERE task_id=$1)`, taskID); err != nil {
+			WHERE state='queued' AND (pending_until IS NULL OR pending_until>clock_timestamp()) AND workflow_id=(SELECT workflow_id FROM coordination.tasks WHERE task_id=$1)`, taskID); err != nil {
 			return nil, err
 		}
 		command, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='running',attempts=attempts+1,lease_owner=$2,

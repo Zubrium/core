@@ -27,3 +27,14 @@ without a worker. `Scheduled` requires an explicit `AvailableAt` and never
 claims work before that time. A matching idempotent replay returns its existing
 receipt even when the queue is full or the executor has stopped. A changed input
 still conflicts. Admission policy is part of the Coordinator fingerprint.
+
+Each admission policy also requires an explicit `FreshnessPolicy`. Use
+`KeepUntilComplete` for mandatory work. `ExpireAfter` requires a positive
+microsecond-aligned `MaxWait`. `LatestOnly` requires a key and increasing
+version on each start. `Deduplicate` requires a key and an empty idempotency
+key and derives the receipt from the scoped input. See the Core v3 spec for
+retention and replacement semantics.
+
+Acceptance covers expiry, replacement, stale versions, deduplicated requests,
+queue limits and executor loss on SQLite, PostgreSQL and MariaDB. The server
+checks require fresh disposable databases and the pinned Atlas binary.

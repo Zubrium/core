@@ -1,6 +1,8 @@
-h1:JLHZ+iNo24Zp5Mj+azN9m9OwYbzvrvp0RW0M9lz/phs=
+h1:LpPWQc8hgm34cLw12ehJvHPNuO3ogl27YG9GIRUoGaU=
 001_init.sql h1:DioLONIBBsmj8VNEyIDEN9cSwLaR4vXxi6CLer1OIDw=
 002_block_manifests.sql h1:yBsw3hkkjXyb6VnGepHzpxaNdVLwgWKQyrXdVywlRy0=
 003_replica_targets.sql h1:G3f/etFLWcDwHLUyc0d+1EY+2QHDADHVIdPMsoZrv3g=
 004_workflow_cleanup.sql h1:hdfuOeoumTWwLEt51nyK04OQBYHajJzYGDIqE64TFSk=
 005_executor_classes.sql h1:HRLoTruRzyc6yUmFqUohY1+W/lJmox571NJd7QQ3dfo=
+006_pending_expiry.sql h1:Xq+9kRugzYGp5xcQVsFxfrqudIHCscca8R4/QanmEVc=
+007_latest_workflow.sql h1:8XttDg/kLRhk8EslTSnWG8i7hZZdVmLgkQGT2mdKz20=

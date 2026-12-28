@@ -81,7 +81,7 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 	cfg.Admissions = admissions
 	// Core maintenance submits immediately available work.
 	if (r.fileRepairs != nil || r.migrationStorage != nil) &&
-		(!cfg.CoreAdmission.ConfigValid() || cfg.CoreAdmission.Mode == corecoord.Scheduled) {
+		(!cfg.CoreAdmission.ConfigValid() || cfg.CoreAdmission.Mode == corecoord.Scheduled || cfg.CoreAdmission.Freshness.Mode != corecoord.KeepUntilComplete) {
 		r.coordinatorMu.Lock()
 		r.coordinatorStarting = false
 		r.coordinatorMu.Unlock()

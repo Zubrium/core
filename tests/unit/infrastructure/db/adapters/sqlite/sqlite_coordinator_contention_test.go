@@ -43,7 +43,7 @@ func TestCoordinatorSurvivesBriefSQLiteWriteContention(t *testing.T) {
 	svc, err := coordinator.NewService(coordinator.ServiceConfig{
 		Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond,
 		RetryBase: 10 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 3, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour,
-		TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
+		TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 		Pools: []coordinator.TaskPoolConfig{{ClassID: "test.worker", Enabled: true, Concurrency: 2, LeaseDuration: 3 * time.Second,
 			TaskTimeout: time.Second, PollInterval: 20 * time.Millisecond,
 			Executor: coordinator.OperationExecutorFunc(func(context.Context, coordinator.Task) (corecoord.TaskOutcome, error) {
@@ -199,7 +199,7 @@ func TestCoordinatorTasksRecoverFromBriefSQLiteContention(t *testing.T) {
 			var finishOnce sync.Once
 			t.Cleanup(func() { finishOnce.Do(func() { close(finish) }) })
 			svc, err := coordinator.NewService(coordinator.ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond,
-				RetryBase: 10 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
+				RetryBase: 10 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 10, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 				Pools: []coordinator.TaskPoolConfig{{ClassID: "test.worker", Enabled: true, Concurrency: 1, LeaseDuration: 3 * time.Second, TaskTimeout: 5 * time.Second, PollInterval: 20 * time.Millisecond,
 					Executor: coordinator.OperationExecutorFunc(func(ctx context.Context, _ coordinator.Task) (corecoord.TaskOutcome, error) {
 						close(started)
@@ -355,7 +355,7 @@ func TestSQLiteOutageFailsClosedAndWorkflowSurvivesRestart(t *testing.T) {
 	}
 	serviceFor := func(db *SQLiteDatabase) *coordinator.Service {
 		svc, err := coordinator.NewService(coordinator.ServiceConfig{Store: repositories.CoordinatorStore{Pool: db.RelationalPool()}, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond,
-			RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 10, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})})
+			RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 10, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000})})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -559,7 +559,7 @@ func TestCoordinatorCancelsTaskWhenSQLiteLockOutlivesItsLease(t *testing.T) {
 	}()
 	started, canceled := make(chan struct{}), make(chan struct{})
 	svc, err := coordinator.NewService(coordinator.ServiceConfig{Store: repositories.CoordinatorStore{Pool: db.RelationalPool()}, Fingerprint: strings.Repeat("a", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: 100 * time.Millisecond,
-		RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
+		RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"}, Admissions: admissioncoord.UniformAdmission([]string{"test.worker"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}),
 		Pools: []coordinator.TaskPoolConfig{{ClassID: "test.worker", Enabled: true, Concurrency: 1, LeaseDuration: 3 * time.Second, TaskTimeout: 10 * time.Second, PollInterval: 20 * time.Millisecond,
 			Executor: coordinator.OperationExecutorFunc(func(ctx context.Context, _ coordinator.Task) (corecoord.TaskOutcome, error) {
 				close(started)

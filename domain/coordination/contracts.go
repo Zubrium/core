@@ -4,6 +4,7 @@ package coordination
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -155,15 +156,17 @@ type TaskRequest struct {
 }
 
 type WorkflowRequest struct {
-	Admission      AdmissionPolicy
-	ID             uuid.UUID
-	Owner          uuid.UUID
-	OwnerClassID   string
-	IdempotencyKey string
-	InputHash      []byte
-	ConfigEpoch    int64
-	Retention      time.Duration
-	Root           TaskRequest
+	FreshnessKey     string
+	FreshnessVersion int64
+	Admission        AdmissionPolicy
+	ID               uuid.UUID
+	Owner            uuid.UUID
+	OwnerClassID     string
+	IdempotencyKey   string
+	InputHash        []byte
+	ConfigEpoch      int64
+	Retention        time.Duration
+	Root             TaskRequest
 }
 
 // WorkflowInputHash binds a scheduled start to its requested execution time.
@@ -174,6 +177,21 @@ func WorkflowInputHash(operation string, version int, payload []byte, availableA
 		input += "\x00" + availableAt.UTC().Format(time.RFC3339Nano)
 	}
 	return sha256.Sum256([]byte(input))
+}
+
+// WorkflowFreshnessHash binds replacement metadata to an idempotency receipt.
+func WorkflowFreshnessHash(operation string, version int, payload []byte, at time.Time, key string, revision int64) [sha256.Size]byte {
+	base := WorkflowInputHash(operation, version, payload, at)
+	if key == "" && revision == 0 {
+		return base
+	}
+	return sha256.Sum256([]byte(string(base[:]) + "\x00" + key + "\x00" + strconv.FormatInt(revision, 10)))
+}
+
+// DeduplicatedRequestKey scopes content-addressed requests to the registered
+// class and the caller-provided freshness key, both bound by the store/hash.
+func DeduplicatedRequestKey(hash [sha256.Size]byte) string {
+	return "dedup:" + hex.EncodeToString(hash[:])
 }
 
 func ValidScheduleTime(t time.Time) bool {

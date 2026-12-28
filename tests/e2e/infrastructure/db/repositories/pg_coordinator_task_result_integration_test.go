@@ -38,7 +38,7 @@ func TestDisposableOwnerScopedTaskResult(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = ReleaseCoordinatorInstance(context.Background(), pool, owner, epoch) })
 
-		client, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
+		client, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 			Store: store, TaskClass: "engine.website", TaskClasses: []string{"engine.website", "worker.prerender"},
 			InstanceID: owner, ConfigEpoch: epoch, MaxAttempts: 3, Retention: time.Hour,
 		})
@@ -107,7 +107,7 @@ func TestDisposableOwnerScopedTaskResult(t *testing.T) {
 		}
 
 		t.Run("foreign engine cannot read", func(t *testing.T) {
-			foreign, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
+			foreign, err := appcoord.NewWorkflowClient(appcoord.WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 				Store: store, TaskClass: "engine.content", TaskClasses: []string{"engine.website", "worker.prerender", "engine.content"},
 				InstanceID: owner, ConfigEpoch: epoch,
 				MaxAttempts: 3, Retention: time.Hour,

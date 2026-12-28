@@ -72,7 +72,7 @@ func (s *taskResultStore) GetTaskResult(ctx context.Context, ownerClassID string
 
 func taskResultClient(t *testing.T, store *taskResultStore, engineID string, owner uuid.UUID, epoch int64) *WorkflowClient {
 	t.Helper()
-	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: engineID, TaskClasses: []string{engineID},
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: engineID, TaskClasses: []string{engineID},
 		InstanceID: owner, ConfigEpoch: epoch, MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {
 		t.Fatal(err)

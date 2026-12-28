@@ -25,8 +25,9 @@ func GetCoordinatorWorkflowStatus(ctx context.Context, pool sqldb.Pool, class st
 	}
 	var status coordination.WorkflowStatus
 	var cancelled bool
-	err = tx.QueryRow(ctx, `SELECT workflow_id,state,updated_at,cancel_requested FROM coordination.workflows
-        WHERE owner_class_id=$1 AND workflow_id=$2`, class, id).Scan(&status.ID, &status.State, &status.UpdatedAt, &cancelled)
+	var reason *string
+	err = tx.QueryRow(ctx, `SELECT workflow_id,state,updated_at,cancel_requested,termination_reason FROM coordination.workflows
+        WHERE owner_class_id=$1 AND workflow_id=$2`, class, id).Scan(&status.ID, &status.State, &status.UpdatedAt, &cancelled, &reason)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return coordination.WorkflowStatus{}, ErrTaskMissing
 	}
@@ -50,6 +51,10 @@ func GetCoordinatorWorkflowStatus(ctx context.Context, pool sqldb.Pool, class st
 	switch {
 	case mainPending > 0:
 		status.Outcome = "pending"
+	case reason != nil && *reason == "expired":
+		status.Outcome = "expired"
+	case reason != nil && *reason == "superseded":
+		status.Outcome = "superseded"
 	case cancelled:
 		status.Outcome = "cancelled"
 	case mainFailed > 0:

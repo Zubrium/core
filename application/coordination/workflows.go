@@ -17,10 +17,12 @@ type WorkflowStore = corecoord.WorkflowRepository
 type TaskResultStore = corecoord.TaskResultRepository
 
 type WorkflowStartRequest struct {
-	OperationID     string
-	ContractVersion int
-	IdempotencyKey  string
-	Payload         json.RawMessage
+	FreshnessKey     string
+	FreshnessVersion int64
+	OperationID      string
+	ContractVersion  int
+	IdempotencyKey   string
+	Payload          json.RawMessage
 	// AvailableAt delays the root operation until this UTC instant. Zero starts immediately.
 	AvailableAt time.Time
 }
@@ -76,11 +78,12 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 
 func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest) (WorkflowReceipt, error) {
 	if c == nil || isNilInterface(c.store) || ctx == nil || request.ContractVersion < 1 || request.ContractVersion > 1<<16 ||
-		!operationIDPattern.MatchString(request.OperationID) || !validCoordinatorIdempotencyKey(request.IdempotencyKey) ||
+		!operationIDPattern.MatchString(request.OperationID) || (c.admission.Freshness.Mode == corecoord.Deduplicate && request.IdempotencyKey != "") ||
+		(c.admission.Freshness.Mode != corecoord.Deduplicate && !validCoordinatorIdempotencyKey(request.IdempotencyKey)) ||
 		!validWorkflowPayload(request.Payload) || !corecoord.ValidScheduleTime(request.AvailableAt) {
 		return WorkflowReceipt{}, ErrInvalid
 	}
-	if !c.admission.Valid(request.AvailableAt) {
+	if !c.admission.Valid(request.AvailableAt) || !corecoord.ValidFreshnessRequest(c.admission.Freshness, request.FreshnessKey, request.FreshnessVersion) {
 		return WorkflowReceipt{}, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -94,9 +97,12 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
-	inputHash := corecoord.WorkflowInputHash(request.OperationID, request.ContractVersion, request.Payload, request.AvailableAt)
+	inputHash := corecoord.WorkflowFreshnessHash(request.OperationID, request.ContractVersion, request.Payload, request.AvailableAt, request.FreshnessKey, request.FreshnessVersion)
+	if c.admission.Freshness.Mode == corecoord.Deduplicate {
+		request.IdempotencyKey = corecoord.DeduplicatedRequestKey(inputHash)
+	}
 	workflow, created, err := c.store.StartWorkflow(ctx, corecoord.WorkflowRequest{
-		Admission: c.admission, ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
+		Admission: c.admission, FreshnessKey: request.FreshnessKey, FreshnessVersion: request.FreshnessVersion, ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
 		InputHash: inputHash[:], ConfigEpoch: c.configEpoch, Retention: c.retention,
 		Root: corecoord.TaskRequest{ID: rootID, WorkflowID: workflowID, Kind: corecoord.TaskKindOperation,
 			Operation: &corecoord.OperationRef{ClassID: c.taskClass, ID: request.OperationID,

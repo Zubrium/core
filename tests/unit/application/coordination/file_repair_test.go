@@ -36,7 +36,7 @@ func (s *repairWorkflowStore) RetryTask(context.Context, uuid.UUID, uuid.UUID, u
 func TestFileRepairSchedulingGenerationAndCooling(t *testing.T) {
 	id := uuid.NewString()
 	store := &repairWorkflowStore{workflow: corecoord.Workflow{ID: uuid.New(), RootTaskID: uuid.New(), OwnerClassID: FileRepairTaskClass, State: "failed", UpdatedAt: time.Now()}}
-	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: FileRepairTaskClass, TaskClasses: []string{FileRepairTaskClass}, InstanceID: uuid.New(), ConfigEpoch: 1, MaxAttempts: 3, Retention: time.Hour})
+	client, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: FileRepairTaskClass, TaskClasses: []string{FileRepairTaskClass}, InstanceID: uuid.New(), ConfigEpoch: 1, MaxAttempts: 3, Retention: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

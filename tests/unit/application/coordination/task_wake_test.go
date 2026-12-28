@@ -34,7 +34,7 @@ func TestWorkflowCommitWakesOnlyItsLocalClass(t *testing.T) {
 	store := &serviceStore{}
 	config := serviceTestConfig(store)
 	config.TaskClasses = append(config.TaskClasses, "other.example")
-	config.Admissions = admissioncoord.UniformAdmission(config.TaskClasses, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000})
+	config.Admissions = admissioncoord.UniformAdmission(config.TaskClasses, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000})
 	otherPool := config.Pools[0]
 	otherPool.ClassID = "other.example"
 	config.Pools = append(config.Pools, otherPool)

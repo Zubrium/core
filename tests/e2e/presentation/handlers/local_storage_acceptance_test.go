@@ -257,7 +257,7 @@ func TestSQLiteFilesystemRuntimeCoordinatorAcceptance(t *testing.T) {
 		Fingerprint: strings.Repeat("d", 64), InstanceLease: 6 * time.Second, HeartbeatInterval: time.Second,
 		RetryBase: time.Second, RetryMaximum: 5 * time.Second, MaxAttempts: 2, MaxWorkflowTasks: 10,
 		MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second,
-		TaskClasses: []string{"engine.local"}, Admissions: admissioncoord.UniformAdmission([]string{"engine.local"}, admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Mode: admissioncoord.AllowQueued, MaxPending: 10000},
+		TaskClasses: []string{"engine.local"}, Admissions: admissioncoord.UniformAdmission([]string{"engine.local"}, admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}), CoreAdmission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000},
 		Pools: []TaskPoolConfig{{ClassID: "engine.local", Enabled: true, Concurrency: 1, LeaseDuration: 4 * time.Second,
 			TaskTimeout: 2 * time.Second, PollInterval: 10 * time.Millisecond,
 			Executor: OperationExecutorFunc(func(context.Context, Task) (TaskOutcome, error) {
