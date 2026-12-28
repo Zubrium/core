@@ -68,3 +68,35 @@ func TestShardCLIPools(t *testing.T) {
 		t.Fatalf("output %s err %v", out.String(), err)
 	}
 }
+
+func TestBalancingCommands(t *testing.T) {
+	t.Setenv("CORE_SHARDS_TEST_TOKEN", "local-fixture")
+	for _, tc := range []struct{ command, path, body string }{
+		{"resources", "resources", ""}, {"balancing", "balancing", ""},
+		{"pause", "balancing", `{"enabled":false}`}, {"resume", "balancing", `{"enabled":true}`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				method := http.MethodGet
+				if tc.body != "" {
+					method = http.MethodPost
+				}
+				var body bytes.Buffer
+				_, err := body.ReadFrom(r.Body)
+				if err != nil || r.Method != method || r.URL.Path != "/core/sharding/"+tc.path || body.String() != tc.body {
+					t.Errorf("%s %s %s %v", r.Method, r.URL.Path, body.String(), err)
+				}
+				_, _ = w.Write([]byte("{}"))
+			}))
+			defer server.Close()
+			args := []string{"--endpoint", server.URL, "--credential-env", "CORE_SHARDS_TEST_TOKEN", "--timeout", "3s", "--allow-insecure-loopback", tc.command}
+			var out bytes.Buffer
+			if err := run(args, &out); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(append(args, "extra"), &out); err == nil {
+				t.Fatal("extra argument accepted")
+			}
+		})
+	}
+}

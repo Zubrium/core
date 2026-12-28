@@ -93,7 +93,7 @@ func (c shardingCapability) CoordinatorPools(ctx context.Context, s Session) ([]
 	for _, pool := range poolHealth {
 		item := CoordinatorPoolStatus{ClassID: pool.ClassID, Healthy: pool.Healthy}
 		if pool.Failure != nil {
-			item.Failure = pool.Failure.Error()
+			item.Failure = "pool_unavailable"
 		}
 		result = append(result, item)
 	}

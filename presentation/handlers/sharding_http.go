@@ -24,7 +24,7 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 		}
 		auth := req.Header.Values("Authorization")
-		if len(auth) != 1 || req.Header.Get("Cookie") != "" || !strings.HasPrefix(auth[0], "Bearer ") || len(auth[0]) <= 7 || strings.ContainsAny(auth[0][7:], " \t\r\n") {
+		if len(auth) != 1 || len(req.Header.Values("Cookie")) != 0 || !strings.HasPrefix(auth[0], "Bearer ") || len(auth[0]) <= 7 || strings.ContainsAny(auth[0][7:], " \t\r\n") {
 			fail(http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -35,6 +35,32 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 		}
 		var result any
 		switch {
+		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/resources":
+			result, err = r.ResourceStatus(req.Context(), session)
+		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/balancing":
+			var enabled bool
+			enabled, err = r.Sharding().Balancing(req.Context(), session)
+			result = map[string]bool{"enabled": enabled}
+		case req.Method == http.MethodPost && req.URL.Path == "/core/sharding/balancing":
+			if req.Header.Get("Content-Type") != "application/json" {
+				fail(http.StatusUnsupportedMediaType, "content_type")
+				return
+			}
+			decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024))
+			var enabled *bool
+			open, e := decoder.Token()
+			key, keyErr := decoder.Token()
+			if e != nil || keyErr != nil || open != json.Delim('{') || key != "enabled" || decoder.Decode(&enabled) != nil || enabled == nil || decoder.More() {
+				fail(http.StatusBadRequest, "invalid_request")
+				return
+			}
+			closeToken, e := decoder.Token()
+			if e != nil || closeToken != json.Delim('}') || decoder.Decode(new(any)) != io.EOF {
+				fail(http.StatusBadRequest, "invalid_request")
+				return
+			}
+			err = r.Sharding().SetBalancing(req.Context(), session, *enabled)
+			result = map[string]bool{"enabled": *enabled}
 		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/audit":
 			q := req.URL.Query()
 			limit, e := strconv.Atoi(q.Get("limit"))
@@ -99,7 +125,12 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 				fail(http.StatusBadRequest, "invalid_request")
 				return
 			}
-			result, err = r.Sharding().StartMigration(req.Context(), session, body)
+			var receipt WorkflowReceipt
+			receipt, err = r.Sharding().StartMigration(req.Context(), session, body)
+			result = struct {
+				WorkflowReceipt
+				MigrationID string `json:"migration_id"`
+			}{receipt, MigrationID(body)}
 		default:
 			fail(http.StatusNotFound, "not_found")
 			return
@@ -108,7 +139,9 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 			switch {
 			case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized):
 				fail(http.StatusForbidden, "operation_denied")
-			case errors.Is(err, ErrCoordinatorInvalid), errors.Is(err, topology.ErrMigrationState):
+			case errors.Is(err, ErrCoordinatorConflict), errors.Is(err, topology.ErrMigrationState), errors.Is(err, topology.ErrPlacementProof):
+				fail(http.StatusConflict, "conflict")
+			case errors.Is(err, ErrCoordinatorInvalid):
 				fail(http.StatusBadRequest, "invalid_request")
 			case errors.Is(err, topology.ErrStaleMap):
 				fail(http.StatusConflict, "stale_placement")

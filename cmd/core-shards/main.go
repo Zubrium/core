@@ -71,14 +71,21 @@ func run(args []string, out io.Writer) error {
 			query.Set("id", *id)
 		}
 		path, method = "/core/sharding/audit", http.MethodGet
-	case "shards":
-		if err = sub.Parse(flags.Args()[1:]); err != nil {
-			return err
+	case "shards", "resources", "balancing", "pools", "pause", "resume":
+		if flags.NArg() != 1 {
+			return fmt.Errorf("%s takes no arguments", command)
 		}
-		if sub.NArg() != 0 {
-			return errors.New("shards takes no arguments")
+		method, path = http.MethodGet, "/core/sharding/"+command
+		switch command {
+		case "pools":
+			path = "/core/sharding/coordinator-pools"
+		case "pause", "resume":
+			path, method = "/core/sharding/balancing", http.MethodPost
+			body, err = json.Marshal(map[string]bool{"enabled": command == "resume"})
+			if err != nil {
+				return err
+			}
 		}
-		path, method = "/core/sharding/shards", http.MethodGet
 	case "register", "drain", "detach":
 		id := sub.String("id", "", "prepared shard ID")
 		if err = sub.Parse(flags.Args()[1:]); err != nil {
@@ -92,14 +99,6 @@ func run(args []string, out io.Writer) error {
 			return err
 		}
 		path, method = "/core/sharding/shards", http.MethodPost
-	case "pools":
-		if err = sub.Parse(flags.Args()[1:]); err != nil {
-			return err
-		}
-		if sub.NArg() != 0 {
-			return errors.New("pools takes no arguments")
-		}
-		path, method = "/core/sharding/coordinator-pools", http.MethodGet
 	case "placement":
 		module := sub.String("module", "", "module ID")
 		ns := sub.String("namespace", "", "namespace")
@@ -145,7 +144,7 @@ func run(args []string, out io.Writer) error {
 		path = "/core/sharding/migrations"
 		method = http.MethodPost
 	default:
-		return errors.New("command must be audit, shards, register, drain, detach, placement, status, migrate or pools")
+		return errors.New("command must be audit, shards, register, drain, detach, placement, status, migrate, resources, balancing, pause, resume or pools")
 	}
 	base.Path = path
 	base.RawQuery = query.Encode()

@@ -391,11 +391,31 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "session=x", 401)
 	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "", 200)
 	checkHTTP(http.MethodPost, "/core/sharding/migrations", `{"unknown":true}`, secret, "", 400)
+	const balancePath = "/core/sharding/balancing"
+	id, reader, e := runtime.IdentityAdmin().CreatePrincipal(ctx, session, "balance observer", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	checkHTTP(http.MethodGet, balancePath, "", reader, "", 403)
+	if e = runtime.IdentityAdmin().SetGroupAccess(ctx, session, id, groups.Balancing, access.LevelRead); e != nil {
+		t.Fatal(e)
+	}
+	checkHTTP(http.MethodGet, balancePath, "", reader, "", 200)
+	checkHTTP(http.MethodPost, balancePath, `{"enabled":false}`, reader, "", 403)
+	checkHTTP(http.MethodGet, "/core/sharding/resources", "", reader, "", 403)
+	checkHTTP(http.MethodGet, "/core/sharding/resources", "", secret, "", 200)
+	for _, bad := range []string{`{}`, `{"enabled":null}`, `{"enabled":false,"enabled":true}`, `{"enabled":false}{}`, `{"enabled":"false"}`} {
+		checkHTTP(http.MethodPost, balancePath, bad, secret, "", 400)
+	}
+	if enabled, e := runtime.Sharding().Balancing(ctx, session); e != nil || !enabled {
+		t.Fatalf("invalid request changed state %v", e)
+	}
+	checkHTTP(http.MethodPost, balancePath, `{"enabled":false}`, secret, "", 200)
 	request := MigrationRequest{Module: module, Namespace: "records", Partition: 0, Generation: 1, Source: "system", Target: "second", IdempotencyKey: "migration-acceptance"}
 	if _, err = runtime.Sharding().StartMigration(ctx, Session{}, request); err == nil {
 		t.Fatal("unauthenticated migration")
 	}
-	for _, enabled := range []bool{false, false, true} {
+	for _, enabled := range []bool{false, false} {
 		if err := runtime.Sharding().SetBalancing(ctx, session, enabled); err != nil {
 			t.Fatal(err)
 		}
@@ -444,6 +464,41 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 			t.Fatalf("read moved %v", err)
 		}
 	}
+	audit, e := runtime.Sharding().ShardAudit(ctx, session, nil, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	actions := map[string]int{}
+	for _, event := range audit {
+		actions[event.Action]++
+	}
+	if actions["balance_pause"] != 1 || actions["migrate"] != 1 {
+		t.Fatalf("unexpected audit %v", actions)
+	}
+	if e = runtime.Close(); e != nil {
+		t.Fatal(e)
+	}
+	cfg.Sharding.Assignments[0].Initialize = false
+	cfg.Sharding.Assignments[0].InitialOwners = nil
+	restarted, _, e := startTestRuntime(ctx, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer restarted.Close()
+	current, e := restarted.authenticate(ctx, secret)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if enabled, e := restarted.Sharding().Balancing(ctx, current); e != nil || enabled {
+		t.Fatalf("pause lost after restart %v", e)
+	}
+	if e = restarted.Sharding().SetBalancing(ctx, current, true); e != nil {
+		t.Fatal(e)
+	}
+	if enabled, e := restarted.Sharding().Balancing(ctx, current); e != nil || !enabled {
+		t.Fatalf("resume failed %v", e)
+	}
+
 }
 
 func TestSQLiteAutomaticBalanceMigratesPartition(t *testing.T) {
