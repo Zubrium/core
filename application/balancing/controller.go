@@ -39,6 +39,8 @@ type Controller struct {
 	Measurements Measurements
 	Catalog      topology.Catalog
 	Submitter    Submitter
+	// Now is required and must be concurrency-safe; it is read after I/O.
+	Now func() time.Time
 }
 
 // AutomaticID coalesces proposals within a measurement window. A later
@@ -56,9 +58,12 @@ func AutomaticID(now time.Time, scope Scope, p Proposal) string {
 // ShouldCancel re-evaluates an automatic move before the source is fenced.
 // Measurement errors defer the decision. An unavailable or no longer useful
 // proposal is safe to cancel while the original owner is still authoritative.
-func (c Controller) ShouldCancel(ctx context.Context, now time.Time, scope Scope, m topology.Migration) (bool, error) {
-	if ctx == nil || c.Measurements == nil || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
+func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Migration) (bool, error) {
+	if ctx == nil || c.Measurements == nil || c.Now == nil || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
 		return false, ErrMeasurements
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	snapshot, err := c.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
 	if err != nil {
@@ -69,9 +74,20 @@ func (c Controller) ShouldCancel(ctx context.Context, now time.Time, scope Scope
 			return false, ErrMeasurements
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	now := c.Now()
 	p, err := Plan(now, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
 	if err != nil {
 		return false, err
+	}
+	checked := c.Now()
+	if checked.Before(now) {
+		return false, ErrMeasurements
+	}
+	if p != nil && !checked.Before(p.ValidUntil) {
+		return true, nil
 	}
 	return p == nil || p.Partition != m.Partition || p.Generation != m.Generation || p.Source != m.Source || p.Target != m.Target, nil
 }
@@ -79,8 +95,8 @@ func (c Controller) ShouldCancel(ctx context.Context, now time.Time, scope Scope
 // Tick proposes at most one move. Placement is rechecked against the
 // authoritative catalog immediately before submission. The migration workflow
 // must still fence and compare the generation when it executes.
-func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topology.Migration, error) {
-	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Submitter == nil || scope.Module == "" || scope.Namespace == "" {
+func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration, error) {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Submitter == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" {
 		return nil, ErrMeasurements
 	}
 	if err := ctx.Err(); err != nil {
@@ -95,6 +111,10 @@ func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topo
 			return nil, ErrMeasurements
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	now := c.Now()
 	proposal, err := Plan(now, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
 	if err != nil || proposal == nil {
 		return nil, err
@@ -103,6 +123,20 @@ func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topo
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Catalog I/O may outlive the observation window. Re-evaluate the exact
+	// snapshot at the later time before authorizing a durable migration.
+	later := c.Now()
+	if later.Before(now) {
+		return nil, ErrMeasurements
+	}
+	proposal, err = Plan(later, scope.Policy, snapshot.Shards, snapshot.Samples, snapshot.Partitions)
+	if err != nil || proposal == nil {
+		return nil, err
+	}
+	now = later
 	if !placement.Valid() || placement.Generation != proposal.Generation || uint64(proposal.Partition) >= uint64(len(placement.Owners)) || placement.Owners[proposal.Partition] != proposal.Source {
 		return nil, topology.ErrStaleMap
 	}
@@ -114,7 +148,18 @@ func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topo
 	if !m.Valid() {
 		return nil, ErrMeasurements
 	}
-	if err := c.Submitter.SubmitMigration(ctx, m); err != nil {
+	checked := c.Now()
+	if checked.Before(now) {
+		return nil, ErrMeasurements
+	}
+	if !checked.Before(proposal.ValidUntil) {
+		return nil, nil
+	}
+	// The durable submission shares the measurement-window deadline. A
+	// timeout or uncertain commit remains an error; it is never retried here.
+	submitCtx, cancel := context.WithDeadline(ctx, proposal.ValidUntil)
+	defer cancel()
+	if err := c.Submitter.SubmitMigration(submitCtx, m); err != nil {
 		return nil, err
 	}
 	return &m, nil
@@ -124,7 +169,7 @@ func (c Controller) Tick(ctx context.Context, now time.Time, scope Scope) (*topo
 // independent scopes from being considered. The caller owns cancellation and
 // receives errors through report; no work is detached after Run returns.
 func (c Controller) Run(ctx context.Context, interval time.Duration, scopes []Scope, report func(error)) error {
-	if ctx == nil || interval <= 0 || len(scopes) == 0 || report == nil {
+	if ctx == nil || c.Now == nil || interval <= 0 || len(scopes) == 0 || report == nil {
 		return ErrMeasurements
 	}
 	ticker := time.NewTicker(interval)
@@ -133,9 +178,9 @@ func (c Controller) Run(ctx context.Context, interval time.Duration, scopes []Sc
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case now := <-ticker.C:
+		case <-ticker.C:
 			for _, scope := range scopes {
-				if _, err := c.Tick(ctx, now, scope); err != nil && !errors.Is(err, context.Canceled) {
+				if _, err := c.Tick(ctx, scope); err != nil && !errors.Is(err, context.Canceled) {
 					report(fmt.Errorf("balance %s/%s: %w", scope.Module, scope.Namespace, err))
 				}
 				if ctx.Err() != nil {

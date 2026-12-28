@@ -61,6 +61,8 @@ type Proposal struct {
 	Generation     int64
 	Source, Target string
 	Before, After  float64
+	// ValidUntil is the earliest expiry of the samples used by the proposal.
+	ValidUntil time.Time
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
@@ -111,6 +113,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 		return nil, nil
 	}
 	var times []time.Time
+	var validUntil time.Time
 	windows := make(map[string][]Sample, len(byID))
 	for id := range byID {
 		h := history[id]
@@ -122,6 +125,10 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 		// Every sample used to establish sustained pressure must be fresh.
 		if now.Sub(h[0].At) > cfg.MaxSampleAge {
 			return nil, nil
+		}
+		expiry := h[0].At.Add(cfg.MaxSampleAge)
+		if validUntil.IsZero() || expiry.Before(validUntil) {
+			validUntil = expiry
 		}
 		for i := 1; i < len(h); i++ {
 			if !h[i].At.After(h[i-1].At) {
@@ -240,7 +247,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 			if before-after < cfg.MinImprovement {
 				continue
 			}
-			candidate := Proposal{p.Namespace, p.ID, p.Generation, src.ID, dst.ID, before, after}
+			candidate := Proposal{Namespace: p.Namespace, Partition: p.ID, Generation: p.Generation, Source: src.ID, Target: dst.ID, Before: before, After: after, ValidUntil: validUntil}
 			if best == nil || after < best.After || after == best.After && (candidate.Namespace < best.Namespace ||
 				candidate.Namespace == best.Namespace && (candidate.Partition < best.Partition || candidate.Partition == best.Partition && candidate.Target < best.Target)) {
 				best = &candidate

@@ -18,7 +18,7 @@ func (r *Runtime) shouldCancelAutomatic(ctx context.Context, m topology.Migratio
 	}
 	for _, scope := range r.autoBalance.Scopes {
 		if scope.Module == m.Module && scope.Namespace == m.Namespace {
-			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements}).ShouldCancel(ctx, time.Now(), scope, m)
+			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements, Now: time.Now}).ShouldCancel(ctx, scope, m)
 			if err != nil && ctx.Err() == nil {
 				r.report(err)
 				// Stop copying while measurements are unavailable. Cancellation
@@ -66,7 +66,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 	}
 	cfg := *r.autoBalance
 	scopes := append([]balancing.Scope(nil), cfg.Scopes...)
-	controller := balancing.Controller{Measurements: cfg.Measurements,
+	controller := balancing.Controller{Measurements: cfg.Measurements, Now: time.Now,
 		Catalog: repositories.PlacementCatalog{Pool: r.database}, Submitter: balanceSubmitter{runtime: r, client: client}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -79,7 +79,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 			select {
 			case <-ctx.Done():
 				return
-			case now := <-ticker.C:
+			case <-ticker.C:
 				if r.shardManager == nil {
 					continue
 				}
@@ -95,7 +95,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 				}
 				provisioned := false
 				for _, scope := range scopes {
-					move, err := controller.Tick(ctx, now, scope)
+					move, err := controller.Tick(ctx, scope)
 					if err != nil {
 						if !errors.Is(err, context.Canceled) {
 							r.report(err)

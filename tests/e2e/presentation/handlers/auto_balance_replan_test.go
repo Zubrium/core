@@ -57,7 +57,7 @@ func (m *replanMeasurements) Snapshot(ctx context.Context, module, namespace str
 	if m.unavailable.Load() {
 		return balancing.Snapshot{}, errors.New("test measurements unavailable")
 	}
-	at := time.Now().Add(-500 * time.Millisecond)
+	at := time.Now()
 	source, target := balancing.Shard{ID: "system"}, balancing.Shard{ID: "second"}
 	var a, b, d balancing.Vector
 	for i := range source.Capacity {
