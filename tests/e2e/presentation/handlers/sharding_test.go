@@ -380,7 +380,7 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 		}
 	}
 	if err = runtime.startCoordinator(ctx, config.CoordinatorRuntimeConfig{CoreAdmission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Fingerprint: strings.Repeat("d", 64), InstanceLease: 9 * time.Second, HeartbeatInterval: time.Second,
-		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 100, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
+		RetryBase: 20 * time.Millisecond, RetryMaximum: time.Second, MaxAttempts: 5, MaxWorkflowTasks: 2, MaxChildrenPerTask: 2, WorkflowRetention: time.Hour, ShutdownTimeout: 5 * time.Second}); err != nil {
 		t.Fatal(err)
 	}
 	if err = runtime.activateCoordinator(ctx); err != nil {
@@ -450,33 +450,34 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 	if err != nil || again.Created || again.WorkflowID != receipt.WorkflowID {
 		t.Fatalf("retry %+v %v", again, err)
 	}
+	client, e := runtime.newWorkflowClient("core.partition")
+	if e != nil {
+		t.Fatal(e)
+	}
 	for {
 		placement, e := runtime.Sharding().Placement(ctx, session, module, "records")
 		if e != nil {
 			t.Fatal(e)
 		}
-		if placement.Generation == 2 {
-			// Wait for the durable cleanup to finish as well.
-			client, e := runtime.newWorkflowClient("core.partition")
-			if e != nil {
-				t.Fatal(e)
-			}
-			workflow, e := client.Get(ctx, receipt.WorkflowID)
-			if e != nil {
-				t.Fatal(e)
-			}
-			if workflow.State == "succeeded" {
-				break
-			}
-			if workflow.State == "failed" {
-				t.Fatalf("workflow failed %+v", workflow)
-			}
+		workflow, e := client.Get(ctx, receipt.WorkflowID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if workflow.State == "failed" {
+			t.Fatalf("workflow failed %+v", workflow)
+		}
+		if placement.Generation == 2 && workflow.State == "succeeded" {
+			break
 		}
 		select {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+	var taskCount int
+	if e = runtime.database.QueryRow(ctx, `SELECT count(*) FROM coordination.tasks WHERE workflow_id=$1`, receipt.WorkflowID).Scan(&taskCount); e != nil || taskCount != 1 {
+		t.Fatalf("migration task count=%d error=%v", taskCount, e)
 	}
 	for _, k := range keys {
 		if _, err = store.Get(ctx, k); err != nil {

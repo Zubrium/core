@@ -13,3 +13,10 @@ migration cancelled. Disposable SQLite paths were created under `t.TempDir` and
 removed by the Go test harness.
 
 Command `GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestSQLiteMigrationContinuesBeyondWorkflowTaskLimit$'` passed locally. PostgreSQL and MariaDB cases are configured in CI and are pending fresh results.
+
+The first implementation passed the repository-level test but was rejected by
+the actual worker's result validator. `TestSQLiteShardMigrationCoordinatorAcceptance`
+reproduced that failure. After aligning worker and repository validation, the
+same test passed with `GOFLAGS=-race` and a workflow task limit of two.
+`TestPartitionContinuationValidation` covers the reserved operation and rejects
+invalid payload combinations and unrelated tasks.

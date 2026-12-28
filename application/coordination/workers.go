@@ -261,7 +261,7 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 		p.fail(ctx, task, failure)
 		return
 	}
-	if !validTaskOutcome(result, p.cfg.MaxChildrenPerTask) {
+	if !validTaskOutcomeForTask(task, result, p.cfg.MaxChildrenPerTask) {
 		p.fail(ctx, task, NewTaskFailure("invalid_task_result", false))
 		return
 	}
@@ -274,8 +274,12 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 	if err == nil && p.changes != nil {
 		p.changes.notify()
 	}
-	if errors.Is(err, corecoord.ErrLimit) || errors.Is(err, corecoord.ErrInvalid) {
+	if errors.Is(err, corecoord.ErrLimit) {
 		p.fail(ctx, task, NewTaskFailure("workflow_limit_exceeded", false))
+		return
+	}
+	if errors.Is(err, corecoord.ErrInvalid) {
+		p.fail(ctx, task, NewTaskFailure("invalid_task_result", false))
 		return
 	}
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
@@ -433,7 +437,21 @@ func retryDelay(cfg TaskExecutorConfig, taskID uuid.UUID, attempt int) time.Dura
 	return min(delay, cfg.RetryMaximum)
 }
 
+func validTaskOutcomeForTask(task Task, outcome corecoord.TaskOutcome, maxChildren int) bool {
+	if !validTaskOutcome(outcome, maxChildren) {
+		return false
+	}
+	if !outcome.Continue {
+		return true
+	}
+	return task.Kind == corecoord.TaskKindOperation && task.Operation != nil && !task.Cleanup &&
+		task.Operation.ClassID == corecoord.PartitionTaskClass && task.Operation.ID == corecoord.PartitionOperation && task.Operation.Version == 1
+}
+
 func validTaskOutcome(outcome corecoord.TaskOutcome, maxChildren int) bool {
+	if outcome.Continue {
+		return maxChildren >= 0 && len(outcome.Result) == 0 && len(outcome.Children) == 0
+	}
 	result := outcome.Result
 	if len(result) == 0 || len(result) > MaxTaskResultBytes || !utf8.Valid(result) || !json.Valid(result) {
 		return false
