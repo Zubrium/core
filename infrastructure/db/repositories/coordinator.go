@@ -177,10 +177,8 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	// Serialize only this class, before the first consistent read. The insert
 	// and update also cover a class first seen by concurrent processes.
-	if _, err = tx.Exec(ctx, `INSERT INTO coordination.admission_locks(class_id) VALUES($1) ON CONFLICT(class_id) DO NOTHING`, request.OwnerClassID); err != nil {
-		return coordination.Workflow{}, false, err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE coordination.admission_locks SET class_id=class_id WHERE class_id=$1`, request.OwnerClassID); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO coordination.admission_locks(class_id) VALUES($1)
+		ON CONFLICT(class_id) DO UPDATE SET class_id=excluded.class_id`, request.OwnerClassID); err != nil {
 		return coordination.Workflow{}, false, err
 	}
 	if err := verifyCoordinatorInstance(ctx, tx, request.Owner, request.ConfigEpoch); err != nil {
@@ -690,9 +688,13 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 	if err := verifyCoordinatorInstance(ctx, tx, owner, epoch); err != nil {
 		return err
 	}
-	var workflowID uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT t.workflow_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
-		WHERE t.task_id=$1 AND w.state IN ('queued','running') FOR UPDATE OF w`, taskID).Scan(&workflowID)
+	var workflowID, rootID uuid.UUID
+	var cancelled bool
+	var taskCount int
+	err = tx.QueryRow(ctx, `SELECT t.workflow_id,w.root_task_id,w.cancel_requested,
+		(SELECT count(*) FROM coordination.tasks all_tasks WHERE all_tasks.workflow_id=w.workflow_id)
+		FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id)
+		WHERE t.task_id=$1 AND w.state IN ('queued','running') FOR UPDATE OF w`, taskID).Scan(&workflowID, &rootID, &cancelled, &taskCount)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return ErrTaskNotOwned
 	}
@@ -712,10 +714,6 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 	if tag.RowsAffected() != 1 {
 		return ErrTaskNotOwned
 	}
-	var cancelled bool
-	if err = tx.QueryRow(ctx, `SELECT cancel_requested FROM coordination.workflows WHERE workflow_id=$1`, workflowID).Scan(&cancelled); err != nil {
-		return err
-	}
 	if cancelled {
 		for _, child := range outcome.Children {
 			if !child.Cleanup {
@@ -723,12 +721,21 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 			}
 		}
 	}
-	var taskCount int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM coordination.tasks WHERE workflow_id=$1`, workflowID).Scan(&taskCount); err != nil {
-		return err
-	}
 	if taskCount+len(outcome.Children) > maxWorkflowTasks {
 		return ErrCoordinatorLimit
+	}
+	// The root is the only task and emits no children. The workflow lock
+	// excludes concurrent graph changes, so no dependency settlement is needed.
+	if taskCount == 1 && rootID == taskID && len(outcome.Children) == 0 {
+		_, err = tx.Exec(ctx, `UPDATE coordination.workflows SET
+			state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'succeeded' END,
+			result=(SELECT result FROM coordination.tasks WHERE task_id=$2),
+			expires_at=clock_timestamp()+($3::bigint*interval '1 microsecond'),updated_at=clock_timestamp()
+			WHERE workflow_id=$1 AND state IN ('queued','running')`, workflowID, taskID, workflowRetention.Microseconds())
+		if err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	if err := insertCoordinatorChildren(ctx, tx, workflowID, taskID, epoch, outcome.Children); err != nil {
 		return err
