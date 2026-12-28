@@ -78,8 +78,44 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 	r.balanceCancel, r.balanceDone = cancel, done
 	go func() {
 		defer close(done)
-		if err := controller.Run(ctx, cfg.Interval, scopes, r.report); err != nil && !errors.Is(err, context.Canceled) {
-			r.report(err)
+		ticker := time.NewTicker(cfg.Interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				provisioned := false
+				for _, scope := range scopes {
+					move, err := controller.Tick(ctx, now, scope)
+					if err != nil {
+						if !errors.Is(err, context.Canceled) {
+							r.report(err)
+						}
+						continue
+					}
+					if move != nil || !r.autoSQLite || provisioned || r.shardManager == nil {
+						continue
+					}
+					snapshot, err := cfg.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
+					if err != nil {
+						r.report(err)
+						continue
+					}
+					needed, err := balancing.NeedsSQLiteCapacity(time.Now(), scope.Policy, snapshot.Shards, snapshot.Samples)
+					if err != nil {
+						r.report(err)
+						continue
+					}
+					if needed {
+						_, err = r.shardManager.ProvisionSQLite(ctx)
+						if err != nil {
+							r.report(err)
+						}
+						provisioned = true
+					}
+				}
+			}
 		}
 	}()
 	return nil

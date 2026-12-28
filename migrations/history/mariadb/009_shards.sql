@@ -12,7 +12,8 @@ CREATE TABLE coordination_shard_audit (
   at_us bigint NOT NULL
 );
 CREATE TABLE coordination_shard_identity (
-  singleton boolean PRIMARY KEY CONSTRAINT shard_identity_singleton CHECK (singleton=1),
+  singleton boolean PRIMARY KEY,
   shard_id varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-  identity char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
+  identity char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  CONSTRAINT shard_identity_singleton CHECK (singleton=1)
 );

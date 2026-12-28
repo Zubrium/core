@@ -44,6 +44,7 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 	}
 	if cfg.Sharding != nil && cfg.ExecutionProfile.RunsMaintenance() {
 		r.autoBalance = cfg.Sharding.AutoBalance
+		r.autoSQLite = cfg.Sharding.Dynamic != nil && cfg.Sharding.Dynamic.AutoSQLite != nil
 	}
 	if r.shardManager != nil && cfg.Sharding != nil && cfg.Sharding.Dynamic != nil {
 		r.shardSyncDone = make(chan struct{})

@@ -4,6 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
+	"golang.org/x/sys/unix"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Zubrium/core/v3/application/readrouting"
@@ -77,7 +83,19 @@ func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepa
 }
 
 func (m *ShardManager) resolve(ctx context.Context, id, identity string) (config.ShardConfig, error) {
-	if m.cfg.Sharding.Dynamic == nil || !topology.ValidShardID(id) {
+	if d := m.cfg.Sharding.Dynamic; d != nil && d.AutoSQLite != nil && strings.HasPrefix(id, "autosqlite-") {
+		slot, err := strconv.Atoi(strings.TrimPrefix(id, "autosqlite-"))
+		if err != nil || slot < 1 || slot > d.AutoSQLite.MaxShards || id != fmt.Sprintf("autosqlite-%04d", slot) {
+			return config.ShardConfig{}, topology.ErrPlacementProof
+		}
+		shard := config.ShardConfig{ID: id, Database: m.cfg.Database}
+		shard.Database.SQLitePath = filepath.Join(d.AutoSQLite.Directory, id+".db")
+		if identity != "" && placementIdentity(shard.Database) != identity {
+			return config.ShardConfig{}, topology.ErrPlacementProof
+		}
+		return shard, nil
+	}
+	if m.cfg.Sharding.Dynamic == nil || m.cfg.Sharding.Dynamic.Resolver == nil || !topology.ValidShardID(id) {
 		return config.ShardConfig{}, topology.ErrPlacementProof
 	}
 	shard, err := m.cfg.Sharding.Dynamic.Resolver.ResolveShard(ctx, id)
@@ -155,6 +173,15 @@ func (m *ShardManager) Sync(ctx context.Context) error {
 // Register accepts only an ID known to the trusted resolver. The prepared
 // database must already have the sealed Core schema and runtime privileges.
 func (m *ShardManager) Register(ctx context.Context, id, actor string) error {
+	if strings.HasPrefix(id, "autosqlite-") {
+		return topology.ErrPlacementProof
+	}
+	return m.register(ctx, id, actor)
+}
+func (m *ShardManager) register(ctx context.Context, id, actor string) error {
+	if actor == "" || len(actor) > 64 {
+		return topology.ErrPlacementProof
+	}
 	m.mu.Lock()
 	if m.closed || m.identities[id] != "" {
 		m.mu.Unlock()
@@ -318,4 +345,57 @@ func (m *ShardManager) Detach(ctx context.Context, id, actor string) error {
 
 func (m *ShardManager) Audit(ctx context.Context, before *repositories.ShardAuditCursor, limit int) ([]repositories.ShardAuditEntry, error) {
 	return m.catalog.Audit(ctx, before, limit)
+}
+
+// ProvisionSQLite creates at most the configured number of fixed-name files.
+// Unknown existing files are skipped and are never opened or overwritten.
+func (m *ShardManager) ProvisionSQLite(ctx context.Context) (string, error) {
+	m.mu.Lock()
+	if m.closed || m.cfg.Sharding.Dynamic == nil || m.cfg.Sharding.Dynamic.AutoSQLite == nil {
+		m.mu.Unlock()
+		return "", topology.ErrPlacementProof
+	}
+	a := *m.cfg.Sharding.Dynamic.AutoSQLite
+	m.mu.Unlock()
+	st, err := os.Lstat(a.Directory)
+	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 || st.Mode().Perm()&0077 != 0 {
+		return "", topology.ErrPlacementProof
+	}
+	var fs unix.Statfs_t
+	if err = unix.Statfs(a.Directory, &fs); err != nil {
+		return "", err
+	}
+	if fs.Bsize <= 0 || uint64(fs.Bavail) < a.MinFreeBytes/uint64(fs.Bsize)+1 {
+		return "", topology.ErrPlacementProof
+	}
+	for slot := 1; slot <= a.MaxShards; slot++ {
+		if err = ctx.Err(); err != nil {
+			return "", err
+		}
+		id := fmt.Sprintf("autosqlite-%04d", slot)
+		path := filepath.Join(a.Directory, id+".db")
+		f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if errors.Is(e, os.ErrExist) {
+			continue
+		}
+		if e != nil {
+			return "", e
+		}
+		if e = f.Close(); e != nil {
+			return "", e
+		}
+		// A failed initialization leaves the new file for operator inspection.
+		database, e := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: path, MaxConnections: int(m.cfg.Database.MaxConnections), BusyTimeout: m.cfg.Database.SQLiteBusyTimeout})
+		if e != nil {
+			return "", e
+		}
+		if e = database.Close(); e != nil {
+			return "", e
+		}
+		if e = m.register(ctx, id, "core-auto-balance"); e != nil {
+			return "", e
+		}
+		return id, nil
+	}
+	return "", errors.New("automatic SQLite shard limit reached")
 }

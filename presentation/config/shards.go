@@ -6,7 +6,9 @@ import (
 	appaccess "github.com/Zubrium/core/v3/application/access"
 	"github.com/Zubrium/core/v3/application/balancing"
 	"github.com/Zubrium/core/v3/domain/topology"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -29,7 +31,16 @@ type ShardingAccess struct {
 type ShardResolver interface {
 	ResolveShard(context.Context, string) (ShardConfig, error)
 }
+
+// AutoSQLiteConfig permits creation only in a private, pre-existing directory.
+// Each slot has a fixed name and is created exclusively.
+type AutoSQLiteConfig struct {
+	Directory    string
+	MaxShards    int
+	MinFreeBytes uint64
+}
 type DynamicShardsConfig struct {
+	AutoSQLite   *AutoSQLiteConfig
 	Resolver     ShardResolver `json:"-"`
 	SyncInterval time.Duration
 }
@@ -94,8 +105,19 @@ func (cfg RuntimeConfig) validateShards() error {
 			return err
 		}
 	}
-	if d := s.Dynamic; d != nil && (d.Resolver == nil || d.SyncInterval <= 0 || (reflect.ValueOf(d.Resolver).Kind() == reflect.Pointer && reflect.ValueOf(d.Resolver).IsNil())) {
+	if d := s.Dynamic; d != nil && ((d.Resolver == nil && d.AutoSQLite == nil) || d.SyncInterval <= 0 || (d.Resolver != nil && reflect.ValueOf(d.Resolver).Kind() == reflect.Pointer && reflect.ValueOf(d.Resolver).IsNil())) {
 		return errors.New("invalid dynamic shard configuration")
+	}
+	if d := s.Dynamic; d != nil && d.AutoSQLite != nil {
+		a := d.AutoSQLite
+		if cfg.Database.Type != DatabaseTypeSQLite || !filepath.IsAbs(a.Directory) || filepath.Clean(a.Directory) != a.Directory || a.Directory == string(filepath.Separator) || a.MaxShards < 1 || a.MaxShards > 1024 || s.AutoBalance == nil {
+			return errors.New("invalid automatic SQLite shard configuration")
+		}
+		for id := range ids {
+			if strings.HasPrefix(id, "autosqlite-") {
+				return errors.New("reserved automatic shard ID")
+			}
+		}
 	}
 	if b := s.AutoBalance; b != nil {
 		if b.Interval <= 0 || len(b.Scopes) == 0 || b.Measurements == nil ||

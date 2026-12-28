@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/core/v3/application/balancing"
 	"github.com/Zubrium/core/v3/domain/access"
 	"github.com/Zubrium/core/v3/domain/topology"
 	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
@@ -112,5 +113,69 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 	}
 	if _, err = os.Stat(shard.Database.SQLitePath); err != nil {
 		t.Fatal("detached database removed", err)
+	}
+}
+
+type emptyBalanceMeasurements struct{}
+
+func (emptyBalanceMeasurements) Snapshot(context.Context, string, string) (balancing.Snapshot, error) {
+	return balancing.Snapshot{}, nil
+}
+func TestAutomaticSQLiteShardProvisionBounds(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	objects := filepath.Join(root, "objects")
+	auto := filepath.Join(root, "auto")
+	for _, dir := range []string{objects, auto} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unknown := filepath.Join(auto, "autosqlite-0001.db")
+	if err := os.WriteFile(unknown, []byte("unknown"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := localStorageRuntimeConfig(filepath.Join(root, "system.db"), config.ObjectStoreConfig{Type: "fs", Directory: objects})
+	groups := config.ShardingAccess{Monitoring: "shard_monitor", Shards: "shard_manage", Balancing: "shard_balance", Resources: "shard_resources", Coordinator: "shard_coordinator", Audit: "shard_audit"}
+	for _, g := range []string{groups.Monitoring, groups.Shards, groups.Balancing, groups.Resources, groups.Coordinator, groups.Audit} {
+		cfg.AccessGroups[g] = access.LevelWrite
+	}
+	policy := topology.Placement{Strategy: topology.Hash, Partitions: 2}
+	cfg.Sharding = &config.ShardingConfig{Access: groups, SystemID: "system", MaxJournalChangeBytes: 16 << 20,
+		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
+		Dynamic:         &config.DynamicShardsConfig{AutoSQLite: &config.AutoSQLiteConfig{Directory: auto, MaxShards: 2, MinFreeBytes: 1}, SyncInterval: time.Hour},
+		AutoBalance:     &config.AutoBalanceConfig{Interval: time.Hour, Measurements: emptyBalanceMeasurements{}, Scopes: []balancing.Scope{{Module: "engine.shard", Namespace: "records", Policy: balancing.Config{Window: 2, MaxSampleAge: time.Minute, HighWatermark: .8, MinImprovement: .1}}}},
+		Assignments:     []topology.Assignment{{ModuleID: "engine.shard", Namespace: "records", Policy: policy, InitialOwners: []string{"system", "system"}, Initialize: true}}}
+	r, _, err := startTestRuntime(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.shardManager.ProvisionSQLite(ctx)
+	if err != nil || id != "autosqlite-0002" {
+		t.Fatalf("provision %s %v", id, err)
+	}
+	if _, err = r.shardManager.ProvisionSQLite(ctx); err == nil {
+		t.Fatal("limit not enforced")
+	}
+	raw, err := os.ReadFile(unknown)
+	if err != nil || string(raw) != "unknown" {
+		t.Fatal("unknown file modified", err)
+	}
+	if err = r.shardManager.Register(ctx, "autosqlite-0001", "operator"); err == nil {
+		t.Fatal("reserved slot accepted")
+	}
+	if err = r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, _, err = startTestRuntime(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if r.migrationStorage.Shards.Get(id) == nil {
+		t.Fatal("provisioned shard missing after restart")
 	}
 }

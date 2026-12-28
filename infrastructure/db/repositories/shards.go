@@ -224,11 +224,11 @@ func VerifyShardIdentity(ctx context.Context, pool db.Pool, id, identity string,
 		"coordination.partition_journal", "coordination.partition_fences", "coordination.partition_migrations",
 		"coordination.partition_claims", "coordination.admission_locks", "coordination.shards", "coordination.shard_audit"}
 	for _, table := range tables {
-		var count int64
-		if err = tx.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil {
+		var occupied bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+")").Scan(&occupied); err != nil {
 			return err
 		}
-		if count != 0 {
+		if occupied {
 			return topology.ErrPlacementProof
 		}
 	}

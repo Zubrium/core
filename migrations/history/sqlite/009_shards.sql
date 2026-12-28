@@ -9,6 +9,7 @@ CREATE TABLE coordination_shard_audit (
   action text NOT NULL, at_us integer NOT NULL
 );
 CREATE TABLE coordination_shard_identity (
-  singleton integer PRIMARY KEY CONSTRAINT shard_identity_singleton CHECK (singleton=1),
-  shard_id text NOT NULL, identity text NOT NULL
+  singleton integer PRIMARY KEY,
+  shard_id text NOT NULL, identity text NOT NULL,
+  CONSTRAINT shard_identity_singleton CHECK (singleton=1)
 );

@@ -35,6 +35,7 @@ type Runtime struct {
 	migrationStorage    *repositories.MigrationStorage
 	shardManager        *bootstrap.ShardManager
 	shardSyncDone       chan struct{}
+	autoSQLite          bool
 	migrationWorker     config.MigrationWorkerConfig
 	shardingAccess      config.ShardingAccess
 	autoBalance         *config.AutoBalanceConfig

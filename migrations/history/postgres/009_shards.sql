@@ -11,7 +11,8 @@ CREATE TABLE coordination.shard_audit (
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.shard_audit TO zubrium_core_runtime;
 CREATE TABLE coordination.shard_identity (
-  singleton boolean PRIMARY KEY CONSTRAINT shard_identity_singleton CHECK (singleton),
-  shard_id text NOT NULL, identity text NOT NULL
+  singleton boolean PRIMARY KEY,
+  shard_id text NOT NULL, identity text NOT NULL,
+  CONSTRAINT shard_identity_singleton CHECK (singleton)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON coordination.shard_identity TO zubrium_core_runtime;
