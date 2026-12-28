@@ -102,11 +102,16 @@ func testWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T, open func(c
 	}
 	secondPool := pool
 	t.Cleanup(func() { _ = secondPool.Close() })
+	oldOwner := owner
 	owner = uuid.New()
 	epoch, e = RegisterCoordinatorInstance(ctx, pool, owner, fmt.Sprintf("%064x", 19), time.Minute, time.Hour)
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Cleanup(func() {
+		_ = ReleaseCoordinatorInstance(context.Background(), pool, oldOwner, epoch)
+		_ = ReleaseCoordinatorInstance(context.Background(), pool, owner, epoch)
+	})
 	if e = CancelCoordinatorWorkflow(ctx, pool, "worker.test", owner, epoch, id, time.Hour); e != nil {
 		t.Fatalf("repeat cancel: %v", e)
 	}

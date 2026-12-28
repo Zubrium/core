@@ -53,7 +53,8 @@ func fourShardURLs(t *testing.T, dialect string) map[string]string {
 	return urls
 }
 
-func TestPostgresFourShardPaginationAndOutage(t *testing.T) {
+func postgresFourShardPools(t *testing.T) map[string]db.Pool {
+	t.Helper()
 	urls := fourShardURLs(t, "pg")
 	ctx := t.Context()
 	pools := make(map[string]db.Pool, len(urls))
@@ -70,10 +71,11 @@ func TestPostgresFourShardPaginationAndOutage(t *testing.T) {
 		t.Cleanup(func() { _ = pool.Close() })
 		pools[name] = pool
 	}
-	testFourShardPaginationAndOutage(t, pools)
+	return pools
 }
 
-func TestMariaFourShardPaginationAndOutage(t *testing.T) {
+func mariaFourShardPools(t *testing.T) map[string]db.Pool {
+	t.Helper()
 	urls := fourShardURLs(t, "maria")
 	pools := make(map[string]db.Pool, len(urls))
 	for name, raw := range urls {
@@ -88,7 +90,23 @@ func TestMariaFourShardPaginationAndOutage(t *testing.T) {
 		}
 		pools[name] = pool
 	}
-	testFourShardPaginationAndOutage(t, pools)
+	return pools
+}
+
+func TestPostgresFourShardPaginationAndOutage(t *testing.T) {
+	testFourShardPaginationAndOutage(t, postgresFourShardPools(t))
+}
+
+func TestMariaFourShardPaginationAndOutage(t *testing.T) {
+	testFourShardPaginationAndOutage(t, mariaFourShardPools(t))
+}
+
+func TestPostgresMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T) {
+	testMigrationContinuesBeyondWorkflowTaskLimit(t, postgresFourShardPools(t))
+}
+
+func TestMariaMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T) {
+	testMigrationContinuesBeyondWorkflowTaskLimit(t, mariaFourShardPools(t))
 }
 
 func TestPostgresWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {

@@ -300,6 +300,9 @@ type TaskChild struct {
 type TaskOutcome struct {
 	Result   json.RawMessage
 	Children []TaskChild
+	// Continue requests a fenced, durable continuation of the reserved Core
+	// partition operation. It cannot be combined with a result or children.
+	Continue bool
 }
 
 // TaskAddressRepository looks up committed child identities under a single

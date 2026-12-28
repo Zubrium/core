@@ -687,7 +687,8 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 	maxWorkflowTasks, maxChildren int, workflowRetention time.Duration, outcome TaskOutcome) error {
 	if ctx == nil || pool == nil || taskID == uuid.Nil || owner == uuid.Nil || epoch <= 0 || token <= 0 ||
 		maxWorkflowTasks < 1 || maxWorkflowTasks > 100000 || maxChildren < 0 || maxChildren > maxCoordinatorChildrenPerTask ||
-		workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention || !validCoordinatorJSON(outcome.Result) || len(outcome.Children) > maxChildren {
+		workflowRetention <= 0 || workflowRetention > maxCoordinatorWorkflowRetention || len(outcome.Children) > maxChildren ||
+		(outcome.Continue && (len(outcome.Result) != 0 || len(outcome.Children) != 0)) || (!outcome.Continue && !validCoordinatorJSON(outcome.Result)) {
 		return ErrCoordinatorInvalid
 	}
 	tx, err := pool.Begin(ctx)
@@ -710,6 +711,39 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 	}
 	if err != nil {
 		return err
+	}
+	if outcome.Continue {
+		// The workflow lock serializes continuation against cancellation.
+		// Only the internal partition task can request this transition.
+		var class, operation sql.NullString
+		var version sql.NullInt64
+		var cleanup bool
+		if err = tx.QueryRow(ctx, `SELECT task_class_id,operation_id,contract_version,is_cleanup FROM coordination.tasks WHERE task_id=$1`, taskID).Scan(&class, &operation, &version, &cleanup); err != nil {
+			return err
+		}
+		if !class.Valid || class.String != coordination.PartitionTaskClass || !operation.Valid || operation.String != coordination.PartitionOperation || !version.Valid || version.Int64 != 1 || cleanup {
+			return ErrCoordinatorInvalid
+		}
+		if cancelled {
+			return ErrTaskNotOwned
+		}
+		tag, err := tx.Exec(ctx, `UPDATE coordination.tasks t SET state='queued',attempts=0,available_at=clock_timestamp(),
+			lease_owner=NULL,lease_until=NULL,result=NULL,error_code=NULL,updated_at=clock_timestamp()
+			WHERE t.task_id=$1 AND t.lease_owner=$2 AND t.config_epoch=$3 AND t.fencing_token=$4
+			AND t.state='running' AND t.lease_until>clock_timestamp()
+			AND EXISTS(SELECT 1 FROM coordination.instances i JOIN coordination.runtime r ON r.singleton=true AND r.epoch=i.config_epoch
+			JOIN coordination.workflows w ON w.workflow_id=t.workflow_id AND w.state='running' AND NOT w.cancel_requested
+			WHERE i.instance_id=$2 AND i.config_epoch=$3 AND i.lease_until>clock_timestamp())`, taskID, owner, epoch, token)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrTaskNotOwned
+		}
+		if _, err = tx.Exec(ctx, `UPDATE coordination.workflows SET updated_at=clock_timestamp() WHERE workflow_id=$1`, workflowID); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	tag, err := tx.Exec(ctx, `UPDATE coordination.tasks t SET state='succeeded',result=$5::jsonb,lease_owner=NULL,
 		lease_until=NULL,error_code=NULL,updated_at=clock_timestamp() WHERE t.task_id=$1 AND t.lease_owner=$2

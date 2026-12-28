@@ -1,0 +1,15 @@
+# Durable continuation of partition migration
+
+The original implementation failed on the second continuation with
+`coordinator workflow limit exceeded` when the configured task limit was 2.
+The local SQLite regression uses a separate catalog and two shard files. Eight
+records require more than two one-row steps. The fixed implementation completed
+the migration with one workflow task and preserved all eight revisions.
+
+The race-enabled test also rejected an expired lease, recovered after its
+checkpoint, rejected replay of a committed continuation, rejected a continuation
+with a result, rejected the transition for a non-Core task, and kept a cancelled
+migration cancelled. Disposable SQLite paths were created under `t.TempDir` and
+removed by the Go test harness.
+
+Command `GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestSQLiteMigrationContinuesBeyondWorkflowTaskLimit$'` passed locally. PostgreSQL and MariaDB cases are configured in CI and are pending fresh results.

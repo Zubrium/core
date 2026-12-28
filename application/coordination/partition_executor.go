@@ -32,8 +32,8 @@ type MigrationRegistrar interface {
 	Create(context.Context, topology.Migration) error
 }
 
-// PartitionExecutor emits durable continuations after a bounded number of
-// steps. Repeated execution uses the same migration ID and durable cursors.
+// PartitionExecutor yields the same task after a bounded number of steps.
+// Repeated execution uses the same migration ID and durable cursors.
 type PartitionExecutor struct {
 	Workflow                  PartitionMigration
 	Registrar                 MigrationRegistrar
@@ -74,8 +74,5 @@ func (e PartitionExecutor) Execute(ctx context.Context, task Task) (corecoord.Ta
 			return corecoord.TaskOutcome{Result: json.RawMessage(`{"complete":true}`)}, nil
 		}
 	}
-	return corecoord.TaskOutcome{Result: json.RawMessage(`{"complete":false}`), Children: []corecoord.TaskChild{{
-		Kind: corecoord.TaskKindOperation, Operation: &corecoord.OperationRef{ClassID: PartitionTaskClass, ID: PartitionOperation, Version: 1},
-		EmissionKey: "continue", Payload: append(json.RawMessage(nil), task.Payload...), MaxAttempts: e.MaxAttempts,
-	}}}, nil
+	return corecoord.TaskOutcome{Continue: true}, nil
 }
