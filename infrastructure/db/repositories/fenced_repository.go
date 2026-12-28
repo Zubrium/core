@@ -116,7 +116,7 @@ func (r FencedPartitionRepository) Put(ctx context.Context, module string, k dat
 	if err = r.capture(ctx, tx, m, k, &record); err != nil {
 		return data.Record{}, err
 	}
-	if err = tx.Commit(ctx); err != nil {
+	if err = commitModuleData(ctx, tx); err != nil {
 		return data.Record{}, err
 	}
 	return record, nil
@@ -141,7 +141,7 @@ func (r FencedPartitionRepository) Delete(ctx context.Context, module string, k 
 	if err = r.capture(ctx, tx, m, k, nil); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return commitModuleData(ctx, tx)
 }
 
 func (r FencedPartitionRepository) Batch(ctx context.Context, module string, ops []data.Mutation, maxOps, maxBytes, maxPayload, maxIndex int) error {
@@ -187,7 +187,7 @@ func (r FencedPartitionRepository) Batch(ctx context.Context, module string, ops
 			}
 		}
 	}
-	return tx.Commit(ctx)
+	return commitModuleData(ctx, tx)
 }
 
 var _ data.Repository = FencedPartitionRepository{}

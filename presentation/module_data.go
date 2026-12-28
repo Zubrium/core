@@ -4,6 +4,7 @@ import (
 	"github.com/Zubrium/core/v3/presentation/handlers"
 )
 
+var ErrModuleDataOutcomeUnknown = handlers.ErrModuleDataOutcomeUnknown
 var ErrModuleDataOverloaded = handlers.ErrModuleDataOverloaded
 var ErrModuleDataNotFound = handlers.ErrModuleDataNotFound
 var ErrModuleDataConflict = handlers.ErrModuleDataConflict
@@ -37,6 +38,7 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return handlers.PersistentModuleDataRevision(n)
 }
 
+type ModuleDataCounterConfig = handlers.ModuleDataCounterConfig
 type ModuleDataKeyLimit = handlers.ModuleDataKeyLimit
 type ModuleDataNamespace = handlers.ModuleDataNamespace
 type ModuleDataDescriptor = handlers.ModuleDataDescriptor

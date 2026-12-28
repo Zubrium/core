@@ -62,7 +62,11 @@ type Placement = topology.Placement
 
 type KeyLimitConfig = resource.KeyLimitConfig
 
+// CounterConfig enables strict CAS counters for a persistent namespace.
+type CounterConfig struct{ MaxAttempts int }
+
 type ModuleDataNamespace struct {
+	Counter    *CounterConfig
 	KeyLimit   *KeyLimitConfig
 	Placement  Placement
 	Mode       StorageMode
@@ -104,6 +108,7 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
+	counter    *CounterConfig
 	keyLimiter *resource.KeyLimiter
 	routed     domainengine.Repository
 	placement  Placement
@@ -192,6 +197,14 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			fields[name] = field
 		}
+		var counter *CounterConfig
+		if namespace.Counter != nil {
+			if namespace.Mode != StoragePersistent || len(fields) != 0 || namespace.Counter.MaxAttempts < 1 || namespace.Counter.MaxAttempts > 100 {
+				return nil, ErrModuleDataInvalid
+			}
+			copy := *namespace.Counter
+			counter = &copy
+		}
 		var limiter *resource.KeyLimiter
 		if namespace.KeyLimit != nil {
 			var err error
@@ -200,7 +213,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter}
 	}
 	return result, nil
 }
@@ -217,8 +230,11 @@ func validModuleDataLimits(limits ModuleDataLimits) bool {
 }
 
 func moduleDataStoreError(err error) error {
+	if errors.Is(err, domainengine.ErrOutcomeUnknown) {
+		return domainengine.ErrOutcomeUnknown
+	}
 	if err == nil || errors.Is(err, ErrModuleDataNotFound) || errors.Is(err, ErrModuleDataConflict) ||
-		errors.Is(err, ErrModuleDataInvalid) || errors.Is(err, ErrModuleDataLimitExceeded) || errors.Is(err, resource.ErrOverloaded) ||
+		errors.Is(err, ErrModuleDataInvalid) || errors.Is(err, ErrModuleDataLimitExceeded) || errors.Is(err, domainengine.ErrOutcomeUnknown) || errors.Is(err, resource.ErrOverloaded) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -371,7 +387,7 @@ func (s *Store) GetExpired(ctx context.Context, key ModuleDataKey) (ModuleDataRe
 }
 
 func (s *Store) Put(ctx context.Context, key ModuleDataKey, value ModuleDataValue, expectedRevision domainengine.Revision) (ModuleDataRecord, error) {
-	if !s.validateKey(key) || !expectedRevision.Valid() {
+	if !s.validateKey(key) || s.namespaces[key.Namespace].counter != nil || !expectedRevision.Valid() {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
 	converted, _, err := s.validateValue(key, value)
@@ -413,7 +429,7 @@ func (s *Store) validateValue(key ModuleDataKey, value ModuleDataValue) (domaine
 }
 
 func (s *Store) Delete(ctx context.Context, key ModuleDataKey, expectedRevision domainengine.Revision) error {
-	if !s.validateKey(key) || expectedRevision == "" || !expectedRevision.Valid() {
+	if !s.validateKey(key) || s.namespaces[key.Namespace].counter != nil || expectedRevision == "" || !expectedRevision.Valid() {
 		return ErrModuleDataInvalid
 	}
 	release, err := s.admitKeys(ctx, key)
@@ -439,7 +455,7 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 	converted := make([]domainengine.Mutation, 0, len(mutations))
 	batchBytes := 0
 	for i, mutation := range mutations {
-		if !s.validateKey(mutation.Key) || !mutation.ExpectedRevision.Valid() {
+		if !s.validateKey(mutation.Key) || s.namespaces[mutation.Key.Namespace].counter != nil || !mutation.ExpectedRevision.Valid() {
 			return ErrModuleDataInvalid
 		}
 		id, err := routing.Partition(policy, mutation.Key)

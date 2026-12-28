@@ -130,7 +130,7 @@ func PutModuleData(ctx context.Context, pool sqldb.Pool, moduleID string, key Mo
 		return ModuleDataRecord{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return ModuleDataRecord{}, fmt.Errorf("commit module data: %w", err)
+		return ModuleDataRecord{}, fmt.Errorf("%w: %w", data.ErrOutcomeUnknown, err)
 	}
 	return record, nil
 }
@@ -210,6 +210,9 @@ func DeleteModuleData(ctx context.Context, pool sqldb.Pool, moduleID string, key
 	tag, err := pool.Exec(ctx, `DELETE FROM data.records WHERE engine_id=$1 AND namespace=$2 AND scope_type=$3 AND scope_id=$4 AND record_key=$5 AND revision=$6`,
 		moduleID, key.Namespace, key.ScopeType, key.ScopeID, key.RecordKey, expectedRevision)
 	if err != nil {
+		if sqldb.IsDisconnect(err) {
+			return fmt.Errorf("%w: %w", data.ErrOutcomeUnknown, err)
+		}
 		return err
 	}
 	if tag.RowsAffected() == 1 {
@@ -268,7 +271,14 @@ func BatchModuleData(ctx context.Context, pool sqldb.Pool, moduleID string, muta
 			return fmt.Errorf("module data batch CAS: %w", err)
 		}
 	}
-	return tx.Commit(ctx)
+	return commitModuleData(ctx, tx)
+}
+
+func commitModuleData(ctx context.Context, tx sqldb.Tx) error {
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("%w: %w", data.ErrOutcomeUnknown, err)
+	}
+	return nil
 }
 
 func validateModuleDataBatchKeys(moduleID string, mutations []ModuleDataMutation) error {

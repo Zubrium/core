@@ -10,10 +10,11 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("module data record not found")
-	ErrConflict = errors.New("module data revision conflict")
-	ErrInvalid  = errors.New("invalid module data operation")
-	ErrLimit    = errors.New("module data limit exceeded")
+	ErrNotFound       = errors.New("module data record not found")
+	ErrConflict       = errors.New("module data revision conflict")
+	ErrInvalid        = errors.New("invalid module data operation")
+	ErrLimit          = errors.New("module data limit exceeded")
+	ErrOutcomeUnknown = errors.New("module data write outcome unknown")
 )
 
 type Key struct {

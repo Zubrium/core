@@ -9,6 +9,7 @@ import (
 )
 
 var (
+	ErrModuleDataOutcomeUnknown   = data.ErrOutcomeUnknown
 	ErrModuleDataOverloaded       = resource.ErrOverloaded
 	ErrModuleDataNotFound         = appengine.ErrModuleDataNotFound
 	ErrModuleDataConflict         = appengine.ErrModuleDataConflict
@@ -49,6 +50,7 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return data.PersistentRevision(n)
 }
 
+type ModuleDataCounterConfig = appengine.CounterConfig
 type ModuleDataKeyLimit = appengine.KeyLimitConfig
 type ModuleDataNamespace = appengine.ModuleDataNamespace
 type ModuleDataDescriptor = appengine.ModuleDataDescriptor
