@@ -2,7 +2,6 @@ package coordinator
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"regexp"
 	"time"
@@ -22,6 +21,8 @@ type WorkflowStartRequest struct {
 	ContractVersion int
 	IdempotencyKey  string
 	Payload         json.RawMessage
+	// AvailableAt delays the root operation until this UTC instant. Zero starts immediately.
+	AvailableAt time.Time
 }
 
 type WorkflowReceipt struct {
@@ -74,7 +75,7 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest) (WorkflowReceipt, error) {
 	if c == nil || isNilInterface(c.store) || ctx == nil || request.ContractVersion < 1 || request.ContractVersion > 1<<16 ||
 		!operationIDPattern.MatchString(request.OperationID) || !validCoordinatorIdempotencyKey(request.IdempotencyKey) ||
-		!validWorkflowPayload(request.Payload) {
+		!validWorkflowPayload(request.Payload) || !corecoord.ValidScheduleTime(request.AvailableAt) {
 		return WorkflowReceipt{}, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -88,20 +89,14 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
-	input := make([]byte, 0, len(request.Payload)+len(request.OperationID)+16)
-	input = append(input, request.OperationID...)
-	input = append(input, 0)
-	input = append(input, itoa(request.ContractVersion)...)
-	input = append(input, 0)
-	input = append(input, request.Payload...)
-	inputHash := sha256.Sum256(input)
+	inputHash := corecoord.WorkflowInputHash(request.OperationID, request.ContractVersion, request.Payload, request.AvailableAt)
 	workflow, created, err := c.store.StartWorkflow(ctx, corecoord.WorkflowRequest{
 		ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
 		InputHash: inputHash[:], ConfigEpoch: c.configEpoch, Retention: c.retention,
 		Root: corecoord.TaskRequest{ID: rootID, WorkflowID: workflowID, Kind: corecoord.TaskKindOperation,
 			Operation: &corecoord.OperationRef{ClassID: c.taskClass, ID: request.OperationID,
 				Version: request.ContractVersion}, Payload: append(json.RawMessage(nil), request.Payload...),
-			MaxAttempts: c.maxAttempts},
+			MaxAttempts: c.maxAttempts, AvailableAt: request.AvailableAt.UTC()},
 	})
 	if err != nil {
 		return WorkflowReceipt{}, err
@@ -162,20 +157,6 @@ func (c *WorkflowClient) Cancel(ctx context.Context, id uuid.UUID) error {
 		c.changes.notify()
 	}
 	return err
-}
-
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	var buffer [20]byte
-	index := len(buffer)
-	for value > 0 {
-		index--
-		buffer[index] = byte('0' + value%10)
-		value /= 10
-	}
-	return string(buffer[index:])
 }
 
 // Status reads only the authoritative workflow state. It never loads results

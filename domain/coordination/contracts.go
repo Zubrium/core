@@ -3,8 +3,10 @@ package coordination
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -161,6 +163,20 @@ type WorkflowRequest struct {
 	ConfigEpoch    int64
 	Retention      time.Duration
 	Root           TaskRequest
+}
+
+// WorkflowInputHash binds a scheduled start to its requested execution time.
+// Timestamps must have microsecond precision, matching the SQL stores.
+func WorkflowInputHash(operation string, version int, payload []byte, availableAt time.Time) [sha256.Size]byte {
+	input := operation + "\x00" + strconv.Itoa(version) + "\x00" + string(payload)
+	if !availableAt.IsZero() {
+		input += "\x00" + availableAt.UTC().Format(time.RFC3339Nano)
+	}
+	return sha256.Sum256([]byte(input))
+}
+
+func ValidScheduleTime(t time.Time) bool {
+	return t.IsZero() || (t.UTC().Year() >= 2000 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0)
 }
 
 type WorkflowCursor struct {

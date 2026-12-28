@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -137,17 +136,16 @@ func ReleaseCoordinatorInstance(ctx context.Context, pool sqldb.Pool, instanceID
 
 func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coordination.WorkflowRequest) (coordination.Workflow, bool, error) {
 	root := request.Root
-	var inputMaterial string
+	var inputHash [sha256.Size]byte
 	if root.Operation != nil {
-		inputMaterial = root.Operation.ID + "\x00" + fmt.Sprint(root.Operation.Version) + "\x00" + string(root.Payload)
+		inputHash = coordination.WorkflowInputHash(root.Operation.ID, root.Operation.Version, root.Payload, root.AvailableAt)
 	}
-	inputHash := sha256.Sum256([]byte(inputMaterial))
 	if ctx == nil || pool == nil || request.ID == uuid.Nil || request.Owner == uuid.Nil || request.ConfigEpoch <= 0 ||
 		!coordinatorTaskClassID.MatchString(request.OwnerClassID) || !validCoordinatorIdempotencyKey(request.IdempotencyKey) ||
 		len(request.InputHash) != sha256.Size || !equalBytes(request.InputHash, inputHash[:]) || root.ID == uuid.Nil ||
 		root.Kind != coordination.TaskKindOperation || root.Operation == nil || root.Operation.ClassID != request.OwnerClassID ||
 		!coordinatorOperationID.MatchString(root.Operation.ID) || root.Operation.Version < 1 || root.Operation.Version > 1<<16 ||
-		root.MaxAttempts < 1 || root.MaxAttempts > 100 || !validCoordinatorJSON(root.Payload) ||
+		root.MaxAttempts < 1 || root.MaxAttempts > 100 || !validCoordinatorJSON(root.Payload) || !coordination.ValidScheduleTime(root.AvailableAt) ||
 		request.Retention <= 0 || request.Retention > maxCoordinatorWorkflowRetention ||
 		(root.WorkflowID != uuid.Nil && root.WorkflowID != request.ID) || root.ParentTaskID != uuid.Nil || root.EmissionKey != "" ||
 		len(root.DependsOn) > 0 || len(root.DependsOnEmissions) > 0 {
@@ -212,10 +210,14 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 		}
 		return workflow.Workflow, false, nil
 	}
+	var availableAt any
+	if !root.AvailableAt.IsZero() {
+		availableAt = root.AvailableAt.UTC()
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO coordination.tasks(task_id,workflow_id,task_kind,task_class_id,operation_id,contract_version,
 		payload,state,max_attempts,available_at,config_epoch) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,'queued',$8,
-		clock_timestamp(),$9)`, root.ID, request.ID, root.Kind, root.Operation.ClassID, root.Operation.ID, root.Operation.Version,
-		[]byte(root.Payload), root.MaxAttempts, request.ConfigEpoch)
+		COALESCE($9::timestamptz,clock_timestamp()),$10)`, root.ID, request.ID, root.Kind, root.Operation.ClassID, root.Operation.ID, root.Operation.Version,
+		[]byte(root.Payload), root.MaxAttempts, availableAt, request.ConfigEpoch)
 	if err != nil {
 		return coordination.Workflow{}, false, err
 	}
