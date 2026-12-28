@@ -1,0 +1,42 @@
+# SQLite partition scaling
+
+Runtime b8d758e, Apple M4, Go 1.26.4 darwin/arm64. One local run per cell.
+The command uses a new private SQLite and FS root per topology under Go test cleanup.
+The system database counts as the first file. No external storage or network is required.
+
+```sh
+CORE_SQLITE_SCALE_EXTENDED=1 python3 tests/run.py e2e --verbose --run '^TestSQLiteShardScaling$'
+```
+
+Eight concurrent clients, 32 affinity partitions, one matching scope per partition.
+Uniform updates 32 independent keys, hot-group updates 32 keys in one scope,
+hot-key updates one shared key. Each cycle reads a JSON counter and increments
+with revision CAS. Conflicts retry within the timed cycle. Timings exclude startup,
+seeding and final validation. All 18 cells verified the expected value of every
+key, including untouched keys. Total successful increments 73,728.
+
+| Files | Distribution | Cycles | Cycles/s | p50 µs | p95 µs | p99 µs | CAS conflicts |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | uniform | 4096 | 1431.8 | 5520 | 6061 | 6945 | 0 |
+| 1 | hot-group | 4096 | 1414.1 | 5435 | 5794 | 7946 | 0 |
+| 1 | hot-key | 4096 | 302.9 | 22577 | 59219 | 104726 | 19429 |
+| 2 | uniform | 4096 | 1593.3 | 4980 | 5646 | 6003 | 0 |
+| 2 | hot-group | 4096 | 1411.4 | 5585 | 6242 | 7222 | 0 |
+| 2 | hot-key | 4096 | 293.2 | 23546 | 55251 | 108706 | 19452 |
+| 4 | uniform | 4096 | 1545.7 | 5082 | 6090 | 7335 | 0 |
+| 4 | hot-group | 4096 | 1349.5 | 5764 | 6558 | 10736 | 0 |
+| 4 | hot-key | 4096 | 282.0 | 24110 | 62784 | 116682 | 19201 |
+| 8 | uniform | 4096 | 1562.2 | 5080 | 5803 | 6493 | 0 |
+| 8 | hot-group | 4096 | 1375.6 | 5792 | 6283 | 6634 | 0 |
+| 8 | hot-key | 4096 | 281.7 | 24575 | 55814 | 114094 | 19234 |
+| 16 | uniform | 4096 | 1489.3 | 5322 | 6137 | 7261 | 0 |
+| 16 | hot-group | 4096 | 1319.9 | 5921 | 6331 | 8546 | 0 |
+| 16 | hot-key | 4096 | 277.9 | 24745 | 58768 | 125251 | 19450 |
+| 32 | uniform | 4096 | 1459.0 | 5342 | 6379 | 9498 | 0 |
+| 32 | hot-group | 4096 | 1276.1 | 6222 | 6785 | 7656 | 0 |
+| 32 | hot-key | 4096 | 259.8 | 26141 | 63300 | 136854 | 19264 |
+
+Uniform throughput peaked at two files in this sample. The single hot key
+produced more than four CAS retries per completed update at every file count.
+Treat this as a short contention measurement. It does not determine sustained
+Balanced RPS, server failover capacity or cross-version regression.
