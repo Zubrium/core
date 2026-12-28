@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
@@ -78,3 +79,23 @@ func (r liveRepository) ListExpired(ctx context.Context, m, ns, t, id, after str
 }
 
 var _ data.Repository = liveRepository{}
+
+// PlacementGeneration validates the cached binding against the authoritative
+// catalog. Exact multi-read operations call it on both sides of their reads.
+func (r liveRepository) PlacementGeneration(ctx context.Context) (uint64, error) {
+	m, err := r.directory.catalog.Load(ctx, r.key.module, r.key.namespace)
+	if err != nil {
+		return 0, err
+	}
+	s := r.directory.snapshot(r.key)
+	if s != nil && m.Valid() && uint64(m.Generation) > s.generation {
+		if err := r.directory.refresh(ctx, r.key); err != nil {
+			return 0, err
+		}
+		s = r.directory.snapshot(r.key)
+	}
+	if s == nil || !m.Valid() || s.policy != m.Policy || s.generation != uint64(m.Generation) || !slices.Equal(s.owners, m.Owners) {
+		return 0, topology.ErrStaleMap
+	}
+	return s.generation, nil
+}

@@ -1,7 +1,16 @@
 # Core v3 acceptance
 
-Runtime candidate `1c2b3c6`. Subsequent changes contain evidence and QA port
-allocation only. The release tag identifies the final tree.
+## Current release decision
+
+**Open.** Runtime changes after 1c2b3c6 invalidate a blanket release claim.
+The [b8d758e comparison](../tests/evidence/core-v3-comparison-52275982049.md)
+failed on three of six backends. [Peak](https://github.com/Zubrium/core/actions/runs/52275957517)
+and [recovery](https://github.com/Zubrium/core/actions/runs/52275970140)
+completed on that revision. Track [endurance](https://github.com/Zubrium/core/actions/runs/52275947540)
+separately. The [comparison after file lookup changes](https://github.com/Zubrium/core/actions/runs/52279455741)
+targets a6f3ddc and excludes subsequent topology changes.
+
+## Earlier evidence for 1c2b3c6
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -26,3 +35,16 @@ The fenced PostgreSQL test uses a controlled local fence. Independent
 physical zones and dedicated-host maximum capacity have not been verified.
 Shared-runner RPS are lower bounds. These deployment-specific guarantees
 must be validated by the operator on the target infrastructure.
+
+## Local topology checks
+
+The original directory failed TestDirectoryIndependentProgress after 1 second.
+The updated directory completed the independent read and store removal during
+a stalled catalog load and rejected the obsolete result. TestPlacementGenerationRefreshAndContradiction
+checks refresh, repeat read and inconsistent ownership. TestCounterRejectsGenerationChange
+checks both stable reads and paused stripes, including release on conflict.
+
+All three tests passed under `GOFLAGS=-race python3 tests/run.py unit`.
+`python3 tests/run.py e2e`, `python3 tests/run.py lint`, `go test ./...`,
+`go vet ./...` and `go build ./...` exited successfully locally.
+External storage and multi-zone checks are outside this result.

@@ -125,7 +125,7 @@ type moduleDataNamespace struct {
 	commit            *CommitConfig
 	counter           *CounterConfig
 	keyLimiter        *resource.KeyLimiter
-	routed            domainengine.Repository
+	routed            routing.PlacedRepository
 	placement         Placement
 	scopes            map[string]struct{}
 	fields            map[string]SelectorField

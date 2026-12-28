@@ -185,6 +185,17 @@ func (s *Store) SnapshotCounter(ctx context.Context, key coredata.Key) (int64, e
 	if err != nil || ctx == nil {
 		return 0, ErrModuleDataInvalid
 	}
+	var generation uint64
+	placement := s.namespaces[key.Namespace].routed
+	if placement != nil {
+		generation, err = placement.PlacementGeneration(ctx)
+		if err != nil {
+			return 0, moduleDataStoreError(err)
+		}
+		if generation == 0 {
+			return 0, ErrModuleDataUnavailable
+		}
+	}
 	n := cfg.Striped.Stripes
 	collect := func() ([]stripeRecord, error) {
 		rows := make([]stripeRecord, n)
@@ -197,7 +208,19 @@ func (s *Store) SnapshotCounter(ctx context.Context, key coredata.Key) (int64, e
 		}
 		return rows, nil
 	}
-	sum := func(rows []stripeRecord) (int64, error) {
+	sum := func(check context.Context, rows []stripeRecord) (int64, error) {
+		if placement != nil {
+			current, e := placement.PlacementGeneration(check)
+			if e != nil {
+				return 0, moduleDataStoreError(e)
+			}
+			if current != generation {
+				return 0, ErrModuleDataConflict
+			}
+		}
+		if e := check.Err(); e != nil {
+			return 0, e
+		}
 		var value int64
 		for _, row := range rows {
 			var e error
@@ -225,7 +248,7 @@ func (s *Store) SnapshotCounter(ctx context.Context, key coredata.Key) (int64, e
 			}
 		}
 		if same {
-			return sum(b)
+			return sum(ctx, b)
 		}
 	}
 	pauseID := uuid.NewString()
@@ -272,5 +295,5 @@ func (s *Store) SnapshotCounter(ctx context.Context, key coredata.Key) (int64, e
 	if !time.Now().Before(until) {
 		return 0, resource.ErrOverloaded
 	}
-	return sum(frozen)
+	return sum(bounded, frozen)
 }

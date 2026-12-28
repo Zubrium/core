@@ -3,6 +3,8 @@ package routing
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/Zubrium/core/v3/domain/data"
@@ -12,10 +14,11 @@ import (
 type location struct{ module, namespace string }
 
 type Directory struct {
-	mu      sync.RWMutex
-	routes  map[location]*Snapshot
-	catalog topology.Catalog
-	stores  map[string]PhysicalStore
+	mu         sync.RWMutex
+	storeEpoch uint64
+	routes     map[location]*Snapshot
+	catalog    topology.Catalog
+	stores     map[string]PhysicalStore
 }
 
 type PhysicalStore interface {
@@ -86,7 +89,12 @@ func OpenDirectory(ctx context.Context, catalog topology.Catalog, assignments []
 	return d, nil
 }
 
-func (d *Directory) Lookup(module, namespace string, p topology.Placement) (data.Repository, error) {
+type PlacedRepository interface {
+	data.Repository
+	PlacementGeneration(context.Context) (uint64, error)
+}
+
+func (d *Directory) Lookup(module, namespace string, p topology.Placement) (PlacedRepository, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	r := d.routes[location{module, namespace}]
@@ -97,9 +105,11 @@ func (d *Directory) Lookup(module, namespace string, p topology.Placement) (data
 }
 
 func (d *Directory) refresh(ctx context.Context, key location) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	// Do not hold the directory lock across catalog or shard I/O.
+	d.mu.RLock()
 	old := d.routes[key]
+	stores, epoch := maps.Clone(d.stores), d.storeEpoch
+	d.mu.RUnlock()
 	if old == nil {
 		return ErrPlacement
 	}
@@ -110,8 +120,11 @@ func (d *Directory) refresh(ctx context.Context, key location) error {
 	if !m.Valid() || m.Policy != old.policy || uint64(m.Generation) < old.generation {
 		return ErrPlacement
 	}
-	bound := make(map[string]data.Repository, len(d.stores))
-	for id, store := range d.stores {
+	if uint64(m.Generation) == old.generation && !slices.Equal(m.Owners, old.owners) {
+		return ErrPlacement
+	}
+	bound := make(map[string]data.Repository, len(stores))
+	for id, store := range stores {
 		bound[id], err = store.BindPhysicalPlacement(ctx, key.module, key.namespace, m.Generation, m.Policy, m.Owners, false)
 		if err != nil {
 			return err
@@ -120,6 +133,20 @@ func (d *Directory) refresh(ctx context.Context, key location) error {
 	snapshot, err := NewSnapshot(key.module, key.namespace, uint64(m.Generation), m.Policy, m.Owners, bound)
 	if err != nil {
 		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if epoch != d.storeEpoch {
+		return ErrPlacement
+	}
+	if current := d.routes[key]; current != old {
+		if current.generation > snapshot.generation || (current.generation == snapshot.generation && slices.Equal(current.owners, snapshot.owners)) {
+			return nil
+		}
+		return topology.ErrStaleMap
 	}
 	d.routes[key] = snapshot
 	return nil
@@ -134,16 +161,27 @@ func (d *Directory) snapshot(key location) *Snapshot {
 // AddStore binds a newly verified physical shard to every configured namespace.
 // Existing snapshots are retained if any binding fails.
 func (d *Directory) AddStore(ctx context.Context, id string, store PhysicalStore) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !topology.ValidShardID(id) || store == nil || d.stores[id] != nil {
+	d.mu.RLock()
+	routes := maps.Clone(d.routes)
+	exists := d.stores[id] != nil
+	d.mu.RUnlock()
+	if !topology.ValidShardID(id) || store == nil || exists {
 		return ErrPlacement
 	}
-	for key, snapshot := range d.routes {
-		if _, err := store.BindPhysicalPlacement(ctx, key.module, key.namespace, int64(snapshot.generation), snapshot.policy, snapshot.owners, false); err != nil {
+	for key, snapshot := range routes {
+		if _, err := store.BindPhysicalPlacement(ctx, key.module, key.namespace, int64(snapshot.generation), snapshot.policy, slices.Clone(snapshot.owners), false); err != nil {
 			return err
 		}
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d.stores[id] != nil || !maps.Equal(routes, d.routes) {
+		return ErrPlacement
+	}
+	d.storeEpoch++
 	d.stores[id] = store
 	return nil
 }
@@ -159,7 +197,10 @@ func (d *Directory) RemoveStore(id string) error {
 			}
 		}
 	}
-	delete(d.stores, id)
+	if d.stores[id] != nil {
+		d.storeEpoch++
+		delete(d.stores, id)
+	}
 	return nil
 }
 
