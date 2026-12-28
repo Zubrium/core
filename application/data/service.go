@@ -209,6 +209,14 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			for operation, ttl := range namespace.Commit.Operations {
 				copy.Operations[operation] = ttl
 			}
+			if namespace.Commit.Events != nil {
+				events := *namespace.Commit.Events
+				events.Subscribers = append([]string(nil), events.Subscribers...)
+				if uint64(namespace.Placement.Partitions) > uint64(events.MaxTotalBytes/events.MaxPartitionBytes) {
+					return nil, ErrModuleDataInvalid
+				}
+				copy.Events = &events
+			}
 			commit = &copy
 		}
 		var counter *CounterConfig

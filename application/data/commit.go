@@ -16,6 +16,7 @@ import (
 // CommitConfig explicitly enables idempotent local commits for one namespace.
 type CommitConfig struct {
 	Operations map[string]time.Duration
+	Events     *EventConfig
 }
 
 func (c CommitConfig) valid() bool {
@@ -27,7 +28,7 @@ func (c CommitConfig) valid() bool {
 			return false
 		}
 	}
-	return true
+	return c.Events == nil || c.Events.valid()
 }
 
 // CommitToken includes its creation time in its identity. Reusing the same
@@ -41,6 +42,7 @@ type CommitToken struct {
 type CommitRequest struct {
 	Token     CommitToken
 	Mutations []ModuleDataMutation
+	Events    []EventRequest
 	Result    json.RawMessage
 }
 
@@ -165,6 +167,16 @@ func (s *Store) Commit(ctx context.Context, request CommitRequest) (CommitResult
 	}
 	if result, ok, e := read(); e != nil || ok {
 		return result, e
+	}
+	if len(request.Events) > 0 {
+		eventOps, err := s.prepareEvents(ctx, ns, part, tokenID, request.Events, cfg.Events)
+		if err != nil {
+			return CommitResult{}, err
+		}
+		ops = append(ops, eventOps...)
+	}
+	if len(ops) >= s.limits.MaxBatchOperations {
+		return CommitResult{}, ErrModuleDataLimitExceeded
 	}
 	receiptValue := coredata.Value{Payload: receipt, PayloadVersion: 1}
 	ops = append(ops, coredata.Mutation{Key: key, Value: &receiptValue})

@@ -50,6 +50,17 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return data.PersistentRevision(n)
 }
 
+var ErrModuleDataEventPaused = appengine.ErrEventPaused
+var ErrModuleDataEventDeferred = appengine.ErrEventDeferred
+
+type ModuleDataEventFailure = appengine.EventFailure
+
+const ModuleDataEventTemporary = appengine.EventTemporary
+const ModuleDataEventPermanent = appengine.EventPermanent
+
+type ModuleDataEventConfig = appengine.EventConfig
+type ModuleDataEventRequest = appengine.EventRequest
+type ModuleDataDurableEvent = appengine.DurableEvent
 type ModuleDataCommitConfig = appengine.CommitConfig
 type ModuleDataCommitToken = appengine.CommitToken
 type ModuleDataCommitRequest = appengine.CommitRequest

@@ -38,6 +38,17 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return handlers.PersistentModuleDataRevision(n)
 }
 
+var ErrModuleDataEventPaused = handlers.ErrModuleDataEventPaused
+var ErrModuleDataEventDeferred = handlers.ErrModuleDataEventDeferred
+
+type ModuleDataEventFailure = handlers.ModuleDataEventFailure
+
+const ModuleDataEventTemporary = handlers.ModuleDataEventTemporary
+const ModuleDataEventPermanent = handlers.ModuleDataEventPermanent
+
+type ModuleDataEventConfig = handlers.ModuleDataEventConfig
+type ModuleDataEventRequest = handlers.ModuleDataEventRequest
+type ModuleDataDurableEvent = handlers.ModuleDataDurableEvent
 type ModuleDataCommitConfig = handlers.ModuleDataCommitConfig
 type ModuleDataCommitToken = handlers.ModuleDataCommitToken
 type ModuleDataCommitRequest = handlers.ModuleDataCommitRequest
