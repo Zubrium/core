@@ -42,6 +42,11 @@ func (s *statusStore) GetWorkflowStatus(ctx context.Context, class string, owner
 	return corecoord.WorkflowStatus{ID: id, State: s.state}, nil
 }
 
+func (s *statusStore) GetWorkflowState(ctx context.Context, class string, owner uuid.UUID, epoch int64, id uuid.UUID) (string, error) {
+	status, err := s.GetWorkflowStatus(ctx, class, owner, epoch, id)
+	return status.State, err
+}
+
 func TestWorkflowWaitRecoversLostNotificationAndChecksOwner(t *testing.T) {
 	store := &statusStore{owner: uuid.New(), id: uuid.New(), state: "running", reads: make(chan struct{}, 1)}
 	c, err := NewWorkflowClient(WorkflowClientConfig{Admission: admissioncoord.AdmissionPolicy{Freshness: admissioncoord.FreshnessPolicy{Mode: admissioncoord.KeepUntilComplete}, Mode: admissioncoord.AllowQueued, MaxPending: 10000}, Store: store, TaskClass: "engine.test", TaskClasses: []string{"engine.test"}, InstanceID: store.owner, ConfigEpoch: 1, MaxAttempts: 1, Retention: time.Hour})

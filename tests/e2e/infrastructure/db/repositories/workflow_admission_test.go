@@ -149,6 +149,13 @@ func testWorkflowExpiry(t *testing.T, pool sqldb.Pool, owner uuid.UUID, epoch in
 	if err != nil || len(tasks) != 0 {
 		t.Fatalf("expired claim: %v %v", tasks, err)
 	}
+	state, stateErr := store.GetWorkflowState(ctx, "worker.expiry", owner, epoch, req.ID)
+	if stateErr != nil || state != "cancelled" {
+		t.Fatalf("state poll: %s %v", state, stateErr)
+	}
+	if _, stateErr = store.GetWorkflowState(ctx, "worker.other", owner, epoch, req.ID); !errors.Is(stateErr, ErrTaskMissing) {
+		t.Fatalf("foreign state poll: %v", stateErr)
+	}
 	status, err := store.GetWorkflowStatus(ctx, "worker.expiry", owner, epoch, req.ID)
 	if err != nil || status.Outcome != "expired" || status.State != "cancelled" {
 		t.Fatalf("expired status: %+v %v", status, err)

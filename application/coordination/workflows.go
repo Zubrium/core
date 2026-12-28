@@ -52,6 +52,7 @@ type WorkflowClient struct {
 	store       WorkflowStore
 	results     TaskResultStore
 	status      corecoord.WorkflowStatusRepository
+	state       corecoord.WorkflowStateRepository
 	changes     *taskWake
 	taskClass   string
 	instanceID  uuid.UUID
@@ -71,7 +72,8 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 	// keeps existing WorkflowRepository implementations unchanged.
 	results, _ := config.Store.(TaskResultStore)
 	status, _ := config.Store.(corecoord.WorkflowStatusRepository)
-	return &WorkflowClient{admission: config.Admission, store: config.Store, results: results, status: status, taskClass: config.TaskClass,
+	state, _ := config.Store.(corecoord.WorkflowStateRepository)
+	return &WorkflowClient{admission: config.Admission, store: config.Store, results: results, status: status, state: state, taskClass: config.TaskClass,
 		instanceID: config.InstanceID, configEpoch: config.ConfigEpoch, maxAttempts: config.MaxAttempts,
 		retention: config.Retention}, nil
 }
@@ -197,9 +199,15 @@ func (c *WorkflowClient) Wait(ctx context.Context, id uuid.UUID, poll time.Durat
 		if c != nil && c.changes != nil {
 			wake = c.changes.subscribe()
 		}
-		status, err := c.Status(ctx, id)
-		if err != nil || terminalWorkflowState(status.State) {
-			return status, err
+		if c == nil || isNilInterface(c.state) || ctx == nil || id == uuid.Nil {
+			return corecoord.WorkflowStatus{}, ErrInvalid
+		}
+		state, err := c.state.GetWorkflowState(ctx, c.taskClass, c.instanceID, c.configEpoch, id)
+		if err != nil {
+			return corecoord.WorkflowStatus{}, err
+		}
+		if terminalWorkflowState(state) {
+			return c.Status(ctx, id)
 		}
 		if !waitForTask(ctx, wake, poll) {
 			return corecoord.WorkflowStatus{}, ctx.Err()

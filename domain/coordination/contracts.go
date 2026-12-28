@@ -70,6 +70,10 @@ type WorkflowStatus struct {
 	UpdatedAt time.Time
 }
 
+type WorkflowStateRepository interface {
+	GetWorkflowState(context.Context, string, uuid.UUID, int64, uuid.UUID) (string, error)
+}
+
 type WorkflowStatusRepository interface {
 	GetWorkflowStatus(context.Context, string, uuid.UUID, int64, uuid.UUID) (WorkflowStatus, error)
 }

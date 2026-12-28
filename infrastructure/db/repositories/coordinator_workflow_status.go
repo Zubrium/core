@@ -84,3 +84,23 @@ func (s *CoordinatorStore) GetWorkflowStatus(ctx context.Context, class string, 
 	status, err := GetCoordinatorWorkflowStatus(resource.WithClass(ctx, resource.Interactive), s.Pool, class, owner, epoch, id)
 	return status, coordinatorStoreError(err)
 }
+
+// GetWorkflowState performs a fenced, owner-scoped poll without loading
+// results or aggregating tasks. A terminal caller can then request full status.
+func (s CoordinatorStore) GetWorkflowState(ctx context.Context, class string, owner uuid.UUID, epoch int64, id uuid.UUID) (string, error) {
+	if ctx == nil || s.Pool == nil || !coordinatorTaskClassID.MatchString(class) || owner == uuid.Nil || epoch <= 0 || id == uuid.Nil {
+		return "", ErrCoordinatorInvalid
+	}
+	var state string
+	err := s.Pool.QueryRow(resource.WithClass(ctx, resource.Interactive), `SELECT state FROM coordination.workflows
+ WHERE owner_class_id=$1 AND workflow_id=$2 AND EXISTS(
+ SELECT 1 FROM coordination.instances i JOIN coordination.runtime r ON r.singleton=true AND r.epoch=i.config_epoch
+ WHERE i.instance_id=$3 AND i.config_epoch=$4 AND i.lease_until>clock_timestamp())`, class, id, owner, epoch).Scan(&state)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		if err = verifyCoordinatorInstance(ctx, s.Pool, owner, epoch); err != nil {
+			return "", coordinatorStoreError(err)
+		}
+		return "", ErrTaskMissing
+	}
+	return state, coordinatorStoreError(err)
+}
