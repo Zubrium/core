@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -359,6 +361,28 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 	if err = runtime.activateCoordinator(ctx); err != nil {
 		t.Fatal(err)
 	}
+	handler := runtime.ShardingHTTP()
+	checkHTTP := func(method, path, body, credential, cookie string, want int) {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if credential != "" {
+			req.Header.Set("Authorization", "Bearer "+credential)
+		}
+		if cookie != "" {
+			req.Header.Set("Cookie", cookie)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("HTTP %s %s: %d %s", method, path, rec.Code, rec.Body.String())
+		}
+	}
+	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", "", "", 401)
+	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "session=x", 401)
+	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "", 200)
+	checkHTTP(http.MethodPost, "/core/sharding/migrations", `{"unknown":true}`, secret, "", 400)
 	request := MigrationRequest{Module: module, Namespace: "records", Partition: 0, Generation: 1, Source: "system", Target: "second", IdempotencyKey: "migration-acceptance"}
 	if _, err = runtime.Sharding().StartMigration(ctx, Session{}, request); err == nil {
 		t.Fatal("unauthenticated migration")

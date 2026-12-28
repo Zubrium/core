@@ -16,13 +16,14 @@ const (
 
 // Migration describes the durable decisions required for moving one partition.
 type Migration struct {
-	ID             string
-	Module         string
-	Namespace      string
-	Partition      uint32
-	Generation     int64
-	Source, Target string
-	Phase          MigrationPhase
+	ID         string         `json:"id"`
+	Module     string         `json:"module"`
+	Namespace  string         `json:"namespace"`
+	Partition  uint32         `json:"partition"`
+	Generation int64          `json:"generation"`
+	Source     string         `json:"source"`
+	Target     string         `json:"target"`
+	Phase      MigrationPhase `json:"phase"`
 }
 
 func (m Migration) Valid() bool {

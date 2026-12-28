@@ -43,3 +43,5 @@ PASS: four SQLite migration tests under the Go race detector using
 |---|---|---|---|---|
 | a6a0957c47e6 | zubrium-core-pg-a6a0957c47e6 | zubrium-core-qa-a6a0957c47e6 | 55439 | absent |
 | fed460a39f68 | zubrium-core-maria-fed460a39f68 | zubrium-core-qa-fed460a39f68 | 55440 | absent |
+
+PASS: TestShardCLITransport, TestShardCLIDoesNotFollowRedirects and authenticated operator HTTP cases in TestSQLiteShardMigrationCoordinatorAcceptance.

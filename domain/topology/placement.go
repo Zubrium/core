@@ -15,9 +15,9 @@ const (
 
 // Placement defines immutable logical boundaries, independent of physical owners.
 type Placement struct {
-	Strategy   Strategy
-	Partitions uint32
-	Stripes    uint32
+	Strategy   Strategy `json:"strategy"`
+	Partitions uint32   `json:"partitions"`
+	Stripes    uint32   `json:"stripes"`
 }
 
 func (p Placement) Valid() bool {

@@ -14,11 +14,13 @@ import (
 
 // MigrationRequest names a configured shard and an expected catalog generation.
 type MigrationRequest struct {
-	Module, Namespace string
-	Partition         uint32
-	Generation        int64
-	Source, Target    string
-	IdempotencyKey    string
+	Module         string `json:"module"`
+	Namespace      string `json:"namespace"`
+	Partition      uint32 `json:"partition"`
+	Generation     int64  `json:"generation"`
+	Source         string `json:"source"`
+	Target         string `json:"target"`
+	IdempotencyKey string `json:"idempotency_key"`
 }
 
 type ShardingCapability interface {

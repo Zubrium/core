@@ -15,9 +15,9 @@ var (
 )
 
 type Map struct {
-	Generation int64
-	Policy     Placement
-	Owners     []string
+	Generation int64     `json:"generation"`
+	Policy     Placement `json:"policy"`
+	Owners     []string  `json:"owners"`
 }
 
 func (m Map) Valid() bool {

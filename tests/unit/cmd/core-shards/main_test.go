@@ -1,0 +1,54 @@
+//go:build core_test_sources
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestShardCLITransport(t *testing.T) {
+	t.Setenv("CORE_SHARDS_TEST_TOKEN", "secret")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			t.Error("missing credential")
+		}
+		if r.URL.Path != "/core/sharding/migrations" || r.Method != http.MethodPost {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		var v map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&v); err != nil || v["target"] != "two" || v["partition"] != float64(2) {
+			t.Errorf("body %v %v", v, err)
+		}
+		_, _ = w.Write([]byte(`{"created":true}`))
+	}))
+	defer server.Close()
+	args := []string{"--endpoint", server.URL, "--credential-env", "CORE_SHARDS_TEST_TOKEN", "--timeout", "3s"}
+	var out bytes.Buffer
+	if err := run(append(args, "placement", "--module", "test", "--namespace", "records"), &out); err == nil {
+		t.Fatal("HTTP accepted without opt-in")
+	}
+	args = append(args, "--allow-insecure-loopback", "migrate", "--module", "test", "--namespace", "records", "--partition", "2", "--generation", "1", "--source", "one", "--target", "two", "--idempotency-key", "move")
+	if err := run(args, &out); err != nil || strings.TrimSpace(out.String()) != `{"created":true}` {
+		t.Fatalf("output %s %v", out.String(), err)
+	}
+}
+
+func TestShardCLIDoesNotFollowRedirects(t *testing.T) {
+	t.Setenv("CORE_SHARDS_TEST_TOKEN", "secret")
+	destination := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("redirect followed") }))
+	defer destination.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, destination.URL, http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+	var out bytes.Buffer
+	err := run([]string{"--endpoint", origin.URL, "--credential-env", "CORE_SHARDS_TEST_TOKEN", "--timeout", "3s", "--allow-insecure-loopback", "status", "--id", "move"}, &out)
+	if err == nil {
+		t.Fatal("redirect accepted")
+	}
+}
