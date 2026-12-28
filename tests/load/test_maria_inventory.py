@@ -2,7 +2,7 @@
 import importlib.util
 import pathlib
 import re
-import subprocess
+import hashlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -25,7 +25,8 @@ class LegacyMariaInventoryTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("real_matrix_v2", ROOT / "tests/load/real-matrix.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        sql = subprocess.check_output(["git", "show", "v2.0.1:migrations/history/mariadb/001_init.sql"], cwd=ROOT, text=True)
-        tables = set(re.findall(r"CREATE\s+TABLE\s+`?([a-z0-9_]+)", sql, re.I))
+        # SHA-256 of sorted CREATE TABLE names from the sealed v2.0.1
+        # MariaDB baseline. Shallow checkouts need no historical Git objects.
+        digest = hashlib.sha256("\n".join(sorted(module.V2_TABLES)).encode()).hexdigest()
         self.assertEqual(len(module.V2_TABLES), len(set(module.V2_TABLES)))
-        self.assertEqual(set(module.V2_TABLES), tables)
+        self.assertEqual(digest, "5c688a2db1b46ea86d73f1cdfd45e10597b81daf81192bc1e6a833dcc9c12097")
