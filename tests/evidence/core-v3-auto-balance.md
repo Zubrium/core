@@ -13,10 +13,10 @@ Coordinator migration. The existing migration fence and catalog remain authorita
 | `go test -race -count=3` with test overlay for controller and SQLite migration | passed |
 
 The SQLite E2E uses synthetic measurements and two disposable databases. It waits
-for the migration to finish before checking reads. Production measurement collection,
-resource-aware cancellation of a move already copying, and replanning after cancellation
-remain unverified and incomplete. The feature is opt-in. Do not treat this as the
-full automatic balancing acceptance gate.
+for the migration to finish before checking reads. Production measurement collection and multi-node cancellation remain
+unverified and incomplete. The feature is opt-in. The later SQLite scenarios
+below exercise cancellation while copying and replanning with controlled inputs.
+Do not treat these results as the full automatic balancing acceptance gate.
 
 `TestSQLiteAutomaticBalanceCancelsAndReplansDuringCopy` adds two local
 race-enabled scenarios. Both wait for a committed copy page, then simulate

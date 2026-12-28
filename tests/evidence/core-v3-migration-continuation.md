@@ -26,6 +26,7 @@ passed the repository-level continuation scenario on PostgreSQL and MariaDB,
 as well as the six shard migration and cleanup cases. The later SQLite test
 also closes and reopens all three pools after the first checkpoint, registers a
 new Coordinator instance and recovers the original workflow on replay. That
-local race-enabled check passed. The same pool-reopen case is pending a fresh
-server CI run. Pool reopening simulates loss of the host process; it does not
-kill a separate process.
+local race-enabled check passed. [CI run 52338880036](https://github.com/Zubrium/core/actions/runs/52338880036)
+passed the pool-reopen case on both PostgreSQL and MariaDB under the race
+detector. Pool reopening simulates loss of the host process; it does not kill a
+separate process.
