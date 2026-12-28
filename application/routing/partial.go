@@ -24,46 +24,31 @@ func (s *Snapshot) ListPartial(ctx context.Context, module, ns, scope, id string
 		relevant[s.owners[p]] = append(relevant[s.owners[p]], p)
 	}
 	result := data.PartialPage{Complete: true}
-	var rows []row
+	var merged pageMerge
 	for owner, owned := range relevant {
 		keys, records, next, e := s.stores[owner].List(ctx, module, ns, scope, id, "", selectors, limit)
 		if e != nil {
 			if ctx.Err() != nil {
 				return data.PartialPage{}, ctx.Err()
 			}
-			if errors.Is(e, topology.ErrStaleMap) || errors.Is(e, data.ErrInvalid) {
+			if errors.Is(e, topology.ErrStaleMap) || errors.Is(e, data.ErrInvalid) ||
+				errors.Is(e, topology.ErrInvalidMap) || errors.Is(e, topology.ErrMissingMap) || errors.Is(e, ErrPlacement) || errors.Is(e, topology.ErrPlacementProof) {
 				return data.PartialPage{}, e
 			}
 			result.Complete = false
 			result.MissingPartitions = append(result.MissingPartitions, owned...)
 			continue
 		}
-		if len(keys) != len(records) || len(keys) > limit {
-			return data.PartialPage{}, ErrPlacement
-		}
-		if next != "" {
-			result.Truncated = true
-		}
-		previous := ""
-		for i, key := range keys {
-			p, e := s.resolve(module, key)
-			if e != nil || s.owners[p] != owner || key.ScopeType != scope || key.ScopeID != id || key.RecordKey <= previous {
-				return data.PartialPage{}, ErrPlacement
-			}
-			previous = key.RecordKey
-			rows = append(rows, row{key, records[i]})
+		if err := merged.add(s, owner, scope, id, "", limit, keys, records, next); err != nil {
+			return data.PartialPage{}, err
 		}
 	}
 	if err = ctx.Err(); err != nil {
 		return data.PartialPage{}, err
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].k.RecordKey < rows[j].k.RecordKey })
-	if len(rows) > limit {
-		rows = rows[:limit]
-		result.Truncated = true
-	}
+	result.Truncated = merged.more
 	sort.Slice(result.MissingPartitions, func(i, j int) bool { return result.MissingPartitions[i] < result.MissingPartitions[j] })
-	for _, r := range rows {
+	for _, r := range merged.best {
 		result.Keys = append(result.Keys, r.k)
 		result.Records = append(result.Records, r.v)
 	}

@@ -231,9 +231,9 @@ func (b *physicalBinding) page(ctx context.Context, m, ns, t, id, after string, 
 		var next string
 		var err error
 		if expired {
-			ks, vs, next, err = raw.ListExpired(ctx, m, ns, t, id, after, 1000)
+			ks, vs, next, err = raw.ListExpired(ctx, m, ns, t, id, after, limit)
 		} else {
-			ks, vs, next, err = raw.List(ctx, m, ns, t, id, after, s, 1000)
+			ks, vs, next, err = raw.List(ctx, m, ns, t, id, after, s, limit)
 		}
 		if err != nil {
 			return nil, nil, "", err

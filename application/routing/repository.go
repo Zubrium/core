@@ -3,7 +3,6 @@ package routing
 import (
 	"context"
 	"errors"
-	"sort"
 
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
@@ -147,16 +146,59 @@ type row struct {
 	v data.Record
 }
 
+// Keep only the first limit rows across sorted owners. Validate the entire
+// incoming page even when none of its rows would make the final result.
+type pageMerge struct {
+	best, scratch []row
+	more          bool
+}
+
+func (m *pageMerge) add(s *Snapshot, owner, scope, id, after string, limit int, keys []data.Key, records []data.Record, next string) error {
+	if len(keys) != len(records) || len(keys) > limit || next != "" && (len(keys) != limit || next != keys[len(keys)-1].RecordKey) {
+		return ErrPlacement
+	}
+	prev := after
+	for _, k := range keys {
+		part, e := s.resolve(s.module, k)
+		if e != nil || s.owners[part] != owner || k.ScopeType != scope || k.ScopeID != id || k.RecordKey <= prev {
+			return ErrPlacement
+		}
+		prev = k.RecordKey
+	}
+	m.more = m.more || next != "" || len(m.best)+len(keys) > limit
+	if len(keys) == 0 {
+		return nil
+	}
+	size := min(limit, len(m.best)+len(keys))
+	if cap(m.scratch) < size {
+		m.scratch = make([]row, size)
+	} else {
+		m.scratch = m.scratch[:size]
+	}
+	i, j := 0, 0
+	for n := range m.scratch {
+		if j == len(keys) || i < len(m.best) && m.best[i].k.RecordKey < keys[j].RecordKey {
+			m.scratch[n] = m.best[i]
+			i++
+		} else {
+			m.scratch[n] = row{keys[j], records[j]}
+			j++
+		}
+	}
+	clear(m.best)
+	m.best, m.scratch = m.scratch, m.best[:0]
+	return nil
+}
+
 func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selectors []data.ContainmentSelector, limit int, expired bool) ([]data.Key, []data.Record, string, error) {
-	if m != s.module || ns != s.namespace || limit <= 0 {
+	if ctx == nil || m != s.module || ns != s.namespace || limit <= 0 {
 		return nil, nil, "", data.ErrInvalid
 	}
 	owners, err := s.sources(t, id)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	var best []row
-	more := false
+	var merged pageMerge
 	for _, owner := range owners {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, "", err
@@ -174,29 +216,14 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 		if err != nil {
 			return nil, nil, "", err
 		}
-		if len(keys) != len(records) || len(keys) > limit || next != "" && (len(keys) != limit || next != keys[len(keys)-1].RecordKey) {
-			return nil, nil, "", ErrPlacement
-		}
-		prev := after
-		for i, k := range keys {
-			part, e := s.resolve(m, k)
-			if e != nil || s.owners[part] != owner || k.ScopeType != t || k.ScopeID != id || k.RecordKey <= prev {
-				return nil, nil, "", ErrPlacement
-			}
-			prev = k.RecordKey
-			best = append(best, row{k, records[i]})
-		}
-		more = more || next != "" || len(best) > limit
-		if len(best) > limit {
-			sort.Slice(best, func(i, j int) bool { return best[i].k.RecordKey < best[j].k.RecordKey })
-			clear(best[limit:])
-			best = best[:limit]
+		if err := merged.add(s, owner, t, id, after, limit, keys, records, next); err != nil {
+			return nil, nil, "", err
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, "", err
 	}
-	sort.Slice(best, func(i, j int) bool { return best[i].k.RecordKey < best[j].k.RecordKey })
+	best := merged.best
 	keys := make([]data.Key, len(best))
 	records := make([]data.Record, len(best))
 	for i, x := range best {
@@ -204,7 +231,7 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 		records[i] = x.v
 	}
 	next := ""
-	if more {
+	if merged.more {
 		next = keys[len(keys)-1].RecordKey
 	}
 	return keys, records, next, nil

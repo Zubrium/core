@@ -6,9 +6,35 @@
 The [b8d758e comparison](../tests/evidence/core-v3-comparison-52275982049.md)
 failed on three of six backends. [Peak](https://github.com/Zubrium/core/actions/runs/52275957517)
 and [recovery](https://github.com/Zubrium/core/actions/runs/52275970140)
-completed on that revision. Track [endurance](https://github.com/Zubrium/core/actions/runs/52275947540)
-separately. The [comparison after file lookup changes](https://github.com/Zubrium/core/actions/runs/52279455741)
-targets a6f3ddc and excludes subsequent topology changes.
+completed on that revision. The two-hour [endurance](https://github.com/Zubrium/core/actions/runs/52275947540)
+test passed 5/6. SQLite + MinIO at 40 offered RPS processed 287825 requests,
+39.981 RPS, zero request or runtime errors, p50/p95/p99 3/170/384 ms.
+Both p95 and p99 exceeded the 100/250 ms limits. No causal attribution
+is possible from admission timings alone.
+
+The [comparison after file lookup changes](https://github.com/Zubrium/core/actions/runs/52279455741)
+passed 6/6 on a6f3ddc and excludes subsequent topology changes.
+Medians of the final three pairs per backend, milliseconds, baseline v2.0.1.
+
+| Backend | Offered RPS | Rounds | p95 old → new | p99 old → new |
+|---|---:|---:|---:|---:|
+| MariaDB FS | 75 | 2 | 48.688 → 49.224 | 54.648 → 56.653 |
+| MariaDB MinIO | 75 | 1 | 28.515 → 28.232 | 32.449 → 32.481 |
+| PostgreSQL FS | 250 | 1 | 21.731 → 22.603 | 23.107 → 23.958 |
+| PostgreSQL MinIO | 250 | 2 | 24.942 → 25.998 | 27.458 → 28.525 |
+| SQLite FS | 50 | 1 | 13.016 → 12.292 | 14.009 → 13.416 |
+| SQLite MinIO | 50 | 1 | 111.961 → 24.030 | 250.234 → 170.805 |
+
+## Four-owner pagination
+
+TestFourOwnerPageContract reproduced two failures on 75072ab. Partial reads
+masked an invalid map and accepted a malformed cursor. After the fix the test
+passed under `GOFLAGS=-race python3 tests/run.py unit`. With one owner offline,
+complete reads returned no data or cursor and diagnostics identified the missing
+partition. After changing one owner between pages, 100/100 keys were returned
+in order at page size 7. This uses synthetic repositories. Physical migration
+and CSV transport need separate evidence. Local E2E, lint, Go test, vet and
+build also exited successfully.
 
 ## Earlier evidence for 1c2b3c6
 
