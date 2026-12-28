@@ -1,7 +1,6 @@
 package presentation
 
 import (
-	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
@@ -12,9 +11,9 @@ type PartitionAssignment = config.PartitionAssignment
 type RuntimeConfig = config.RuntimeConfig
 type ResilienceProfile = config.ResilienceProfile
 type PlacementVerifier = config.PlacementVerifier
-type PlacementResource = topology.Resource
-type PlacementProof = topology.PlacementProof
-type PlacementCopy = topology.Copy
+type PlacementResource = config.PlacementResource
+type PlacementProof = config.PlacementProof
+type PlacementCopy = config.PlacementCopy
 
 const (
 	Standalone = config.Standalone
@@ -29,6 +28,16 @@ const RevokeActive = config.RevokeActive
 const DrainActive = config.DrainActive
 
 type DatabaseConfig = config.DatabaseConfig
+type PrimaryMode = config.PrimaryMode
+type PrimaryResolver = config.PrimaryResolver
+type PrimaryLease = config.PrimaryLease
+
+const (
+	LocalPrimary   = config.LocalPrimary
+	StablePrimary  = config.StablePrimary
+	DynamicPrimary = config.DynamicPrimary
+)
+
 type ObjectStoreConfig = config.ObjectStoreConfig
 type S3Config = config.S3Config
 type CoordinatorRuntimeConfig = config.CoordinatorRuntimeConfig

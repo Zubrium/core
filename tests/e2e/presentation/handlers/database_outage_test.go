@@ -135,7 +135,7 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := localStorageRuntimeConfig("", hostconfig.ObjectStoreConfig{Type: "fs", Directory: objects})
-	cfg.Database = hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: runtime.String(), MaxConnections: 8, ConnectTimeout: time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute, HealthInterval: 30 * time.Second}
+	cfg.Database = hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: runtime.String(), MaxConnections: 8, ConnectTimeout: time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute, HealthInterval: 30 * time.Second}
 	cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration.String(), os.Getenv("TEST_ATLAS_BINARY"), 20*time.Second
 	rt, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {

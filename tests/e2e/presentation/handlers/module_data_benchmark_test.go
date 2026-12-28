@@ -64,7 +64,7 @@ func TestModuleDataPerformanceComparison(t *testing.T) {
 		if err = observer.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='data'),(SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid())`).Scan(&initialized, &others); err != nil || initialized || others != 0 {
 			t.Fatalf("database must be empty and unused: %v %d %v", initialized, others, err)
 		}
-		cfg.Database = hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: withApplicationName(t, dsn, "module-data-bench"), MinConnections: 1, MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
+		cfg.Database = hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: withApplicationName(t, dsn, "module-data-bench"), MinConnections: 1, MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
 		cfg.MigrationDatabaseURL = migration
 		cfg.AtlasBinary = os.Getenv("TEST_ATLAS_BINARY")
 		cfg.MigrationLockTimeout = 30 * time.Second

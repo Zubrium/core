@@ -35,7 +35,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := localStorageRuntimeConfig("", hostconfig.ObjectStoreConfig{Type: "fs", Directory: objects})
-	cfg.Database = hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypeMariaDB, URL: runtimeURL, MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute}
+	cfg.Database = hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypeMariaDB, URL: runtimeURL, MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute}
 	cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migrationURL, atlas, 20*time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -132,7 +132,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 						typ = hostconfig.DatabaseTypeMariaDB
 					}
 					key += "_" + strings.ToUpper(objects)
-					cfg.Database = hostconfig.DatabaseConfig{Type: typ, URL: endpoint(t, "TEST_CORE_MATRIX_"+key+"_RUNTIME"), MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute}
+					cfg.Database = hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: typ, URL: endpoint(t, "TEST_CORE_MATRIX_"+key+"_RUNTIME"), MaxConnections: 8, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Minute, MaxIdleTime: time.Minute}
 					if database == "postgres" {
 						cfg.Database.HealthInterval = 30 * time.Second
 					}

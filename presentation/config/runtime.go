@@ -45,6 +45,10 @@ type ResourceLane = resource.Lane
 
 type FileBlockConfig = blockdomain.BlockConfig
 type FileReadPolicy = files.ReadPolicy
+type PlacementResource = topology.Resource
+type PlacementProof = topology.PlacementProof
+type PlacementCopy = topology.Copy
+type PrimaryLease = topology.PrimaryLease
 type ResilienceProfile = topology.ResilienceProfile
 type PlacementVerifier = topology.PlacementVerifier
 
@@ -126,7 +130,19 @@ const (
 // one concurrent streaming upload's staged read and final object write.
 const MinRuntimeDatabaseConnections int32 = 3
 
+type PrimaryMode string
+
+const (
+	LocalPrimary   PrimaryMode = "local"
+	StablePrimary  PrimaryMode = "stable"
+	DynamicPrimary PrimaryMode = "dynamic"
+)
+
+type PrimaryResolver = topology.PrimaryResolver
+
 type DatabaseConfig struct {
+	PrimaryMode                                              PrimaryMode
+	PrimaryResolver                                          PrimaryResolver `json:"-"`
 	Type                                                     string
 	URL                                                      string
 	SQLitePath                                               string
@@ -207,6 +223,22 @@ func (cfg RuntimeConfig) Validate() error {
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
 		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionRenewInterval <= 0 || cfg.SessionRenewInterval >= cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !appengine.ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")
+	}
+	switch cfg.Database.PrimaryMode {
+	case LocalPrimary:
+		if cfg.Database.Type != DatabaseTypeSQLite || cfg.Database.PrimaryResolver != nil {
+			return errors.New("local primary requires SQLite without discovery")
+		}
+	case StablePrimary:
+		if cfg.Database.Type == DatabaseTypeSQLite || cfg.Database.PrimaryResolver != nil {
+			return errors.New("stable primary requires a server without discovery")
+		}
+	case DynamicPrimary:
+		if cfg.Database.Type == DatabaseTypeSQLite || cfg.Database.PrimaryResolver == nil {
+			return errors.New("dynamic primary requires a server and trusted resolver")
+		}
+	default:
+		return errors.New("explicit database primary mode is required")
 	}
 	switch cfg.Database.Type {
 	case DatabaseTypePostgres:

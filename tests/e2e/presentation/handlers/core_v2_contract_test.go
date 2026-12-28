@@ -1602,7 +1602,7 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 		ResilienceProfile:    hostconfig.Standalone,
 		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Resources:            hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:             hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
+		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: migrationDSN,
 		ObjectStore:          hostconfig.ObjectStoreConfig{Type: "s3", S3: hostconfig.S3Config{PrivacyPolicy: "policy-and-acl", MultipartPartBytes: 5 << 20, MultipartAbortTimeout: 5_000_000_000, Endpoint: endpoint, Region: "us-east-1", Bucket: bucket, AccessKey: accessKey, SecretKey: secretKey, PathStyle: true, AllowInsecureHTTP: true}},
 		AtlasBinary:          os.Getenv("TEST_ATLAS_BINARY"), MigrationLockTimeout: 30 * time.Second,

@@ -174,7 +174,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			}
 		}
 	}
-	conn, err := openDatabase(ctx, cfg, existingSQLite)
+	conn, err := openDatabase(ctx, cfg, existingSQLite, systemID)
 	if err != nil {
 		return nil, "", err
 	}

@@ -42,7 +42,7 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 		return result
 	}
 	for _, shard := range cfg.Sharding.Shards {
-		conn, err := openDatabase(ctx, cfg.ForShard(shard), configured)
+		conn, err := openDatabase(ctx, cfg.ForShard(shard), configured, shard.ID)
 		if err != nil {
 			return nil, nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
 		}

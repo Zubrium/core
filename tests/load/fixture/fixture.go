@@ -152,7 +152,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			MaxPageSize: 100, MaxBatchOperations: 64},
 	}
 	if strings.HasPrefix(opts.Backend, "sqlite-") {
-		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeSQLite, SQLitePath: f.sqlitePath,
+		cfg.Database = core.DatabaseConfig{PrimaryMode: core.LocalPrimary, Type: core.DatabaseTypeSQLite, SQLitePath: f.sqlitePath,
 			SQLiteBusyTimeout: 5 * time.Second, MaxConnections: 8}
 	} else if strings.HasPrefix(opts.Backend, "mariadb-") {
 		dsn, migration := os.Getenv("CORE_LOAD_DATABASE_URL"), os.Getenv("CORE_LOAD_MIGRATION_URL")
@@ -182,7 +182,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			}
 			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
 		}
-		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
+		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypeMariaDB, URL: dsn, MaxConnections: 12,
 			ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	} else {
@@ -220,7 +220,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			}
 			dsn, migration = f.proxy.rewrite(dsn), f.proxy.rewrite(migration)
 		}
-		cfg.Database = core.DatabaseConfig{Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: 12,
+		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: 12,
 			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
 	}

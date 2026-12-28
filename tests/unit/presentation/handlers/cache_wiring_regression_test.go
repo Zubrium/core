@@ -81,8 +81,7 @@ func validCacheEnabledRuntimeConfig(observer appcache.Observer) hostconfig.Runti
 		ResilienceProfile: hostconfig.Standalone,
 		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database: hostconfig.DatabaseConfig{
-			Type:           hostconfig.DatabaseTypePostgres,
+		Database: hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 			MaxConnections: 32,
 		},

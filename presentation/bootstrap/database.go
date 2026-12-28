@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	"github.com/Zubrium/core/v3/domain/topology"
 
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
@@ -20,8 +23,8 @@ type connection struct {
 	writer *sqliteadapter.SQLiteDatabase
 }
 
-func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite bool) (*connection, error) {
-	batchSize, window := cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow
+func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite bool, resourceID string) (*connection, error) {
+	batchSize := cfg.InvalidationBatchSize
 	switch cfg.Database.Type {
 	case config.DatabaseTypePostgres:
 		migrationDatabase := cfg.Database
@@ -37,17 +40,7 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 			return nil, fmt.Errorf("migrate Core schema with Atlas: %w", err)
 		}
 		migrationPool.Close()
-		pool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(cfg.Database))
-		if err != nil {
-			return nil, err
-		}
-		if err := pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
-			pool.Close()
-			return nil, err
-		}
-		return &connection{pool: pgadapter.WrapPostgreSQL(pool), watch: func(ctx context.Context, reset func(), deliver func(string), report func(error)) {
-			pgadapter.WatchCacheInvalidations(ctx, pool, reset, deliver, report)
-		}}, nil
+		return openServerRuntime(ctx, cfg, resourceID)
 	case config.DatabaseTypeSQLite:
 		open := sqliteadapter.OpenSQLite
 		if existingSQLite {
@@ -75,20 +68,104 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 		if err != nil {
 			return nil, fmt.Errorf("migrate Core MariaDB schema: %w", err)
 		}
-		database, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(cfg.Database))
-		if err != nil {
-			return nil, err
-		}
-		if err := mariaadapter.ValidateMariaRuntimeAccess(ctx, database); err != nil {
-			_ = database.Close()
-			return nil, err
-		}
-		return &connection{pool: database, watch: func(ctx context.Context, reset func(), _ func(string), _ func(error)) {
-			mariaadapter.WatchCacheInvalidations(ctx, window, reset)
-		}}, nil
+		return openServerRuntime(ctx, cfg, resourceID)
 	default:
 		return nil, errors.New("core database type must be postgres, sqlite or mariadb")
 	}
+}
+
+// A dynamic resolver is trusted to bind the endpoint to the requested
+// database and to fence the previous writer before issuing a lease.
+type watchedPool struct {
+	db.Pool
+	watch InvalidationSource
+}
+
+func openServerRuntime(ctx context.Context, cfg config.RuntimeConfig, resourceID string) (*connection, error) {
+	open := func(ctx context.Context, database config.DatabaseConfig) (*watchedPool, error) {
+		switch database.Type {
+		case config.DatabaseTypePostgres:
+			pool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(database))
+			if err != nil {
+				return nil, err
+			}
+			var writable bool
+			if err = pool.QueryRow(ctx, "SELECT NOT pg_is_in_recovery() AND current_setting('default_transaction_read_only') = 'off'").Scan(&writable); err != nil || !writable {
+				pool.Close()
+				return nil, topology.ErrPrimaryUnavailable
+			}
+			if err = pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
+				pool.Close()
+				return nil, err
+			}
+			return &watchedPool{Pool: pgadapter.WrapPostgreSQL(pool), watch: func(ctx context.Context, reset func(), deliver func(string), report func(error)) {
+				pgadapter.WatchCacheInvalidations(ctx, pool, reset, deliver, report)
+			}}, nil
+		case config.DatabaseTypeMariaDB:
+			pool, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(database))
+			if err != nil {
+				return nil, err
+			}
+			var readOnly bool
+			if err = pool.QueryRow(ctx, "SELECT @@global.read_only").Scan(&readOnly); err != nil || readOnly {
+				_ = pool.Close()
+				return nil, topology.ErrPrimaryUnavailable
+			}
+			if err = mariaadapter.ValidateMariaRuntimeAccess(ctx, pool); err != nil {
+				_ = pool.Close()
+				return nil, err
+			}
+			return &watchedPool{Pool: pool, watch: func(ctx context.Context, reset func(), _ func(string), _ func(error)) {
+				mariaadapter.WatchCacheInvalidations(ctx, cfg.InvalidationBatchWindow, reset)
+			}}, nil
+		default:
+			return nil, errors.New("unsupported server database")
+		}
+	}
+	if cfg.Database.PrimaryMode == config.StablePrimary {
+		pool, err := open(ctx, cfg.Database)
+		if err != nil {
+			return nil, err
+		}
+		return &connection{pool: pool, watch: pool.watch}, nil
+	}
+	if cfg.Database.PrimaryMode != config.DynamicPrimary {
+		return nil, topology.ErrPrimaryUnavailable
+	}
+	resource := topology.Resource{Kind: "database", ID: resourceID, Identity: placementIdentity(cfg.Database)}
+	following, err := db.NewFollowingPool(ctx, resource, cfg.Database.PrimaryResolver, func(ctx context.Context, lease topology.PrimaryLease) (db.Pool, error) {
+		database := cfg.Database
+		database.URL = lease.Endpoint
+		pool, err := open(ctx, database)
+		if err != nil {
+			return nil, err
+		}
+		return pool, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &connection{pool: following, watch: func(ctx context.Context, reset func(), deliver func(string), report func(error)) {
+		for ctx.Err() == nil {
+			err := following.UsePrimary(ctx, func(child context.Context, pool db.Pool) {
+				pool.(*watchedPool).watch(child, reset, deliver, report)
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			reset()
+			if err != nil {
+				report(topology.ErrPrimaryUnavailable)
+			}
+			timer := time.NewTimer(cfg.InvalidationBatchWindow)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+	}}, nil
 }
 
 func mariaPoolConfig(cfg config.DatabaseConfig) mariaadapter.MariaDBConfig {

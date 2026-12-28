@@ -406,7 +406,7 @@ func localStorageRuntimeConfig(databasePath string, objectStore hostconfig.Objec
 		ResilienceProfile: hostconfig.Standalone,
 		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:          hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
+		Database:          hostconfig.DatabaseConfig{PrimaryMode: hostconfig.LocalPrimary, Type: hostconfig.DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
 		ObjectStore:       objectStore,
 		AccessGroups:      map[string]access.Level{"content": access.LevelWrite},
 		MaxMetadataBytes:  1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
