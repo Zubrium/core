@@ -71,6 +71,7 @@ type CounterConfig struct {
 }
 
 type ModuleDataNamespace struct {
+	ReadCoalescing    *ReadCoalescingConfig
 	AllowReplicaReads bool
 	AllowPartialReads bool
 	Commit            *CommitConfig
@@ -116,6 +117,7 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
+	reads             *readCoalescer
 	allowReplicaReads bool
 	allowPartial      bool
 	commit            *CommitConfig
@@ -240,6 +242,17 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			counter = &copy
 		}
+		var reads *readCoalescer
+		if namespace.ReadCoalescing != nil {
+			if !namespace.AllowReplicaReads || namespace.Mode != StoragePersistent {
+				return nil, ErrModuleDataInvalid
+			}
+			var err error
+			reads, err = newReadCoalescer(*namespace.ReadCoalescing)
+			if err != nil {
+				return nil, err
+			}
+		}
 		var limiter *resource.KeyLimiter
 		if namespace.KeyLimit != nil {
 			var err error
@@ -248,7 +261,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads, allowReplicaReads: namespace.AllowReplicaReads}
+		result[namespace.Name] = moduleDataNamespace{reads: reads, placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads, allowReplicaReads: namespace.AllowReplicaReads}
 	}
 	return result, nil
 }
@@ -428,7 +441,14 @@ func (s *Store) GetWithPolicy(ctx context.Context, key ModuleDataKey, policy dom
 		return ModuleDataRecord{}, err
 	}
 	defer release()
-	record, err := repo.GetWithPolicy(ctx, s.moduleID, domainengine.Key(key), policy)
+	var record domainengine.Record
+	if ns.reads != nil && policy.Mode == domainengine.ReadYourWrites {
+		record, err = ns.reads.read(ctx, readFlightKey{Key: domainengine.Key(key), Policy: policy}, func(work context.Context) (domainengine.Record, error) {
+			return repo.GetWithPolicy(work, s.moduleID, domainengine.Key(key), policy)
+		})
+	} else {
+		record, err = repo.GetWithPolicy(ctx, s.moduleID, domainengine.Key(key), policy)
+	}
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
 

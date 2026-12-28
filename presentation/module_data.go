@@ -70,6 +70,7 @@ type ModuleDataCounterValue = handlers.ModuleDataCounterValue
 type ModuleDataCounterConfig = handlers.ModuleDataCounterConfig
 type ModuleDataKeyLimit = handlers.ModuleDataKeyLimit
 type ModuleDataNamespace = handlers.ModuleDataNamespace
+type ModuleDataReadCoalescing = handlers.ModuleDataReadCoalescing
 type ModuleDataDescriptor = handlers.ModuleDataDescriptor
 type ModuleDataLimits = handlers.ModuleDataLimits
 type ModuleDataKey = handlers.ModuleDataKey

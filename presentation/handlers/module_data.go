@@ -81,6 +81,7 @@ const ModuleDataCounterStriped = appengine.CounterStriped
 type ModuleDataCounterValue = appengine.CounterValue
 type ModuleDataCounterConfig = appengine.CounterConfig
 type ModuleDataKeyLimit = appengine.KeyLimitConfig
+type ModuleDataReadCoalescing = appengine.ReadCoalescingConfig
 type ModuleDataNamespace = appengine.ModuleDataNamespace
 type ModuleDataDescriptor = appengine.ModuleDataDescriptor
 type ModuleDataLimits = appengine.ModuleDataLimits
