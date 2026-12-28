@@ -67,14 +67,15 @@ type KeyLimitConfig = resource.KeyLimitConfig
 type CounterConfig struct{ MaxAttempts int }
 
 type ModuleDataNamespace struct {
-	Commit     *CommitConfig
-	Counter    *CounterConfig
-	KeyLimit   *KeyLimitConfig
-	Placement  Placement
-	Mode       StorageMode
-	Name       string
-	ScopeTypes []string
-	Fields     map[string]SelectorField
+	AllowPartialReads bool
+	Commit            *CommitConfig
+	Counter           *CounterConfig
+	KeyLimit          *KeyLimitConfig
+	Placement         Placement
+	Mode              StorageMode
+	Name              string
+	ScopeTypes        []string
+	Fields            map[string]SelectorField
 }
 
 type ModuleDataDescriptor struct {
@@ -110,14 +111,15 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
-	commit     *CommitConfig
-	counter    *CounterConfig
-	keyLimiter *resource.KeyLimiter
-	routed     domainengine.Repository
-	placement  Placement
-	scopes     map[string]struct{}
-	fields     map[string]SelectorField
-	mode       StorageMode
+	allowPartial bool
+	commit       *CommitConfig
+	counter      *CounterConfig
+	keyLimiter   *resource.KeyLimiter
+	routed       domainengine.Repository
+	placement    Placement
+	scopes       map[string]struct{}
+	fields       map[string]SelectorField
+	mode         StorageMode
 }
 
 // Store is a capability bound to one registered owner ID and its
@@ -235,7 +237,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads}
 	}
 	return result, nil
 }
@@ -864,4 +866,32 @@ func toUint64(value any) uint64 {
 	default:
 		return 0
 	}
+}
+
+// ListPartial is intended for explicitly registered diagnostic operations.
+// It cannot be used to continue a paginated export.
+func (s *Store) ListPartial(ctx context.Context, namespaceName, scopeType, scopeID string, selectors []ModuleDataSelector, limit int) (domainengine.PartialPage, error) {
+	if s == nil || ctx == nil || !validModuleDataText(scopeID, 256) || limit < 1 || limit > s.limits.MaxPageSize {
+		return domainengine.PartialPage{}, ErrModuleDataInvalid
+	}
+	ns, ok := s.namespace(namespaceName, scopeType)
+	if !ok || !ns.allowPartial || ns.mode != StoragePersistent {
+		return domainengine.PartialPage{}, ErrModuleDataInvalid
+	}
+	containment, err := selectorsToContainment(ns, selectors, s.limits.MaxSelectors, s.limits.MaxSelectorValues, s.limits.MaxIndexBytes)
+	if err != nil {
+		return domainengine.PartialPage{}, err
+	}
+	repo, ok := s.repo(namespaceName).(domainengine.PartialRepository)
+	if !ok {
+		return domainengine.PartialPage{}, ErrModuleDataUnavailable
+	}
+	result, err := repo.ListPartial(ctx, s.moduleID, namespaceName, scopeType, scopeID, containment, moduleDataPageLimit(s.limits, limit))
+	if err != nil {
+		return domainengine.PartialPage{}, moduleDataStoreError(err)
+	}
+	if err = validateModuleDataPage(namespaceName, scopeType, scopeID, result.Keys, result.Records, ""); err != nil {
+		return domainengine.PartialPage{}, err
+	}
+	return result, nil
 }

@@ -43,7 +43,7 @@ func TestTwoPhysicalSQLiteShards(t *testing.T) {
 	}
 	const m = "engine.shard"
 	policy := Placement{Strategy: "hash", Partitions: 4096}
-	desc := ModuleDataDescriptor{ModuleID: m, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}}}}
+	desc := ModuleDataDescriptor{ModuleID: m, Namespaces: []ModuleDataNamespace{{Name: "records", Mode: ModuleDataPersistent, Placement: policy, ScopeTypes: []string{"global"}, AllowPartialReads: true}}}
 	open := func(left, right *Runtime) *ModuleDataStore {
 		owners := make([]string, 4096)
 		for i := range owners {
@@ -111,6 +111,10 @@ func TestTwoPhysicalSQLiteShards(t *testing.T) {
 	keys, rows, next, err := s.List(ctx, "records", "global", "one", "", nil, 2)
 	if err == nil || keys != nil || rows != nil || next != "" {
 		t.Fatalf("partial page %v %q %v", keys, next, err)
+	}
+	partial, err := s.ListPartial(ctx, "records", "global", "one", nil, 2)
+	if err != nil || partial.Complete || len(partial.MissingPartitions) == 0 || len(partial.Keys) != 2 || partial.Keys[0].RecordKey != "a" || partial.Keys[1].RecordKey != "c" {
+		t.Fatalf("diagnostic complete=%v keys=%v missing=%d err=%v", partial.Complete, partial.Keys, len(partial.MissingPartitions), err)
 	}
 }
 

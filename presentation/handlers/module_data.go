@@ -58,6 +58,7 @@ type ModuleDataEventFailure = appengine.EventFailure
 const ModuleDataEventTemporary = appengine.EventTemporary
 const ModuleDataEventPermanent = appengine.EventPermanent
 
+type ModuleDataPartialPage = data.PartialPage
 type ModuleDataEventConfig = appengine.EventConfig
 type ModuleDataEventRequest = appengine.EventRequest
 type ModuleDataDurableEvent = appengine.DurableEvent

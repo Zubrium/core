@@ -51,6 +51,20 @@ type Mutation struct {
 // alternatives prepared by the application layer.
 type ContainmentSelector struct{ Alternatives []json.RawMessage }
 
+// PartialPage is a bounded diagnostic view. It deliberately has no cursor:
+// missing partitions cannot be skipped safely in a complete export.
+type PartialPage struct {
+	Keys              []Key
+	Records           []Record
+	MissingPartitions []uint32
+	Complete          bool
+	Truncated         bool
+}
+
+type PartialRepository interface {
+	ListPartial(context.Context, string, string, string, string, []ContainmentSelector, int) (PartialPage, error)
+}
+
 type Repository interface {
 	Get(context.Context, string, Key) (Record, error)
 	GetExpired(context.Context, string, Key) (Record, error)

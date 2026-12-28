@@ -46,6 +46,7 @@ type ModuleDataEventFailure = handlers.ModuleDataEventFailure
 const ModuleDataEventTemporary = handlers.ModuleDataEventTemporary
 const ModuleDataEventPermanent = handlers.ModuleDataEventPermanent
 
+type ModuleDataPartialPage = handlers.ModuleDataPartialPage
 type ModuleDataEventConfig = handlers.ModuleDataEventConfig
 type ModuleDataEventRequest = handlers.ModuleDataEventRequest
 type ModuleDataDurableEvent = handlers.ModuleDataDurableEvent
