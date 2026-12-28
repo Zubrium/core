@@ -50,6 +50,7 @@ jobs:
       TEST_CORE_RUNTIME_ROLE_DATABASE_URL: postgres://core_runtime_escalated:runtime-escalated-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
       TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
       TEST_COORDINATOR_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_ci?sslmode=disable
+      TEST_COORDINATOR_HEARTBEAT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_heartbeat_ci?sslmode=disable
       TEST_COORDINATOR_WORKFLOW_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_ci?sslmode=disable
       TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_race_ci?sslmode=disable
       TEST_COORDINATOR_CHILDREN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_children_ci?sslmode=disable

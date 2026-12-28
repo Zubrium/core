@@ -28,3 +28,18 @@ restart and PostgreSQL-outage seed/replay checks passed, fault-phase traffic was
 observer did record one cache invalidation listener disconnect during the
 injected outage. This successful repeat does not explain attempt 1 or prove a
 fix; both attempts remain relevant evidence.
+
+On [run 52411770497](https://github.com/Zubrium/core/actions/runs/52411770497)
+(commit `73ff0f5`), the load matrix passed 4/4. PostgreSQL/FS reported all
+five new aggregate activity fields in 63/63 samples; maximum sampled lock
+waits and I/O waits were 0, maximum idle transactions 2, and maximum observed
+transaction age 2 ms. There was no Coordinator fatal event in that run. These
+two-second samples do not explain or rule out transient waits in attempt 1.
+
+A separate controlled PostgreSQL row-lock experiment has been added as
+`TestDisposablePostgresHeartbeatRowLockRecovery`. CI provisions the dedicated
+database `zubrium_core_qa_heartbeat_ci` in its disposable PostgreSQL service.
+The local command discovered the test but **skipped** it because the database
+was not configured; PostgreSQL execution and outcome remain pending CI. This
+experiment tests a possible mechanism and does not establish that it caused the
+original smoke failure.
