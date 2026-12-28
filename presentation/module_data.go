@@ -32,6 +32,12 @@ type ModuleDataStorageMode = handlers.ModuleDataStorageMode
 const ModuleDataPersistent = handlers.ModuleDataPersistent
 const ModuleDataEphemeral = handlers.ModuleDataEphemeral
 
+type ModuleDataReadPolicy = handlers.ModuleDataReadPolicy
+
+const ModuleDataReadStrong = handlers.ModuleDataReadStrong
+const ModuleDataReadYourWrites = handlers.ModuleDataReadYourWrites
+const ModuleDataReadBoundedStaleness = handlers.ModuleDataReadBoundedStaleness
+
 type ModuleDataRevision = handlers.ModuleDataRevision
 
 func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {

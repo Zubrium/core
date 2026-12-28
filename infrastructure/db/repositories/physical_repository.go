@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Zubrium/core/v3/application/readrouting"
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
@@ -13,6 +14,7 @@ import (
 // PhysicalRepository binds a physical shard to an immutable catalog snapshot.
 type PhysicalRepository struct {
 	Pool           db.Pool
+	Reads          *readrouting.Router
 	Shard          string
 	MaxChangeBytes int
 }
@@ -102,7 +104,7 @@ func (b *physicalBinding) partition(ctx context.Context, module string, k data.K
 	if f.Generation > b.generation || f.State != FenceActive && f.State != FenceCopying {
 		return FencedPartitionRepository{}, topology.ErrStaleMap
 	}
-	return FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: b.physical.Pool}, Fence: f, Policy: b.policy, Shard: b.physical.Shard, Journal: PartitionJournal{Pool: b.physical.Pool, MaxChangeBytes: b.physical.MaxChangeBytes}}, nil
+	return FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: b.physical.Pool, Reads: b.physical.Reads}, Fence: f, Policy: b.policy, Shard: b.physical.Shard, Journal: PartitionJournal{Pool: b.physical.Pool, MaxChangeBytes: b.physical.MaxChangeBytes}}, nil
 }
 
 func (b *physicalBinding) Get(ctx context.Context, m string, k data.Key) (data.Record, error) {
@@ -112,6 +114,18 @@ func (b *physicalBinding) Get(ctx context.Context, m string, k data.Key) (data.R
 	}
 	return r.Get(ctx, m, k)
 }
+func (b *physicalBinding) GetWithPolicy(ctx context.Context, m string, k data.Key, policy data.ReadPolicy) (data.Record, error) {
+	r, err := b.partition(ctx, m, k)
+	if err != nil {
+		return data.Record{}, err
+	}
+	value, err := r.ModuleDataRepository.GetWithPolicy(ctx, m, k, policy)
+	if fenceErr := r.visible(ctx); fenceErr != nil {
+		return data.Record{}, fenceErr
+	}
+	return value, err
+}
+
 func (b *physicalBinding) GetExpired(ctx context.Context, m string, k data.Key) (data.Record, error) {
 	r, e := b.partition(ctx, m, k)
 	if e != nil {
@@ -208,7 +222,7 @@ func (b *physicalBinding) page(ctx context.Context, m, ns, t, id, after string, 
 	for _, part := range parts {
 		relevant[part] = true
 	}
-	raw := ModuleDataRepository{Pool: b.physical.Pool}
+	raw := ModuleDataRepository{Pool: b.physical.Pool, Reads: b.physical.Reads}
 	var keys []data.Key
 	var records []data.Record
 	for {

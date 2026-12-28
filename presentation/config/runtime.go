@@ -139,10 +139,18 @@ const (
 )
 
 type PrimaryResolver = topology.PrimaryResolver
+type ReplicaVerifier = topology.ReplicaVerifier
+type ReadReplicaConfig struct {
+	Endpoints   []string
+	Verifier    ReplicaVerifier `json:"-"`
+	Fallback    ResourceConfig
+	ReadTimeout time.Duration
+}
 
 type DatabaseConfig struct {
 	PrimaryMode                                              PrimaryMode
 	PrimaryResolver                                          PrimaryResolver `json:"-"`
+	ReadReplicas                                             *ReadReplicaConfig
 	Type                                                     string
 	URL                                                      string
 	SQLitePath                                               string
@@ -223,6 +231,23 @@ func (cfg RuntimeConfig) Validate() error {
 		cfg.MaxObjectBytes > MaxS3PutObjectBytes || cfg.MaintenanceInterval <= 0 || cfg.MaintenanceTimeout <= 0 || cfg.PendingTTL <= 0 || cfg.MaintenanceBatchSize <= 0 ||
 		cfg.EphemeralSessionCapacity <= 0 || cfg.SessionIdleTTL <= 0 || cfg.SessionRenewInterval <= 0 || cfg.SessionRenewInterval >= cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL < cfg.SessionIdleTTL || cfg.SessionAbsoluteTTL > 365*24*time.Hour || !appengine.ValidModuleDataLimits(cfg.ModuleData) {
 		return errors.New("invalid core storage, Atlas, or maintenance configuration")
+	}
+	if r := cfg.Database.ReadReplicas; r != nil {
+		if cfg.Database.Type == DatabaseTypeSQLite || r.Verifier == nil || len(r.Endpoints) == 0 || r.ReadTimeout <= 0 {
+			return errors.New("read replicas require server database, verified endpoints and explicit timeout")
+		}
+		seen := map[string]bool{}
+		for _, endpoint := range r.Endpoints {
+			if endpoint == "" || endpoint == cfg.Database.URL || seen[endpoint] {
+				return errors.New("invalid or duplicate read replica endpoint")
+			}
+			seen[endpoint] = true
+		}
+		budget, err := resource.New(r.Fallback)
+		if err != nil {
+			return errors.New("invalid primary fallback resource budget")
+		}
+		budget.Close()
 	}
 	switch cfg.Database.PrimaryMode {
 	case LocalPrimary:

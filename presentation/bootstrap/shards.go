@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Zubrium/core/v3/application/readrouting"
 	"github.com/Zubrium/core/v3/application/resilience"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/routing"
@@ -13,7 +14,7 @@ import (
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
-func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager, guard *resilience.Guard) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
+func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, systemReads *readrouting.Router, resources *resource.Manager, guard *resilience.Guard) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
 	catalog := repositories.PlacementCatalog{Pool: system}
 	configured, err := catalog.Configured(ctx)
 	if err != nil {
@@ -26,7 +27,7 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 		return nil, nil, nil, nil
 	}
 	pools := map[string]db.Pool{cfg.Sharding.SystemID: system}
-	stores := map[string]routing.PhysicalStore{cfg.Sharding.SystemID: repositories.PhysicalRepository{Pool: system, Shard: cfg.Sharding.SystemID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}}
+	stores := map[string]routing.PhysicalStore{cfg.Sharding.SystemID: repositories.PhysicalRepository{Pool: system, Reads: systemReads, Shard: cfg.Sharding.SystemID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}}
 	var release []func() error
 	closeAll := func() error {
 		var result error
@@ -57,7 +58,7 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 			conn.writer.SetWriterAdmission(writer)
 		}
 		pools[shard.ID] = db.LimitedPool{Pool: conn.pool, Manager: resources}
-		stores[shard.ID] = repositories.PhysicalRepository{Pool: db.LimitedPool{Pool: conn.pool, Manager: resources}, Shard: shard.ID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}
+		stores[shard.ID] = repositories.PhysicalRepository{Reads: conn.reads, Pool: db.LimitedPool{Pool: conn.pool, Manager: resources}, Shard: shard.ID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}
 	}
 	d, err := routing.OpenDirectory(ctx, catalog, cfg.Sharding.Assignments, stores)
 	if err != nil {

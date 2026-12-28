@@ -44,6 +44,12 @@ const (
 	ModuleDataEphemeral  = appengine.StorageEphemeral
 )
 
+type ModuleDataReadPolicy = data.ReadPolicy
+
+const ModuleDataReadStrong = data.ReadStrong
+const ModuleDataReadYourWrites = data.ReadYourWrites
+const ModuleDataReadBoundedStaleness = data.ReadBoundedStaleness
+
 type ModuleDataRevision = data.Revision
 
 func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {

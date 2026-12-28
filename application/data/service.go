@@ -71,6 +71,7 @@ type CounterConfig struct {
 }
 
 type ModuleDataNamespace struct {
+	AllowReplicaReads bool
 	AllowPartialReads bool
 	Commit            *CommitConfig
 	Counter           *CounterConfig
@@ -115,15 +116,16 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
-	allowPartial bool
-	commit       *CommitConfig
-	counter      *CounterConfig
-	keyLimiter   *resource.KeyLimiter
-	routed       domainengine.Repository
-	placement    Placement
-	scopes       map[string]struct{}
-	fields       map[string]SelectorField
-	mode         StorageMode
+	allowReplicaReads bool
+	allowPartial      bool
+	commit            *CommitConfig
+	counter           *CounterConfig
+	keyLimiter        *resource.KeyLimiter
+	routed            domainengine.Repository
+	placement         Placement
+	scopes            map[string]struct{}
+	fields            map[string]SelectorField
+	mode              StorageMode
 }
 
 // Store is a capability bound to one registered owner ID and its
@@ -180,7 +182,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 	}
 	result := make(map[string]moduleDataNamespace, len(descriptor.Namespaces))
 	for _, namespace := range descriptor.Namespaces {
-		if !namespace.Placement.Valid() || namespace.Mode == StorageEphemeral && namespace.Placement.Strategy != topology.Single {
+		if !namespace.Placement.Valid() || namespace.Mode == StorageEphemeral && (namespace.Placement.Strategy != topology.Single || namespace.AllowReplicaReads) {
 			return nil, ErrModuleDataInvalid
 		}
 		if namespace.Mode != StoragePersistent && namespace.Mode != StorageEphemeral || len(namespace.Name) > 255 || !moduleNamespacePattern.MatchString(namespace.Name) || len(namespace.ScopeTypes) == 0 {
@@ -246,7 +248,7 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 				return nil, ErrModuleDataInvalid
 			}
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter, counter: counter, commit: commit, allowPartial: namespace.AllowPartialReads, allowReplicaReads: namespace.AllowReplicaReads}
 	}
 	return result, nil
 }
@@ -401,6 +403,32 @@ func (s *Store) Get(ctx context.Context, key ModuleDataKey) (ModuleDataRecord, e
 	}
 	defer release()
 	record, err := s.repo(key.Namespace).Get(ctx, s.moduleID, domainengine.Key(key))
+	return ModuleDataRecord(record), moduleDataStoreError(err)
+}
+
+// GetWithPolicy explicitly opts a single read into a consistency policy.
+// Replica reads must also be enabled in the registered namespace.
+func (s *Store) GetWithPolicy(ctx context.Context, key ModuleDataKey, policy domainengine.ReadPolicy) (ModuleDataRecord, error) {
+	if !s.validateKey(key) || !policy.Valid() {
+		return ModuleDataRecord{}, ErrModuleDataInvalid
+	}
+	if policy.Mode == domainengine.ReadStrong {
+		return s.Get(ctx, key)
+	}
+	ns := s.namespaces[key.Namespace]
+	if !ns.allowReplicaReads || ns.mode != StoragePersistent {
+		return ModuleDataRecord{}, ErrModuleDataInvalid
+	}
+	repo, ok := s.repo(key.Namespace).(domainengine.ConsistentRepository)
+	if !ok {
+		return ModuleDataRecord{}, ErrModuleDataUnavailable
+	}
+	release, err := s.admitKeys(ctx, key)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	defer release()
+	record, err := repo.GetWithPolicy(ctx, s.moduleID, domainengine.Key(key), policy)
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
 

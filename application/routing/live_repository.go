@@ -38,6 +38,9 @@ func withPlacement[T any](ctx context.Context, r liveRepository, operation func(
 func (r liveRepository) Get(ctx context.Context, m string, k data.Key) (data.Record, error) {
 	return withPlacement(ctx, r, func(s *Snapshot) (data.Record, error) { return s.Get(ctx, m, k) })
 }
+func (r liveRepository) GetWithPolicy(ctx context.Context, m string, k data.Key, policy data.ReadPolicy) (data.Record, error) {
+	return withPlacement(ctx, r, func(s *Snapshot) (data.Record, error) { return s.GetWithPolicy(ctx, m, k, policy) })
+}
 func (r liveRepository) GetExpired(ctx context.Context, m string, k data.Key) (data.Record, error) {
 	return withPlacement(ctx, r, func(s *Snapshot) (data.Record, error) { return s.GetExpired(ctx, m, k) })
 }

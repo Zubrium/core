@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zubrium/core/v3/application/readrouting"
+	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/domain/topology"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
@@ -21,6 +24,7 @@ type connection struct {
 	pool   db.Pool
 	watch  InvalidationSource
 	writer *sqliteadapter.SQLiteDatabase
+	reads  *readrouting.Router
 }
 
 func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite bool, resourceID string) (*connection, error) {
@@ -40,7 +44,7 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 			return nil, fmt.Errorf("migrate Core schema with Atlas: %w", err)
 		}
 		migrationPool.Close()
-		return openServerRuntime(ctx, cfg, resourceID)
+		return openServerWithReads(ctx, cfg, resourceID)
 	case config.DatabaseTypeSQLite:
 		open := sqliteadapter.OpenSQLite
 		if existingSQLite {
@@ -68,10 +72,84 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 		if err != nil {
 			return nil, fmt.Errorf("migrate Core MariaDB schema: %w", err)
 		}
-		return openServerRuntime(ctx, cfg, resourceID)
+		return openServerWithReads(ctx, cfg, resourceID)
 	default:
 		return nil, errors.New("core database type must be postgres, sqlite or mariadb")
 	}
+}
+
+// readOwnedPool releases replica pools and their dedicated fallback budget.
+type readOwnedPool struct {
+	db.Pool
+	replicas []*repositories.SQLReplica
+	budget   *resource.Manager
+}
+
+func (p *readOwnedPool) Close() error {
+	var errs []error
+	for _, replica := range p.replicas {
+		errs = append(errs, replica.Close())
+	}
+	p.budget.Close()
+	errs = append(errs, p.Pool.Close())
+	return errors.Join(errs...)
+}
+func openServerWithReads(ctx context.Context, cfg config.RuntimeConfig, id string) (*connection, error) {
+	conn, err := openServerRuntime(ctx, cfg, id)
+	if err != nil || cfg.Database.ReadReplicas == nil {
+		return conn, err
+	}
+	rc := cfg.Database.ReadReplicas
+	budget, err := resource.New(rc.Fallback)
+	if err != nil {
+		_ = conn.pool.Close()
+		return nil, err
+	}
+	owned := &readOwnedPool{Pool: conn.pool, budget: budget}
+	resourceID := topology.Resource{Kind: "database", ID: id, Identity: placementIdentity(cfg.Database)}
+	var readers []readrouting.Replica
+	for _, endpoint := range rc.Endpoints {
+		endpoint := endpoint
+		replica := &repositories.SQLReplica{Dialect: cfg.Database.Type, Timeout: rc.ReadTimeout, Open: func(ctx context.Context) (db.Pool, error) {
+			if err := rc.Verifier.VerifyReplica(ctx, resourceID, endpoint); err != nil {
+				return nil, topology.ErrPrimaryUnavailable
+			}
+			dc := cfg.Database
+			dc.URL = endpoint
+			switch dc.Type {
+			case config.DatabaseTypePostgres:
+				pool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(dc))
+				if err != nil {
+					return nil, topology.ErrPrimaryUnavailable
+				}
+				if err = pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
+					pool.Close()
+					return nil, topology.ErrPrimaryUnavailable
+				}
+				return pgadapter.WrapPostgreSQL(pool), nil
+			case config.DatabaseTypeMariaDB:
+				pool, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(dc))
+				if err != nil {
+					return nil, topology.ErrPrimaryUnavailable
+				}
+				if err = mariaadapter.ValidateMariaRuntimeAccess(ctx, pool); err != nil {
+					_ = pool.Close()
+					return nil, topology.ErrPrimaryUnavailable
+				}
+				return pool, nil
+			}
+			return nil, topology.ErrPrimaryUnavailable
+		}}
+		owned.replicas = append(owned.replicas, replica)
+		readers = append(readers, replica)
+	}
+	conn.reads, err = readrouting.New(readers, budget)
+	if err != nil {
+		_ = owned.Close()
+		return nil, err
+	}
+	conn.pool = owned
+	return conn, nil
 }
 
 // A dynamic resolver is trusted to bind the endpoint to the requested

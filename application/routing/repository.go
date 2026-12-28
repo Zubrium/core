@@ -61,6 +61,19 @@ func (s *Snapshot) Get(ctx context.Context, m string, k data.Key) (data.Record, 
 	}
 	return r.Get(ctx, m, k)
 }
+func (s *Snapshot) GetWithPolicy(ctx context.Context, m string, k data.Key, policy data.ReadPolicy) (data.Record, error) {
+	r, err := s.store(m, k)
+	if err != nil {
+		return data.Record{}, err
+	}
+	if cr, ok := r.(data.ConsistentRepository); ok {
+		return cr.GetWithPolicy(ctx, m, k, policy)
+	}
+	if policy.Mode == data.ReadStrong && policy.Valid() {
+		return r.Get(ctx, m, k)
+	}
+	return data.Record{}, data.ErrInvalid
+}
 func (s *Snapshot) GetExpired(ctx context.Context, m string, k data.Key) (data.Record, error) {
 	r, e := s.store(m, k)
 	if e != nil {

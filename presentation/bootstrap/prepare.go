@@ -205,7 +205,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			_ = database.Close()
 		}
 	}()
-	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, resources, guard)
+	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, conn.reads, resources, guard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -291,7 +291,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	staging := storage.NewStagingService(repositories.StagingRepository{Pool: database,
 		Store:    objects,
 		MaxBytes: cfg.MaxObjectBytes}, cfg.MaxObjectBytes)
-	moduleDataRepository := repositories.ModuleDataRepository{Pool: database}
+	moduleDataRepository := repositories.ModuleDataRepository{Pool: database, Reads: conn.reads}
 	moduleDataMemory, err := ephemeral.NewModuleData(cfg.ModuleData.MaxEphemeralRecords, cfg.ModuleData.MaxEphemeralBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("initialize Core ephemeral module data: %w", err)
