@@ -278,3 +278,39 @@ func (c *WorkflowClient) Subscribe(ctx context.Context, id uuid.UUID, poll time.
 	}()
 	return ch, nil
 }
+
+func (c *WorkflowClient) taskAddresses(ctx context.Context, workflow, parent uuid.UUID) (corecoord.TaskAddressRepository, error) {
+	if c == nil || ctx == nil || workflow == uuid.Nil || parent == uuid.Nil {
+		return nil, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	addresses, ok := c.store.(corecoord.TaskAddressRepository)
+	if !ok || isNilInterface(addresses) {
+		return nil, ErrInvalid
+	}
+	return addresses, nil
+}
+
+// ResolveTaskID does not enumerate the graph or read task payloads.
+func (c *WorkflowClient) ResolveTaskID(ctx context.Context, workflow, parent uuid.UUID, emission string) (uuid.UUID, error) {
+	addresses, err := c.taskAddresses(ctx, workflow, parent)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !validCoordinatorIdempotencyKey(emission) {
+		return uuid.Nil, ErrInvalid
+	}
+	return addresses.ResolveTaskID(ctx, c.taskClass, c.instanceID, c.configEpoch, workflow, parent, emission)
+}
+
+// ChildTaskIDs returns the durable emission receipt after the parent commits.
+// Uncommitted and foreign parents are indistinguishable from missing tasks.
+func (c *WorkflowClient) ChildTaskIDs(ctx context.Context, workflow, parent uuid.UUID) (map[string]uuid.UUID, error) {
+	addresses, err := c.taskAddresses(ctx, workflow, parent)
+	if err != nil {
+		return nil, err
+	}
+	return addresses.ChildTaskIDs(ctx, c.taskClass, c.instanceID, c.configEpoch, workflow, parent)
+}

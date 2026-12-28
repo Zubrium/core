@@ -301,3 +301,10 @@ type TaskOutcome struct {
 	Result   json.RawMessage
 	Children []TaskChild
 }
+
+// TaskAddressRepository looks up committed child identities under a single
+// parent. The caller's owner class and instance epoch are bound by Core.
+type TaskAddressRepository interface {
+	ResolveTaskID(context.Context, string, uuid.UUID, int64, uuid.UUID, uuid.UUID, string) (uuid.UUID, error)
+	ChildTaskIDs(context.Context, string, uuid.UUID, int64, uuid.UUID, uuid.UUID) (map[string]uuid.UUID, error)
+}

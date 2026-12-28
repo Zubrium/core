@@ -79,6 +79,16 @@ func TestDisposableOwnerScopedTaskResult(t *testing.T) {
 			t.Fatalf("claim prerender child: %+v %v", claimed, err)
 		}
 		child := claimed[0]
+		if child.ParentTaskID != root.ID {
+			t.Fatal("missing parent identity")
+		}
+		ids, err := client.ChildTaskIDs(ctx, receipt.WorkflowID, root.ID)
+		if err != nil || len(ids) != 1 || ids[child.EmissionKey] != child.ID {
+			t.Fatalf("committed children %v %v", ids, err)
+		}
+		if id, e := client.ResolveTaskID(ctx, receipt.WorkflowID, root.ID, child.EmissionKey); e != nil || id != child.ID {
+			t.Fatalf("resolve task %s %v", id, e)
+		}
 		childResult := json.RawMessage(`{"format":"website.build-result/v1","input_digest":"abc"}`)
 		if err := store.Complete(ctx, child.ID, owner, epoch, child.FencingToken, 100, 8, time.Hour,
 			corecoord.TaskOutcome{Result: childResult}); err != nil {

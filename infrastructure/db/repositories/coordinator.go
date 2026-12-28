@@ -650,7 +650,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 		}
 		task, err := scanTask(tx.QueryRow(ctx, `SELECT t.task_id,t.workflow_id,t.task_kind,t.task_class_id,t.operation_id,t.contract_version,COALESCE(t.emission_key,''),
 			w.idempotency_key,t.payload,t.state,t.attempts,t.max_attempts,t.available_at,t.lease_owner,t.lease_until,t.fencing_token,t.config_epoch,
-			t.result,COALESCE(t.error_code,''),t.created_at,t.updated_at,t.is_cleanup FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id) WHERE t.task_id=$1`, taskID))
+			t.result,COALESCE(t.error_code,''),t.created_at,t.updated_at,t.is_cleanup,t.parent_task_id FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id) WHERE t.task_id=$1`, taskID))
 		if err != nil {
 			return nil, err
 		}
@@ -1047,19 +1047,20 @@ func scanTask(row rowScanner) (Task, error) {
 	var kind string
 	var taskClass, operationID sql.NullString
 	var contractVersion sql.NullInt32
-	var leaseOwner uuid.NullUUID
+	var leaseOwner, parent uuid.NullUUID
 	var leaseUntil sql.NullTime
 	var errorCode sql.NullString
 	var payload, result []byte
 	err := row.Scan(&task.ID, &task.WorkflowID, &kind, &taskClass, &operationID, &contractVersion,
 		&task.EmissionKey, &task.IdempotencyKey, &payload, &task.State, &task.Attempts, &task.MaxAttempts, &task.AvailableAt, &leaseOwner,
-		&leaseUntil, &task.FencingToken, &task.ConfigEpoch, &result, &errorCode, &task.CreatedAt, &task.UpdatedAt, &task.Cleanup)
+		&leaseUntil, &task.FencingToken, &task.ConfigEpoch, &result, &errorCode, &task.CreatedAt, &task.UpdatedAt, &task.Cleanup, &parent)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return Task{}, ErrTaskMissing
 	}
 	if err != nil {
 		return Task{}, err
 	}
+	task.ParentTaskID = parent.UUID
 	task.Kind = coordination.TaskKind(kind)
 	if task.Kind == coordination.TaskKindOperation {
 		if !taskClass.Valid || !operationID.Valid || !contractVersion.Valid {
