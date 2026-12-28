@@ -283,6 +283,21 @@ table "runtime" {
   }
 }
 table "tasks" {
+  column "is_cleanup" {
+    null = "false"
+    postgres {
+      type = "boolean"
+      default = "false"
+    }
+    sqlite {
+      type = "integer"
+      default = "0"
+    }
+    mariadb {
+      type = "boolean"
+      default = "0"
+    }
+  }
   column "task_id" {
     postgres {
       null = "false"
@@ -834,6 +849,21 @@ table "tasks" {
   }
 }
 table "workflows" {
+  column "cancel_requested" {
+    null = "false"
+    postgres {
+      type = "boolean"
+      default = "false"
+    }
+    sqlite {
+      type = "integer"
+      default = "0"
+    }
+    mariadb {
+      type = "boolean"
+      default = "0"
+    }
+  }
   column "workflow_id" {
     postgres {
       null = "false"

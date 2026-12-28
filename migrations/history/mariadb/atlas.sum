@@ -1,4 +1,5 @@
-h1:v2fooRf0UUxeLWTco744QMAy8tcm+AmE7d8Wk0cbTjM=
+h1:gHrHskRnRETjGEzNiCb1pXzz9TxPNjPRusUWlpKj8u8=
 001_init.sql h1:DioLONIBBsmj8VNEyIDEN9cSwLaR4vXxi6CLer1OIDw=
 002_block_manifests.sql h1:yBsw3hkkjXyb6VnGepHzpxaNdVLwgWKQyrXdVywlRy0=
 003_replica_targets.sql h1:G3f/etFLWcDwHLUyc0d+1EY+2QHDADHVIdPMsoZrv3g=
+004_workflow_cleanup.sql h1:hdfuOeoumTWwLEt51nyK04OQBYHajJzYGDIqE64TFSk=

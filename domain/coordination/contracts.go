@@ -57,7 +57,11 @@ type WorkflowControlRepository interface {
 
 // WorkflowStatus is the bounded polling view. Results and task graphs are
 // retrieved separately through owner-scoped capabilities.
+type WorkflowProgress struct{ Total, Completed int }
 type WorkflowStatus struct {
+	Outcome   string
+	Cleanup   string
+	Progress  WorkflowProgress
 	ID        uuid.UUID
 	State     string
 	UpdatedAt time.Time
@@ -109,6 +113,7 @@ type OperationRef struct {
 // Task is the durable unit in a workflow. An operation task is dispatched by
 // the outer composition; a join task is completed by Core after dependencies succeed.
 type Task struct {
+	Cleanup        bool
 	ID             uuid.UUID
 	WorkflowID     uuid.UUID
 	Kind           TaskKind
@@ -229,6 +234,8 @@ type TaskPage struct {
 }
 
 type TaskChild struct {
+	// Cleanup tasks run after their dependencies terminate, including on cancellation.
+	Cleanup            bool
 	Kind               TaskKind
 	Operation          *OperationRef
 	EmissionKey        string

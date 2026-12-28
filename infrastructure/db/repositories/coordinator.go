@@ -83,19 +83,16 @@ func RegisterCoordinatorInstance(ctx context.Context, pool sqldb.Pool, instanceI
 		if active {
 			return 0, ErrCoordinatorConfigDiff
 		}
+		var pending bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM coordination.workflows WHERE state IN ('queued','running'))`).Scan(&pending); err != nil {
+			return 0, err
+		}
+		// A new contract cannot safely execute or discard old durable work.
+		if pending {
+			return 0, ErrCoordinatorConfigDiff
+		}
 		epoch++
-		if _, err := tx.Exec(ctx, `UPDATE coordination.runtime SET fingerprint=$1,epoch=$2
-			WHERE singleton=true`, fingerprint, epoch); err != nil {
-			return 0, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',
-			expires_at=clock_timestamp()+($1::bigint*interval '1 microsecond'),updated_at=clock_timestamp()
-			WHERE state IN ('queued','running')`, retention.Microseconds()); err != nil {
-			return 0, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',lease_owner=NULL,lease_until=NULL,
-			config_epoch=$1,error_code='configuration_changed',updated_at=clock_timestamp()
-			WHERE state IN ('queued','running')`, epoch); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE coordination.runtime SET fingerprint=$1,epoch=$2 WHERE singleton=true`, fingerprint, epoch); err != nil {
 			return 0, err
 		}
 	}
@@ -298,12 +295,16 @@ func CancelCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, ownerClassI
 	if state != "queued" && state != "running" {
 		return ErrCoordinatorConflict
 	}
-	if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',
-		expires_at=clock_timestamp()+($2::bigint*interval '1 microsecond'),updated_at=clock_timestamp() WHERE workflow_id=$1`, workflowID, retention.Microseconds()); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET cancel_requested=true,state='running',updated_at=clock_timestamp()
+        WHERE workflow_id=$1`, workflowID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',lease_owner=NULL,lease_until=NULL,
-		error_code='workflow_cancelled',updated_at=clock_timestamp() WHERE workflow_id=$1 AND state IN ('queued','running')`, workflowID); err != nil {
+        error_code='workflow_cancelled',updated_at=clock_timestamp()
+        WHERE workflow_id=$1 AND NOT is_cleanup AND state IN ('queued','running')`, workflowID); err != nil {
+		return err
+	}
+	if err := settleReadyJoinTasks(ctx, tx, workflowID, retention); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -451,7 +452,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 			AND w.state IN ('queued','running') AND w.config_epoch=$2
 		AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
 			ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
-			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded')
+			WHERE d.workflow_id=t.workflow_id AND d.task_id=t.task_id AND prerequisite.state<>'succeeded' AND (NOT t.is_cleanup OR prerequisite.state IN ('queued','running')))
 		ORDER BY t.available_at,t.created_at,t.task_id LIMIT $3 FOR UPDATE OF w,t SKIP LOCKED`, taskClasses, epoch, limit)
 	if err != nil {
 		return nil, err
@@ -483,7 +484,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 				SELECT 1 FROM coordination.workflows w WHERE w.workflow_id=coordination.tasks.workflow_id AND w.state='running' AND w.config_epoch=$4)
 			AND NOT EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
 				ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
-				WHERE d.workflow_id=coordination.tasks.workflow_id AND d.task_id=coordination.tasks.task_id AND prerequisite.state<>'succeeded')`,
+				WHERE d.workflow_id=coordination.tasks.workflow_id AND d.task_id=coordination.tasks.task_id AND prerequisite.state<>'succeeded' AND (NOT coordination.tasks.is_cleanup OR prerequisite.state IN ('queued','running')))`,
 			taskID, owner, lease.Microseconds(), epoch)
 		if err != nil {
 			return nil, err
@@ -493,7 +494,7 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 		}
 		task, err := scanTask(tx.QueryRow(ctx, `SELECT t.task_id,t.workflow_id,t.task_kind,t.task_class_id,t.operation_id,t.contract_version,COALESCE(t.emission_key,''),
 			w.idempotency_key,t.payload,t.state,t.attempts,t.max_attempts,t.available_at,t.lease_owner,t.lease_until,t.fencing_token,t.config_epoch,
-			t.result,COALESCE(t.error_code,''),t.created_at,t.updated_at FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id) WHERE t.task_id=$1`, taskID))
+			t.result,COALESCE(t.error_code,''),t.created_at,t.updated_at,t.is_cleanup FROM coordination.tasks t JOIN coordination.workflows w USING(workflow_id) WHERE t.task_id=$1`, taskID))
 		if err != nil {
 			return nil, err
 		}
@@ -563,6 +564,17 @@ func CompleteCoordinatorTask(ctx context.Context, pool sqldb.Pool, taskID, owner
 	if tag.RowsAffected() != 1 {
 		return ErrTaskNotOwned
 	}
+	var cancelled bool
+	if err = tx.QueryRow(ctx, `SELECT cancel_requested FROM coordination.workflows WHERE workflow_id=$1`, workflowID).Scan(&cancelled); err != nil {
+		return err
+	}
+	if cancelled {
+		for _, child := range outcome.Children {
+			if !child.Cleanup {
+				return ErrCoordinatorInvalid
+			}
+		}
+	}
 	var taskCount int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM coordination.tasks WHERE workflow_id=$1`, workflowID).Scan(&taskCount); err != nil {
 		return err
@@ -598,7 +610,7 @@ func insertCoordinatorChildren(ctx context.Context, tx sqldb.Tx, workflowID, par
 				return ErrCoordinatorInvalid
 			}
 		case coordination.TaskKindJoin:
-			if child.Operation != nil || child.MaxAttempts != 0 || len(child.DependsOn)+len(child.DependsOnEmissions) == 0 {
+			if child.Cleanup || child.Operation != nil || child.MaxAttempts != 0 || len(child.DependsOn)+len(child.DependsOnEmissions) == 0 {
 				return ErrCoordinatorInvalid
 			}
 		default:
@@ -629,9 +641,9 @@ func insertCoordinatorChildren(ctx context.Context, tx sqldb.Tx, workflowID, par
 			maxAttempts = 1
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO coordination.tasks(task_id,workflow_id,task_kind,task_class_id,operation_id,contract_version,
-			parent_task_id,emission_key,payload,state,max_attempts,available_at,config_epoch)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,COALESCE($11::timestamptz,clock_timestamp()),$12)`, ids[i], workflowID,
-			child.Kind, taskClass, operationID, nullableVersion(version), parentID, child.EmissionKey, []byte(child.Payload), maxAttempts, availableAt, epoch)
+			parent_task_id,emission_key,payload,state,max_attempts,available_at,config_epoch,is_cleanup)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'queued',$10,COALESCE($11::timestamptz,clock_timestamp()),$12,$13)`, ids[i], workflowID,
+			child.Kind, taskClass, operationID, nullableVersion(version), parentID, child.EmissionKey, []byte(child.Payload), maxAttempts, availableAt, epoch, child.Cleanup)
 		if err != nil {
 			return err
 		}
@@ -728,7 +740,7 @@ func settleReadyJoinTasks(ctx context.Context, tx sqldb.Tx, workflowID uuid.UUID
 	for {
 		blocked, err := tx.Exec(ctx, `UPDATE coordination.tasks task SET state='cancelled',
             error_code='dependency_failed',lease_owner=NULL,lease_until=NULL,updated_at=clock_timestamp()
-            WHERE task.workflow_id=$1 AND task.state='queued'
+            WHERE task.workflow_id=$1 AND task.state='queued' AND NOT task.is_cleanup
             AND EXISTS(SELECT 1 FROM coordination.dependencies d JOIN coordination.tasks prerequisite
             ON prerequisite.workflow_id=d.workflow_id AND prerequisite.task_id=d.depends_on
             WHERE d.workflow_id=task.workflow_id AND d.task_id=task.task_id
@@ -757,8 +769,11 @@ func settleReadyJoinTasks(ctx context.Context, tx sqldb.Tx, workflowID uuid.UUID
 		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE coordination.workflows workflow SET
-        state=CASE WHEN EXISTS(SELECT 1 FROM coordination.tasks task WHERE task.workflow_id=workflow.workflow_id AND task.state<>'succeeded')
-            THEN 'failed' ELSE 'succeeded' END,
+        state=CASE
+            WHEN EXISTS(SELECT 1 FROM coordination.tasks task WHERE task.workflow_id=workflow.workflow_id AND task.is_cleanup AND task.state<>'succeeded') THEN 'failed'
+            WHEN workflow.cancel_requested THEN 'cancelled'
+            WHEN EXISTS(SELECT 1 FROM coordination.tasks task WHERE task.workflow_id=workflow.workflow_id AND task.state<>'succeeded') THEN 'failed'
+            ELSE 'succeeded' END,
         result=(SELECT root.result FROM coordination.tasks root WHERE root.workflow_id=workflow.workflow_id AND root.task_id=workflow.root_task_id),
         expires_at=clock_timestamp()+($2::bigint*interval '1 microsecond'),updated_at=clock_timestamp()
         WHERE workflow.workflow_id=$1 AND workflow.state IN ('queued','running')
@@ -850,7 +865,7 @@ func RetryTask(ctx context.Context, pool sqldb.Pool, owner, targetWorkflowID, ta
 	}
 	if _, err := tx.Exec(ctx, `UPDATE coordination.tasks SET state='queued',attempts=0,available_at=clock_timestamp(),
 		lease_owner=NULL,lease_until=NULL,error_code=NULL,result=NULL,config_epoch=$2,updated_at=clock_timestamp()
-		WHERE workflow_id=$1 AND state='cancelled' AND error_code IN ('workflow_failed','dependency_failed')`, workflowID, epoch); err != nil {
+		WHERE workflow_id=$1 AND state='cancelled' AND error_code IN ('workflow_failed','dependency_failed') AND NOT (SELECT cancel_requested FROM coordination.workflows WHERE workflow_id=$1)`, workflowID, epoch); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE coordination.workflows SET state='queued',result=NULL,expires_at=NULL,config_epoch=$2,updated_at=clock_timestamp()
@@ -873,7 +888,7 @@ func scanTask(row rowScanner) (Task, error) {
 	var payload, result []byte
 	err := row.Scan(&task.ID, &task.WorkflowID, &kind, &taskClass, &operationID, &contractVersion,
 		&task.EmissionKey, &task.IdempotencyKey, &payload, &task.State, &task.Attempts, &task.MaxAttempts, &task.AvailableAt, &leaseOwner,
-		&leaseUntil, &task.FencingToken, &task.ConfigEpoch, &result, &errorCode, &task.CreatedAt, &task.UpdatedAt)
+		&leaseUntil, &task.FencingToken, &task.ConfigEpoch, &result, &errorCode, &task.CreatedAt, &task.UpdatedAt, &task.Cleanup)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return Task{}, ErrTaskMissing
 	}

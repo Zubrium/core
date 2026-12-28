@@ -24,13 +24,50 @@ func GetCoordinatorWorkflowStatus(ctx context.Context, pool sqldb.Pool, class st
 		return coordination.WorkflowStatus{}, err
 	}
 	var status coordination.WorkflowStatus
-	err = tx.QueryRow(ctx, `SELECT workflow_id,state,updated_at FROM coordination.workflows
-        WHERE owner_class_id=$1 AND workflow_id=$2`, class, id).Scan(&status.ID, &status.State, &status.UpdatedAt)
+	var cancelled bool
+	err = tx.QueryRow(ctx, `SELECT workflow_id,state,updated_at,cancel_requested FROM coordination.workflows
+        WHERE owner_class_id=$1 AND workflow_id=$2`, class, id).Scan(&status.ID, &status.State, &status.UpdatedAt, &cancelled)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return coordination.WorkflowStatus{}, ErrTaskMissing
 	}
 	if err != nil {
 		return coordination.WorkflowStatus{}, err
+	}
+	var mainPending, mainFailed, cleanupPending, cleanupRunning, cleanupFailed, cleanupTotal int
+	err = tx.QueryRow(ctx, `SELECT count(*),
+        COALESCE(sum(CASE WHEN state NOT IN ('queued','running') THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN NOT is_cleanup AND state IN ('queued','running') THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN NOT is_cleanup AND state IN ('failed','cancelled','skipped') THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN is_cleanup AND state='queued' THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN is_cleanup AND state='running' THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN is_cleanup AND state IN ('failed','cancelled','skipped') THEN 1 ELSE 0 END),0),
+        COALESCE(sum(CASE WHEN is_cleanup THEN 1 ELSE 0 END),0)
+        FROM coordination.tasks WHERE workflow_id=$1`, id).Scan(&status.Progress.Total, &status.Progress.Completed,
+		&mainPending, &mainFailed, &cleanupPending, &cleanupRunning, &cleanupFailed, &cleanupTotal)
+	if err != nil {
+		return coordination.WorkflowStatus{}, err
+	}
+	switch {
+	case mainPending > 0:
+		status.Outcome = "pending"
+	case cancelled:
+		status.Outcome = "cancelled"
+	case mainFailed > 0:
+		status.Outcome = "failed"
+	default:
+		status.Outcome = "succeeded"
+	}
+	switch {
+	case cleanupTotal == 0:
+		status.Cleanup = "not-required"
+	case cleanupFailed > 0:
+		status.Cleanup = "failed"
+	case cleanupRunning > 0:
+		status.Cleanup = "running"
+	case cleanupPending > 0:
+		status.Cleanup = "pending"
+	default:
+		status.Cleanup = "succeeded"
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return coordination.WorkflowStatus{}, err
