@@ -5,6 +5,12 @@ import (
 )
 
 type ShardingConfig = config.ShardingConfig
+type ShardingAccess = config.ShardingAccess
+type MigrationWorkerConfig = config.MigrationWorkerConfig
+type DynamicShardsConfig = config.DynamicShardsConfig
+type AutoSQLiteConfig = config.AutoSQLiteConfig
+type ShardResolver = config.ShardResolver
+type AutoBalanceConfig = config.AutoBalanceConfig
 type ShardConfig = config.ShardConfig
 type PartitionAssignment = config.PartitionAssignment
 
