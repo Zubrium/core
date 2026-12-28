@@ -313,6 +313,9 @@ func mariaObserver(raw string) (*sql.DB, error) {
 	password, _ := u.User.Password()
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd, cfg.Net, cfg.Addr, cfg.DBName = u.User.Username(), password, "tcp", u.Host, strings.TrimPrefix(u.Path, "/")
+	// SHOW CREATE TABLE must use the same SQL mode as Core's MariaDB adapter
+	// when validating its physical schema seal.
+	cfg.Params = map[string]string{"time_zone": "'+00:00'", "sql_mode": "'STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES'"}
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err

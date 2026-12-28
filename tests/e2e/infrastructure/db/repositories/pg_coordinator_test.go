@@ -328,7 +328,7 @@ func TestDisposableWorkflowCapabilityExpiresWithInstanceLease(t *testing.T) {
 	}
 }
 
-func TestDisposableRetryRequeuesTasksCancelledByWorkflowFailure(t *testing.T) {
+func TestDisposableRetryPreservesIndependentCompletedTasks(t *testing.T) {
 	pool := openDisposablePool(t, "TEST_COORDINATOR_RETRY_DATABASE_URL")
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -388,6 +388,12 @@ func TestDisposableRetryRequeuesTasksCancelledByWorkflowFailure(t *testing.T) {
 	if err := store.Fail(ctx, failed.ID, owner, epoch, failed.FencingToken, "permanent_error", false, 0, time.Hour); err != nil {
 		t.Fatal(err)
 	}
+	for _, task := range children[1:] {
+		if err := store.Complete(ctx, task.ID, owner, epoch, task.FencingToken, 8, 4, time.Hour,
+			corecoord.TaskOutcome{Result: json.RawMessage(`{"done":true}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.RetryTask(ctx, owner, workflow.ID, failed.ID, epoch); err != nil {
 		t.Fatalf("retry failed workflow task: %v", err)
 	}
@@ -396,8 +402,8 @@ func TestDisposableRetryRequeuesTasksCancelledByWorkflowFailure(t *testing.T) {
 		t.Fatalf("retry did not reopen the workflow: state=%q err=%v", got.State, err)
 	}
 	requeued, err := store.Claim(ctx, owner, epoch, []string{"worker.one", "worker.two"}, 2, time.Minute, time.Hour)
-	if err != nil || len(requeued) != 2 {
-		t.Fatalf("retry did not requeue both failed and cancelled tasks: count=%d err=%v", len(requeued), err)
+	if err != nil || len(requeued) != 1 {
+		t.Fatalf("retry must requeue only the failed task: count=%d err=%v", len(requeued), err)
 	}
 	for _, task := range requeued {
 		if err := store.Complete(ctx, task.ID, owner, epoch, task.FencingToken, 8, 4, time.Hour,

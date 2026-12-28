@@ -326,12 +326,23 @@ func TestDisposableCoordinatorLifecycleSuite(t *testing.T) {
 			"permanent_error", false, 0, time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		if state := workflowState(t, workflow.ID); state != "failed" {
-			t.Fatalf("failed dependency did not fail the workflow: state=%q", state)
+		if state := workflowState(t, workflow.ID); state != "running" {
+			t.Fatalf("independent branch must remain running: state=%q", state)
 		}
 		joinID := taskIDByEmission(t, workflow.ID, "join:barrier")
-		if state := taskState(t, joinID); state == "succeeded" {
-			t.Fatal("join barrier reported success after a dependency failed")
+		if state := taskState(t, joinID); state != "cancelled" {
+			t.Fatalf("dependent join must be cancelled, got %q", state)
+		}
+		for _, task := range tasks {
+			if task.ID != failedTask.ID {
+				if err := CompleteCoordinatorTask(ctx, pool, task.ID, owner, epoch, task.FencingToken, 10, 4, time.Hour,
+					corecoord.TaskOutcome{Result: json.RawMessage(`{}`)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if state := workflowState(t, workflow.ID); state != "failed" {
+			t.Fatalf("workflow must fail after independent work finishes: state=%q", state)
 		}
 	})
 
