@@ -224,13 +224,17 @@ func ensureEmptyOrAtlasManaged(ctx context.Context, pool *pgxpool.Pool, currentI
 	}
 	rows.Close()
 
+	// The managed revision-floor function is validated by the physical schema seal.
+	// Before the first migration, even this function must not exist.
 	var hasCustomObjects bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace
 		WHERE n.nspname=ANY($1::text[]) AND t.typrelid=0 AND t.typtype IN ('d','e','r','m')
 		UNION ALL
 		SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
-		WHERE n.nspname=ANY($1::text[]))`, allowedSchemas).Scan(&hasCustomObjects); err != nil {
+		WHERE n.nspname=ANY($1::text[])
+		AND NOT ($2 AND n.nspname='data' AND p.proname='ensure_revision_floor'
+			AND p.prokind='f' AND pg_catalog.oidvectortypes(p.proargtypes)='bigint'))`, allowedSchemas, hasHistory).Scan(&hasCustomObjects); err != nil {
 		return fmt.Errorf("inspect custom database objects before Atlas migration: %w", err)
 	}
 	if hasCustomObjects {
