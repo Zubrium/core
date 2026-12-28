@@ -115,8 +115,25 @@ class RunnerTests(unittest.TestCase):
                 self.assertGreater(stage["seconds"], 0)
                 self.assertLessEqual(stage["ramp_seconds"], stage["seconds"])
         operations = json.loads((run.LOAD / "datasets/mixed.json").read_text())
-        self.assertEqual(set(operations), run.OPERATIONS)
+        self.assertTrue(set(operations) <= run.OPERATIONS)
         self.assertEqual(ET.parse(run.LOAD / "jmeter/core.jmx").getroot().tag, "jmeterTestPlan")
+
+    def test_workload_mix(self):
+        groups = (
+            {"module-read"}, {"module-cas"}, {"session", "authorization"},
+            {"workflow"}, {"cache-read"}, {"file-read", "file-write", "upload"}, {"atomic-counter"},
+        )
+        expected = {
+            "balanced": [30, 20, 15, 10, 10, 10, 5],
+            "read-heavy": [65, 5, 10, 5, 10, 5, 0],
+            "write-heavy": [10, 40, 10, 15, 5, 10, 10],
+            "cdn": [20, 10, 20, 10, 20, 15, 5],
+        }
+        for name, weights in expected.items():
+            operations = run.workload_operations(name)
+            self.assertEqual(len(operations), 100)
+            self.assertEqual([sum(op in group for op in operations) for group in groups], weights)
+            self.assertTrue(set(operations) <= run.OPERATIONS)
 
 
 if __name__ == "__main__":

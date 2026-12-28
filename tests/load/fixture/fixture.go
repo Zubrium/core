@@ -80,6 +80,7 @@ func (c *counters) snapshot() map[string]float64 {
 }
 
 type Fixture struct {
+	counterSequence                         atomic.Uint64
 	admission                               admissionStats
 	lifetime                                context.Context
 	fatalEvents                             atomic.Int64
@@ -351,7 +352,9 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		}
 	}
 	f.store, err = rt.Data().RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
-		Namespaces: []core.ModuleDataNamespace{{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}}}})
+		Namespaces: []core.ModuleDataNamespace{{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}},
+			{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "counters",
+				ScopeTypes: []string{"global"}, Counter: &core.ModuleDataCounterConfig{Mode: core.ModuleDataCounterStrict, MaxAttempts: 100}}}})
 	if err != nil {
 		return err
 	}
@@ -549,6 +552,15 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 			return err
 		}
 		return f.store.Delete(ctx, key, row.Revision)
+	case "atomic-counter":
+		key := core.ModuleDataKey{Namespace: "counters", ScopeType: "global", ScopeID: "global",
+			RecordKey: fmt.Sprintf("counter-%d", f.counterSequence.Add(1)%64)}
+		_, err := f.store.AddCounter(ctx, key, 1)
+		return err
+	case "hot-counter":
+		key := core.ModuleDataKey{Namespace: "counters", ScopeType: "global", ScopeID: "global", RecordKey: "hot"}
+		_, err := f.store.AddCounter(ctx, key, 1)
+		return err
 	case "workflow":
 		receipt, err := f.workflow.Start(ctx, core.WorkflowStartRequest{OperationID: "load", ContractVersion: 1,
 			IdempotencyKey: uuid.NewString(), Payload: json.RawMessage(`{"load":true}`)})

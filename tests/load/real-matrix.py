@@ -41,6 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--profile", choices=("smoke", "recovery", "capacity", "release-peak", "release-endurance", "compare"), required=True)
+    parser.add_argument("--workload", choices=("balanced", "read-heavy", "write-heavy", "cdn"), default="balanced")
     parser.add_argument("--atlas", required=True)
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
@@ -198,7 +199,7 @@ def main():
             return
         cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", "smoke" if args.profile == "recovery" else args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
-               "--max-requests", "20000000"]
+               "--max-requests", "20000000", "--workload", args.workload]
         if args.storage_timing:
             cmd.append("--storage-timing")
         if args.profile == "recovery":

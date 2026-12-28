@@ -186,3 +186,14 @@ SQLite writer wait metrics measure contended local acquisitions. The Go
 comparison measures direct capabilities and includes scheduling delay, while
 JMeter measures HTTP. Results from these two harnesses are not interchangeable.
 The workflow does not promote releases automatically.
+
+## Core v3 operation mixes
+
+Use `--workload balanced|read-heavy|write-heavy|cdn` with run.py or real-matrix.py.
+Balanced is the default benchmark mix. The weights in datasets/workloads.json
+are percentages in this order: ModuleData reads, ModuleData writes, sessions
+and authorization, Coordinator, cache, files, atomic counters. Individual
+operations can be isolated with `run.py --operation NAME`. Use
+`--operation hot-counter` for the single-key counter workload. Atomic-counter
+uses 64 keys. The JMeter sampler randomly selects from the weighted list, so
+observed shares vary. Reports include the selected workload.

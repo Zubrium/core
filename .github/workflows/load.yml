@@ -12,6 +12,10 @@ on:
         type: choice
         options: [smoke, baseline, stress, spike, soak]
         default: smoke
+      workload:
+        type: choice
+        options: [balanced, read-heavy, write-heavy, cdn]
+        default: balanced
       backend:
         type: choice
         options: [sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
@@ -90,10 +94,11 @@ jobs:
         env:
           PROFILE: ${{ github.event_name == 'schedule' && 'baseline' || inputs.profile || 'smoke' }}
           BACKEND: ${{ matrix.backend }}
+          WORKLOAD: ${{ inputs.workload || 'balanced' }}
           FAULTS: ${{ github.event_name != 'workflow_dispatch' || inputs.faults }}
         run: |
           set -eu
-          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER"
+          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --workload "$WORKLOAD"
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           if [ "$FAULTS" = true ]; then set -- "$@" --faults; fi
           if [ "$PROFILE" = soak ]; then set -- "$@" --max-requests 10000000; fi

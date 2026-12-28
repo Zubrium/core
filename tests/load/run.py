@@ -24,8 +24,26 @@ import storage_timing
 ROOT = Path(__file__).resolve().parents[2]
 LOAD = ROOT / "tests/load"
 OPERATIONS = {"identity", "session", "authorization", "authorization-denied", "file-read",
-              "file-write", "upload", "module-read", "module-cas", "cache-read", "workflow"}
+              "file-write", "upload", "module-read", "module-cas", "cache-read", "workflow", "atomic-counter", "hot-counter"}
 BACKENDS = ("sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "postgres-s3", "sqlite-minio", "postgres-minio", "mariadb-fs", "mariadb-minio")
+
+
+WORKLOADS = ("balanced", "read-heavy", "write-heavy", "cdn")
+
+def workload_operations(name):
+    weights = json.loads((LOAD / "datasets/workloads.json").read_text())[name]
+    if len(weights) != 7 or any(type(n) is not int or n < 0 for n in weights) or sum(weights) != 100:
+        raise ValueError("invalid workload weights")
+    groups = (
+        ("module-read",), ("module-cas",), ("session", "authorization"),
+        ("workflow",), ("cache-read",), ("file-read", "file-write", "upload"), ("atomic-counter",),
+    )
+    operations = []
+    for weight, group in zip(weights, groups):
+        operations.extend(group[i % len(group)] for i in range(weight))
+    if any(op not in OPERATIONS for op in operations):
+        raise ValueError("invalid workload operation")
+    return operations
 
 
 def write_json(path, value):
@@ -122,6 +140,8 @@ def check_slo(stage, slo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("smoke", "baseline", "stress", "spike", "soak", "capacity", "capacity-extended", "release-peak", "release-endurance"), required=True)
+    parser.add_argument("--workload", choices=WORKLOADS, default="balanced", help="Operation mix")
+    parser.add_argument("--operation", choices=sorted(OPERATIONS), help="Isolate one operation instead of the workload mix")
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--jmeter", required=True, help="JMeter executable path")
     parser.add_argument("--atlas", default="", help="Atlas binary for PostgreSQL")
@@ -161,7 +181,7 @@ def main():
         parser.error("--pace-ms must be nonnegative")
     if args.backend.startswith(("postgres", "mariadb")) and not args.atlas:
         parser.error("Server databases require --atlas and run-scoped environment credentials")
-    ops = json.loads((LOAD / "datasets/mixed.json").read_text())
+    ops = [args.operation] if args.operation else workload_operations(args.workload)
     if not ops or any(op not in OPERATIONS for op in ops):
         parser.error("invalid operation dataset")
     stages = json.loads((LOAD / "profiles/defaults.json").read_text())[args.profile]
@@ -217,7 +237,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch:
         scratch = Path(scratch)
         binary, info_path = scratch / "harness", scratch / "info.json"
-        manifest = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
+        manifest = {"run_id": run_id, "backend": args.backend, "profile": args.profile, "workload": args.operation or args.workload,
                     "scratch": str(scratch), "fixture": str(scratch / ("core-load-" + run_id)),
                     "listener": "127.0.0.1:ephemeral", "database": "zubrium_core_load_" + run_id if args.backend.startswith(("postgres", "mariadb")) else "SQLite in fixture",
                     "bucket": "zubrium-core-load-" + run_id if args.backend.endswith(("-s3", "-minio")) else None,
@@ -431,7 +451,7 @@ def main():
                                 process.wait()
                     sample_stop.set()
                     sampler.join(timeout=5)
-                summary = {"run_id": run_id, "backend": args.backend, "profile": args.profile,
+                summary = {"run_id": run_id, "backend": args.backend, "profile": args.profile, "workload": args.operation or args.workload,
                            "stages": results, "faults": faults, "pace_ms": args.pace_ms,
                            "slo": slo, "evaluation": "gated" if slo else "observational"}
                 if args.profile in ("capacity", "capacity-extended", "release-peak", "release-endurance"):
