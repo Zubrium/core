@@ -30,3 +30,9 @@ without configured disposable services are not represented as passes),
 `python3 tests/run.py lint`, `go test ./...`, `go vet ./...` and `go build ./...`.
 After adding the final test, the targeted 17-function race suite and lint were
 repeated successfully.
+
+For `5e6f299`, CI passed the [six real storage combinations](https://github.com/Zubrium/core/actions/runs/52393490308),
+the [Go checks](https://github.com/Zubrium/core/actions/runs/52393490165),
+[Atlas](https://github.com/Zubrium/core/actions/runs/52393490272) and
+the [integration workflow](https://github.com/Zubrium/core/actions/runs/52393490200).
+The integration workflow's separate real-S3 job was skipped.

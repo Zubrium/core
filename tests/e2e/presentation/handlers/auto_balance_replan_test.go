@@ -108,7 +108,7 @@ func testSQLiteAutomaticBalanceReplan(t *testing.T, reason string) {
 		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
 		Shards:          []config.ShardConfig{{ID: "second", Database: second}},
 		Assignments:     []topology.Assignment{{ModuleID: module, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}},
-		AutoBalance:     &config.AutoBalanceConfig{Interval: 100 * time.Millisecond, Measurements: measurements, Scopes: []balancing.Scope{{Module: module, Namespace: "records", Policy: balancing.Config{Window: 2, MaxSampleAge: 2 * time.Second, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}}}},
+		AutoBalance:     &config.AutoBalanceConfig{Interval: 100 * time.Millisecond, Measurements: measurements, Scopes: []balancing.Scope{{Module: module, Namespace: "records", Policy: balancing.Config{Window: 2, MinWindowDuration: 100 * time.Millisecond, MaxSampleGap: 250 * time.Millisecond, MaxSampleAge: 2 * time.Second, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}}}},
 	}
 	runtime, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {

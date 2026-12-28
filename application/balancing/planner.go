@@ -49,11 +49,13 @@ type Partition struct {
 	LastMoved  time.Time
 }
 type Config struct {
-	Window         int
-	MaxSampleAge   time.Duration
-	Cooldown       time.Duration
-	HighWatermark  float64
-	MinImprovement float64
+	Window            int
+	MinWindowDuration time.Duration
+	MaxSampleGap      time.Duration
+	MaxSampleAge      time.Duration
+	Cooldown          time.Duration
+	HighWatermark     float64
+	MinImprovement    float64
 }
 type Proposal struct {
 	Namespace      string
@@ -67,11 +69,21 @@ type Proposal struct {
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
 
+// validWindow requires an explicit attainable observation span and sampling gap.
+func (c Config) validWindow() bool {
+	if c.Window < 2 || c.MaxSampleAge <= 0 || c.MinWindowDuration <= 0 || c.MaxSampleGap <= 0 ||
+		c.MinWindowDuration > c.MaxSampleAge || c.MaxSampleGap > c.MaxSampleAge {
+		return false
+	}
+	requiredIntervals := 1 + (int64(c.MinWindowDuration)-1)/int64(c.MaxSampleGap)
+	return requiredIntervals <= int64(c.Window-1)
+}
+
 // Plan uses the minimum observed pressure over the window to reject transient
 // overload. Forecasts use the latest sample. Latency and lock-wait demand are
 // estimates supplied by the measurement adapter, in the same units as capacity.
 func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partitions []Partition) (*Proposal, error) {
-	if now.IsZero() || cfg.Window < 2 || cfg.MaxSampleAge <= 0 || cfg.Cooldown < 0 ||
+	if now.IsZero() || !cfg.validWindow() || cfg.Cooldown < 0 ||
 		!finite(cfg.HighWatermark) || cfg.HighWatermark <= 0 || !finite(cfg.MinImprovement) || cfg.MinImprovement <= 0 {
 		return nil, ErrMeasurements
 	}
@@ -130,9 +142,15 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 		if validUntil.IsZero() || expiry.Before(validUntil) {
 			validUntil = expiry
 		}
+		if h[len(h)-1].At.Sub(h[0].At) < cfg.MinWindowDuration {
+			return nil, nil
+		}
 		for i := 1; i < len(h); i++ {
 			if !h[i].At.After(h[i-1].At) {
 				return nil, ErrMeasurements
+			}
+			if h[i].At.Sub(h[i-1].At) > cfg.MaxSampleGap {
+				return nil, nil
 			}
 		}
 		if times == nil {

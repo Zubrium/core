@@ -10,7 +10,7 @@ import (
 
 func fixturePlan() (time.Time, Config, []Shard, []Sample, []Partition) {
 	now := time.Now()
-	cfg := Config{Window: 2, MaxSampleAge: time.Minute, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}
+	cfg := Config{Window: 2, MinWindowDuration: 500 * time.Millisecond, MaxSampleGap: 2 * time.Second, MaxSampleAge: time.Minute, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}
 	a, b := Shard{ID: "a"}, Shard{ID: "b"}
 	x, y := Vector{}, Vector{}
 	demand := Vector{}
@@ -143,6 +143,7 @@ func TestSQLiteCapacityRequiresFreshWindow(t *testing.T) {
 
 func TestPlanMeasurementAndCapacityBoundaries(t *testing.T) {
 	now, cfg, shards, samples, parts := fixturePlan()
+	cfg.MaxSampleGap = cfg.MaxSampleAge
 	for i := range samples {
 		if samples[i].At.Before(now) {
 			samples[i].At = now.Add(-cfg.MaxSampleAge)
@@ -167,5 +168,51 @@ func TestPlanMeasurementAndCapacityBoundaries(t *testing.T) {
 	parts[0].Demand[Requests] = 50.0001
 	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
 		t.Fatalf("capacity exceeded: %+v %v", p, err)
+	}
+}
+
+func TestPlanRequiresMinimumObservationSpan(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	cfg.MinWindowDuration = 2 * time.Second
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("short burst: %+v %v", p, err)
+	}
+	cfg.MinWindowDuration = time.Second
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p == nil {
+		t.Fatalf("boundary: %+v %v", p, err)
+	}
+}
+
+func TestPlanRequiresBoundedSampleGap(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	cfg.MinWindowDuration = 500 * time.Millisecond
+	cfg.MaxSampleGap = 500 * time.Millisecond
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p != nil {
+		t.Fatalf("sparse observations: %+v %v", p, err)
+	}
+	cfg.MaxSampleGap = time.Second
+	if p, err := Plan(now, cfg, shards, samples, parts); err != nil || p == nil {
+		t.Fatalf("gap boundary: %+v %v", p, err)
+	}
+}
+
+func TestBalancingRejectsInvalidObservationWindows(t *testing.T) {
+	now, valid, shards, samples, parts := fixturePlan()
+	cases := []Config{valid, valid, valid, valid, valid, valid, valid}
+	cases[0].MinWindowDuration = 0
+	cases[1].MaxSampleGap = 0
+	cases[2].MinWindowDuration = valid.MaxSampleAge + time.Nanosecond
+	cases[3].MaxSampleGap = valid.MaxSampleAge + time.Nanosecond
+	cases[4].MinWindowDuration = time.Second
+	cases[4].MaxSampleGap = 500 * time.Millisecond
+	cases[5].Window = 1
+	cases[6].MaxSampleGap = -time.Nanosecond
+	for _, cfg := range cases {
+		if _, err := Plan(now, cfg, shards, samples, parts); !errors.Is(err, ErrMeasurements) {
+			t.Fatalf("plan accepted invalid config %+v: %v", cfg, err)
+		}
+		if _, err := NeedsSQLiteCapacity(now, cfg, shards, samples); !errors.Is(err, ErrMeasurements) {
+			t.Fatalf("capacity accepted invalid config %+v: %v", cfg, err)
+		}
 	}
 }

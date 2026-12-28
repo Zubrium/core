@@ -7,10 +7,11 @@ import (
 )
 
 // NeedsSQLiteCapacity requires sustained writer-queue pressure on every shard.
-// Shared resources are aggregated by the measurement adapter. CPU and
-// disk pressure alone cannot justify another SQLite writer.
+// Samples contain non-overlapping shard contributions; this function sums
+// contributions that name the same resource. CPU and disk pressure alone
+// cannot justify another SQLite writer.
 func NeedsSQLiteCapacity(now time.Time, cfg Config, shards []Shard, samples []Sample) (bool, error) {
-	if now.IsZero() || cfg.Window < 2 || cfg.MaxSampleAge <= 0 || !finite(cfg.HighWatermark) || cfg.HighWatermark <= 0 || len(shards) == 0 {
+	if now.IsZero() || !cfg.validWindow() || !finite(cfg.HighWatermark) || cfg.HighWatermark <= 0 || len(shards) == 0 {
 		return false, ErrMeasurements
 	}
 	byID := map[string]Shard{}
@@ -65,8 +66,11 @@ func NeedsSQLiteCapacity(now time.Time, cfg Config, shards []Shard, samples []Sa
 				times[i] = h[i].At
 			}
 		}
+		if h[len(h)-1].At.Sub(h[0].At) < cfg.MinWindowDuration {
+			return false, nil
+		}
 		for i := range h {
-			if !h[i].At.Equal(times[i]) || i > 0 && !h[i].At.After(h[i-1].At) {
+			if !h[i].At.Equal(times[i]) || i > 0 && (!h[i].At.After(h[i-1].At) || h[i].At.Sub(h[i-1].At) > cfg.MaxSampleGap) {
 				return false, nil
 			}
 		}

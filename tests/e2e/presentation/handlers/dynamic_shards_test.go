@@ -147,7 +147,7 @@ func TestAutomaticSQLiteShardProvisionBounds(t *testing.T) {
 	cfg.Sharding = &config.ShardingConfig{Access: groups, SystemID: "system", MaxJournalChangeBytes: 16 << 20,
 		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
 		Dynamic:         &config.DynamicShardsConfig{AutoSQLite: &config.AutoSQLiteConfig{Directory: auto, MaxShards: 2, MinFreeBytes: 1}, SyncInterval: time.Hour},
-		AutoBalance:     &config.AutoBalanceConfig{Interval: time.Hour, Measurements: emptyBalanceMeasurements{}, Scopes: []balancing.Scope{{Module: "engine.shard", Namespace: "records", Policy: balancing.Config{Window: 2, MaxSampleAge: time.Minute, HighWatermark: .8, MinImprovement: .1}}}},
+		AutoBalance:     &config.AutoBalanceConfig{Interval: time.Hour, Measurements: emptyBalanceMeasurements{}, Scopes: []balancing.Scope{{Module: "engine.shard", Namespace: "records", Policy: balancing.Config{Window: 2, MinWindowDuration: 500 * time.Millisecond, MaxSampleGap: 2 * time.Second, MaxSampleAge: time.Minute, HighWatermark: .8, MinImprovement: .1}}}},
 		Assignments:     []topology.Assignment{{ModuleID: "engine.shard", Namespace: "records", Policy: policy, InitialOwners: []string{"system", "system"}, Initialize: true}}}
 	r, _, err := startTestRuntime(ctx, cfg)
 	if err != nil {

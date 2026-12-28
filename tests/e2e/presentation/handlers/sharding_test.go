@@ -545,7 +545,7 @@ func TestSQLiteAutomaticBalanceMigratesPartition(t *testing.T) {
 		Assignments:     []topology.Assignment{{ModuleID: module, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
 	measurements := testBalanceMeasurements{at: time.Now().Add(-time.Second)}
 	cfg.Sharding.AutoBalance = &config.AutoBalanceConfig{Interval: 30 * time.Millisecond, Measurements: measurements,
-		Scopes: []balancing.Scope{{Module: module, Namespace: "records", Policy: balancing.Config{Window: 2, MaxSampleAge: time.Minute, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}}}}
+		Scopes: []balancing.Scope{{Module: module, Namespace: "records", Policy: balancing.Config{Window: 2, MinWindowDuration: 500 * time.Millisecond, MaxSampleGap: 2 * time.Second, MaxSampleAge: time.Minute, Cooldown: time.Hour, HighWatermark: .8, MinImprovement: .1}}}}
 	runtime, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
