@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/routing"
 	domainengine "github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
@@ -59,7 +60,10 @@ const (
 
 type Placement = topology.Placement
 
+type KeyLimitConfig = resource.KeyLimitConfig
+
 type ModuleDataNamespace struct {
+	KeyLimit   *KeyLimitConfig
 	Placement  Placement
 	Mode       StorageMode
 	Name       string
@@ -100,11 +104,12 @@ type ModuleDataSelector struct {
 }
 
 type moduleDataNamespace struct {
-	routed    domainengine.Repository
-	placement Placement
-	scopes    map[string]struct{}
-	fields    map[string]SelectorField
-	mode      StorageMode
+	keyLimiter *resource.KeyLimiter
+	routed     domainengine.Repository
+	placement  Placement
+	scopes     map[string]struct{}
+	fields     map[string]SelectorField
+	mode       StorageMode
 }
 
 // Store is a capability bound to one registered owner ID and its
@@ -187,7 +192,15 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			}
 			fields[name] = field
 		}
-		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode}
+		var limiter *resource.KeyLimiter
+		if namespace.KeyLimit != nil {
+			var err error
+			limiter, err = resource.NewKeyLimiter(*namespace.KeyLimit)
+			if err != nil {
+				return nil, ErrModuleDataInvalid
+			}
+		}
+		result[namespace.Name] = moduleDataNamespace{placement: namespace.Placement, scopes: scopes, fields: fields, mode: namespace.Mode, keyLimiter: limiter}
 	}
 	return result, nil
 }
@@ -205,7 +218,7 @@ func validModuleDataLimits(limits ModuleDataLimits) bool {
 
 func moduleDataStoreError(err error) error {
 	if err == nil || errors.Is(err, ErrModuleDataNotFound) || errors.Is(err, ErrModuleDataConflict) ||
-		errors.Is(err, ErrModuleDataInvalid) || errors.Is(err, ErrModuleDataLimitExceeded) ||
+		errors.Is(err, ErrModuleDataInvalid) || errors.Is(err, ErrModuleDataLimitExceeded) || errors.Is(err, resource.ErrOverloaded) ||
 		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -319,10 +332,25 @@ func (s *Store) validateKey(key ModuleDataKey) bool {
 	return ok && validModuleDataText(key.ScopeID, 256) && validModuleDataText(key.RecordKey, 256)
 }
 
+// admitKeys applies the explicitly configured namespace key budget. Range
+// operations use the regular resource budget because they have no single key.
+func (s *Store) admitKeys(ctx context.Context, keys ...ModuleDataKey) (func(), error) {
+	limiter := s.namespaces[keys[0].Namespace].keyLimiter
+	if limiter == nil {
+		return func() {}, nil
+	}
+	return limiter.Acquire(ctx, keys...)
+}
+
 func (s *Store) Get(ctx context.Context, key ModuleDataKey) (ModuleDataRecord, error) {
 	if !s.validateKey(key) {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
+	release, err := s.admitKeys(ctx, key)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	defer release()
 	record, err := s.repo(key.Namespace).Get(ctx, s.moduleID, domainengine.Key(key))
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
@@ -333,6 +361,11 @@ func (s *Store) GetExpired(ctx context.Context, key ModuleDataKey) (ModuleDataRe
 	if !s.validateKey(key) {
 		return ModuleDataRecord{}, ErrModuleDataInvalid
 	}
+	release, err := s.admitKeys(ctx, key)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	defer release()
 	record, err := s.repo(key.Namespace).GetExpired(ctx, s.moduleID, domainengine.Key(key))
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
@@ -345,6 +378,11 @@ func (s *Store) Put(ctx context.Context, key ModuleDataKey, value ModuleDataValu
 	if err != nil {
 		return ModuleDataRecord{}, err
 	}
+	release, err := s.admitKeys(ctx, key)
+	if err != nil {
+		return ModuleDataRecord{}, err
+	}
+	defer release()
 	row, err := s.repo(key.Namespace).Put(ctx, s.moduleID, domainengine.Key(key), converted,
 		expectedRevision, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes)
 	return ModuleDataRecord(row), moduleDataStoreError(err)
@@ -378,6 +416,11 @@ func (s *Store) Delete(ctx context.Context, key ModuleDataKey, expectedRevision 
 	if !s.validateKey(key) || expectedRevision == "" || !expectedRevision.Valid() {
 		return ErrModuleDataInvalid
 	}
+	release, err := s.admitKeys(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return moduleDataStoreError(s.repo(key.Namespace).Delete(ctx, s.moduleID, domainengine.Key(key), expectedRevision))
 }
 
@@ -418,6 +461,15 @@ func (s *Store) Batch(ctx context.Context, mutations []ModuleDataMutation) error
 		}
 		converted = append(converted, domainengine.Mutation{Key: domainengine.Key(mutation.Key), ExpectedRevision: mutation.ExpectedRevision, Value: value})
 	}
+	keys := make([]ModuleDataKey, len(mutations))
+	for i := range mutations {
+		keys[i] = mutations[i].Key
+	}
+	release, err := s.admitKeys(ctx, keys...)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return moduleDataStoreError(s.repo(mutations[0].Key.Namespace).Batch(ctx, s.moduleID, converted, s.limits.MaxBatchOperations,
 		s.limits.MaxBatchBytes, s.limits.MaxPayloadBytes, s.limits.MaxIndexBytes))
 }

@@ -4,10 +4,12 @@ import (
 	"errors"
 
 	appengine "github.com/Zubrium/core/v3/application/data"
+	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/domain/data"
 )
 
 var (
+	ErrModuleDataOverloaded       = resource.ErrOverloaded
 	ErrModuleDataNotFound         = appengine.ErrModuleDataNotFound
 	ErrModuleDataConflict         = appengine.ErrModuleDataConflict
 	ErrModuleDataInvalid          = appengine.ErrModuleDataInvalid
@@ -47,6 +49,7 @@ func PersistentModuleDataRevision(n int64) (ModuleDataRevision, error) {
 	return data.PersistentRevision(n)
 }
 
+type ModuleDataKeyLimit = appengine.KeyLimitConfig
 type ModuleDataNamespace = appengine.ModuleDataNamespace
 type ModuleDataDescriptor = appengine.ModuleDataDescriptor
 type ModuleDataLimits = appengine.ModuleDataLimits
