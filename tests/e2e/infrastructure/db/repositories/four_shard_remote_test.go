@@ -102,11 +102,11 @@ func TestMariaFourShardPaginationAndOutage(t *testing.T) {
 }
 
 func TestPostgresMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T) {
-	testMigrationContinuesBeyondWorkflowTaskLimit(t, postgresFourShardPools(t))
+	testMigrationContinuesBeyondWorkflowTaskLimit(t, postgresFourShardPools(t), func() map[string]db.Pool { return postgresFourShardPools(t) })
 }
 
 func TestMariaMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T) {
-	testMigrationContinuesBeyondWorkflowTaskLimit(t, mariaFourShardPools(t))
+	testMigrationContinuesBeyondWorkflowTaskLimit(t, mariaFourShardPools(t), func() map[string]db.Pool { return mariaFourShardPools(t) })
 }
 
 func TestPostgresWorkflowCleanupSurvivesCancellationAndRestart(t *testing.T) {

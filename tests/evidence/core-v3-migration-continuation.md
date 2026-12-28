@@ -20,3 +20,12 @@ reproduced that failure. After aligning worker and repository validation, the
 same test passed with `GOFLAGS=-race` and a workflow task limit of two.
 `TestPartitionContinuationValidation` covers the reserved operation and rejects
 invalid payload combinations and unrelated tasks.
+
+[CI run 52337799802](https://github.com/Zubrium/core/actions/runs/52337799802)
+passed the repository-level continuation scenario on PostgreSQL and MariaDB,
+as well as the six shard migration and cleanup cases. The later SQLite test
+also closes and reopens all three pools after the first checkpoint, registers a
+new Coordinator instance and recovers the original workflow on replay. That
+local race-enabled check passed. The same pool-reopen case is pending a fresh
+server CI run. Pool reopening simulates loss of the host process; it does not
+kill a separate process.

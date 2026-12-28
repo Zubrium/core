@@ -27,22 +27,24 @@ func TestSQLiteMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T) {
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	ctx := t.Context()
-	pools := map[string]db.Pool{}
-	for _, name := range []string{"catalog", "one", "two"} {
-		path := filepath.Join(root, name+".db")
-		t.Logf("disposable SQLite %s", path)
-		d, err := sqlite.OpenSQLite(ctx, sqlite.SQLiteConfig{Path: path, MaxConnections: 4, BusyTimeout: time.Second})
-		if err != nil {
-			t.Fatal(err)
+	open := func() map[string]db.Pool {
+		pools := map[string]db.Pool{}
+		for _, name := range []string{"catalog", "one", "two"} {
+			path := filepath.Join(root, name+".db")
+			t.Logf("disposable SQLite %s", path)
+			d, err := sqlite.OpenSQLite(t.Context(), sqlite.SQLiteConfig{Path: path, MaxConnections: 4, BusyTimeout: time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = d.Close() })
+			pools[name] = d.RelationalPool()
 		}
-		t.Cleanup(func() { _ = d.Close() })
-		pools[name] = d.RelationalPool()
+		return pools
 	}
-	testMigrationContinuesBeyondWorkflowTaskLimit(t, pools)
+	testMigrationContinuesBeyondWorkflowTaskLimit(t, open(), open)
 }
 
-func testMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T, pools map[string]db.Pool) {
+func testMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T, pools map[string]db.Pool, reopen func() map[string]db.Pool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
@@ -78,7 +80,16 @@ func testMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T, pools map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ReleaseCoordinatorInstance(context.Background(), pools["catalog"], owner, epoch) })
+	var previousOwner uuid.UUID
+	var previousEpoch int64
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if previousOwner != uuid.Nil {
+			_ = ReleaseCoordinatorInstance(cleanup, pools["catalog"], previousOwner, previousEpoch)
+		}
+		_ = ReleaseCoordinatorInstance(cleanup, pools["catalog"], owner, epoch)
+	}()
 	workflow, rootTask := uuid.New(), uuid.New()
 	hash := corecoord.WorkflowFreshnessHash(corecoord.PartitionOperation, 1, payload, time.Time{}, "", 0)
 	request := corecoord.WorkflowRequest{Partition: &corecoord.PartitionAdmission{Actor: "qa", Attached: true}, ID: workflow, Owner: owner, OwnerClassID: corecoord.PartitionTaskClass, IdempotencyKey: "many-steps", InputHash: hash[:], ConfigEpoch: epoch, Retention: time.Hour,
@@ -131,6 +142,39 @@ func testMigrationContinuesBeyondWorkflowTaskLimit(t *testing.T, pools map[strin
 			if !errors.Is(e, ErrTaskNotOwned) {
 				t.Fatalf("lost acknowledgement replay: %v", e)
 			}
+			// Simulate process loss after a committed checkpoint by closing all
+			// pools, opening the same databases and registering a new instance.
+			previousOwner, previousEpoch = owner, epoch
+			for name, pool := range pools {
+				if e = pool.Close(); e != nil {
+					t.Fatalf("close %s: %v", name, e)
+				}
+			}
+			pools = reopen()
+			owner = uuid.New()
+			epoch, e = RegisterCoordinatorInstance(ctx, pools["catalog"], owner, fmt.Sprintf("%064x", 21), time.Minute, time.Hour)
+			if e != nil {
+				t.Fatal(e)
+			}
+			request.Owner, request.ConfigEpoch = owner, epoch
+			replayed, created, e := StartCoordinatorWorkflow(ctx, pools["catalog"], request)
+			if e != nil || created || replayed.ID != workflow {
+				t.Fatalf("restart replay: %+v created=%v error=%v", replayed, created, e)
+			}
+			directory, e = routing.OpenDirectory(ctx, PlacementCatalog{Pool: pools["catalog"]}, []topology.Assignment{{ModuleID: module, Namespace: namespace, Policy: policy}}, map[string]routing.PhysicalStore{
+				"one": PhysicalRepository{Pool: pools["one"], Shard: "one", MaxChangeBytes: 4096},
+				"two": PhysicalRepository{Pool: pools["two"], Shard: "two", MaxChangeBytes: 4096},
+			})
+			if e != nil {
+				t.Fatal(e)
+			}
+			repo, e = directory.Lookup(module, namespace, policy)
+			if e != nil {
+				t.Fatal(e)
+			}
+			decisions = MigrationCatalog{Pool: pools["catalog"]}
+			storage = MigrationStorage{Catalog: decisions, Shards: NewShardPools(pools), MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
+			executor = coordinator.PartitionExecutor{Workflow: coordinator.PartitionMigration{Decisions: decisions, Storage: storage}, Registrar: decisions, StepsPerTask: 1, MaxAttempts: 3}
 		}
 		status, e := GetCoordinatorWorkflowStatus(ctx, pools["catalog"], corecoord.PartitionTaskClass, owner, epoch, workflow)
 		if e != nil {
