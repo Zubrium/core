@@ -55,6 +55,14 @@ func run(args []string, out io.Writer) error {
 	var body []byte
 	query := url.Values{}
 	switch command {
+	case "pools":
+		if err = sub.Parse(flags.Args()[1:]); err != nil {
+			return err
+		}
+		if sub.NArg() != 0 {
+			return errors.New("pools takes no arguments")
+		}
+		path, method = "/core/sharding/coordinator-pools", http.MethodGet
 	case "placement":
 		module := sub.String("module", "", "module ID")
 		ns := sub.String("namespace", "", "namespace")
@@ -100,7 +108,7 @@ func run(args []string, out io.Writer) error {
 		path = "/core/sharding/migrations"
 		method = http.MethodPost
 	default:
-		return errors.New("command must be placement, status or migrate")
+		return errors.New("command must be placement, status, migrate or pools")
 	}
 	base.Path = path
 	base.RawQuery = query.Encode()

@@ -37,6 +37,8 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 			result, err = r.Sharding().Placement(req.Context(), session, req.URL.Query().Get("module"), req.URL.Query().Get("namespace"))
 		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/migration":
 			result, err = r.Sharding().Migration(req.Context(), session, req.URL.Query().Get("id"))
+		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/coordinator-pools":
+			result, err = r.Sharding().CoordinatorPools(req.Context(), session)
 		case req.Method == http.MethodPost && req.URL.Path == "/core/sharding/migrations":
 			if req.Header.Get("Content-Type") != "application/json" {
 				fail(http.StatusUnsupportedMediaType, "content_type")

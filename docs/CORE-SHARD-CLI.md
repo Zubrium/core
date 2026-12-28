@@ -20,3 +20,8 @@ workflow receipt or the authenticated Core migration API for progress. A
 repeated request must keep the original fields and idempotency key. An accepted
 request is scheduled through Coordinator. It does not imply that the move has
 completed.
+
+Use `core-shards ... pools` to inspect local Coordinator pool health. The
+operator credential needs read access to the configured Coordinator group.
+Failure messages are sanitized by Core. Pool health is local to the runtime
+serving the operator endpoint.

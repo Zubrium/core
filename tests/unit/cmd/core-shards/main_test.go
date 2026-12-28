@@ -52,3 +52,19 @@ func TestShardCLIDoesNotFollowRedirects(t *testing.T) {
 		t.Fatal("redirect accepted")
 	}
 }
+
+func TestShardCLIPools(t *testing.T) {
+	t.Setenv("CORE_SHARDS_TEST_TOKEN", "secret")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/core/sharding/coordinator-pools" || r.Header.Get("Authorization") != "Bearer secret" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`[{"class_id":"core.partition","healthy":true}]`))
+	}))
+	defer server.Close()
+	var out bytes.Buffer
+	err := run([]string{"--endpoint", server.URL, "--credential-env", "CORE_SHARDS_TEST_TOKEN", "--timeout", "3s", "--allow-insecure-loopback", "pools"}, &out)
+	if err != nil || !json.Valid(out.Bytes()) {
+		t.Fatalf("output %s err %v", out.String(), err)
+	}
+}

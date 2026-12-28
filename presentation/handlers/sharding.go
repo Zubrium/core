@@ -27,6 +27,13 @@ type ShardingCapability interface {
 	Placement(context.Context, Session, string, string) (topology.Map, error)
 	StartMigration(context.Context, Session, MigrationRequest) (WorkflowReceipt, error)
 	Migration(context.Context, Session, string) (topology.Migration, error)
+	CoordinatorPools(context.Context, Session) ([]CoordinatorPoolStatus, error)
+}
+
+type CoordinatorPoolStatus struct {
+	ClassID string `json:"class_id"`
+	Healthy bool   `json:"healthy"`
+	Failure string `json:"failure,omitempty"`
 }
 
 type shardingCapability struct{ runtime *Runtime }
@@ -42,6 +49,14 @@ func (c shardingCapability) authorize(ctx context.Context, s Session, write bool
 	if write {
 		group, level = r.shardingAccess.Balancing, access.LevelWrite
 	}
+	return c.authorizeGroup(ctx, s, group, level)
+}
+
+func (c shardingCapability) authorizeGroup(ctx context.Context, s Session, group string, level access.Level) (*Runtime, error) {
+	r := c.runtime
+	if r == nil || r.migrationStorage == nil || r.identities == nil {
+		return nil, ErrUnavailable
+	}
 	p, err := r.actor(ctx, s)
 	if err != nil {
 		return nil, err
@@ -50,6 +65,30 @@ func (c shardingCapability) authorize(ctx context.Context, s Session, write bool
 		return nil, err
 	}
 	return r, nil
+}
+
+func (c shardingCapability) CoordinatorPools(ctx context.Context, s Session) ([]CoordinatorPoolStatus, error) {
+	if c.runtime == nil {
+		return nil, ErrUnavailable
+	}
+	r, err := c.authorizeGroup(ctx, s, c.runtime.shardingAccess.Coordinator, access.LevelRead)
+	if err != nil {
+		return nil, err
+	}
+	service := r.coordinatorService()
+	if service == nil {
+		return nil, ErrUnavailable
+	}
+	poolHealth := service.PoolHealth()
+	result := make([]CoordinatorPoolStatus, 0, len(poolHealth))
+	for _, pool := range poolHealth {
+		item := CoordinatorPoolStatus{ClassID: pool.ClassID, Healthy: pool.Healthy}
+		if pool.Failure != nil {
+			item.Failure = pool.Failure.Error()
+		}
+		result = append(result, item)
+	}
+	return result, nil
 }
 
 func (c shardingCapability) Placement(ctx context.Context, s Session, module, ns string) (topology.Map, error) {

@@ -386,6 +386,8 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 			t.Fatalf("HTTP %s %s: %d %s", method, path, rec.Code, rec.Body.String())
 		}
 	}
+	checkHTTP(http.MethodGet, "/core/sharding/coordinator-pools", "", "", "", 401)
+	checkHTTP(http.MethodGet, "/core/sharding/coordinator-pools", "", secret, "", 200)
 	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", "", "", 401)
 	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "session=x", 401)
 	checkHTTP(http.MethodGet, "/core/sharding/placement?module=engine.shard&namespace=records", "", secret, "", 200)
