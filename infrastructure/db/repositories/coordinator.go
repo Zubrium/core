@@ -134,6 +134,12 @@ func ReleaseCoordinatorInstance(ctx context.Context, pool sqldb.Pool, instanceID
 	return err
 }
 
+func lockAdmission(ctx context.Context, tx sqldb.Tx, class string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO coordination.admission_locks(class_id) VALUES($1)
+		ON CONFLICT(class_id) DO UPDATE SET class_id=excluded.class_id`, class)
+	return err
+}
+
 func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coordination.WorkflowRequest) (coordination.Workflow, bool, error) {
 	root := request.Root
 	var inputHash [sha256.Size]byte
@@ -177,8 +183,7 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	// Serialize only this class, before the first consistent read. The insert
 	// and update also cover a class first seen by concurrent processes.
-	if _, err = tx.Exec(ctx, `INSERT INTO coordination.admission_locks(class_id) VALUES($1)
-		ON CONFLICT(class_id) DO UPDATE SET class_id=excluded.class_id`, request.OwnerClassID); err != nil {
+	if err = lockAdmission(ctx, tx, request.OwnerClassID); err != nil {
 		return coordination.Workflow{}, false, err
 	}
 	if err := verifyCoordinatorInstance(ctx, tx, request.Owner, request.ConfigEpoch); err != nil {
@@ -242,6 +247,11 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 			return coordination.Workflow{}, false, err
 		}
 		return workflow.Workflow, false, nil
+	}
+	if request.OwnerClassID == coordination.PartitionTaskClass {
+		if err = admitPartition(ctx, tx, request); err != nil {
+			return coordination.Workflow{}, false, err
+		}
 	}
 	if request.Admission.Freshness.Mode == coordination.LatestOnly {
 		keyHash := sha256.Sum256([]byte(request.FreshnessKey))

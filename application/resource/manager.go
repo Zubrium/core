@@ -41,13 +41,15 @@ type waiter struct {
 	granted bool
 }
 type Manager struct {
-	observer          telemetry.Observer
-	mu                sync.Mutex
-	lanes             [classCount]Lane
-	active            [classCount]int
-	queues            [classCount][]*waiter
-	total, used, turn int
-	closed            bool
+	observer           telemetry.Observer
+	mu                 sync.Mutex
+	lanes              [classCount]Lane
+	active             [classCount]int
+	admitted, rejected [classCount]uint64
+	waited             [classCount]time.Duration
+	queues             [classCount][]*waiter
+	total, used, turn  int
+	closed             bool
 }
 
 // Critical and interactive work receive more turns for shared capacity.
@@ -171,13 +173,16 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 	if len(m.queues[c]) == 0 && m.eligible(c) {
 		m.active[c]++
 		m.used++
+		m.admitted[c]++
 		m.mu.Unlock()
 		return m.lease(c), nil
 	}
 	if len(m.queues[c]) >= m.lanes[c].Queue {
+		m.rejected[c]++
 		m.mu.Unlock()
 		return nil, ErrOverloaded
 	}
+	queuedAt := time.Now()
 	w := &waiter{ready: make(chan struct{})}
 	m.queues[c] = append(m.queues[c], w)
 	m.dispatch()
@@ -194,6 +199,10 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 		failure = ErrOverloaded
 	}
 	m.mu.Lock()
+	m.waited[c] += time.Since(queuedAt)
+	if errors.Is(failure, ErrOverloaded) {
+		m.rejected[c]++
+	}
 	if w.granted {
 		if failure != nil {
 			m.active[c]--
@@ -204,6 +213,7 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 			m.mu.Unlock()
 			return nil, failure
 		}
+		m.admitted[c]++
 		m.mu.Unlock()
 		return m.lease(c), nil
 	}
@@ -276,4 +286,26 @@ func NewSerial(cfg Config) (*Manager, error) {
 		lanes[i].Reserved = 0
 	}
 	return &Manager{lanes: lanes, total: 1}, nil
+}
+
+// LaneStats is a point-in-time view. Counters start at manager creation.
+// Rejected counts capacity and queue timeout refusals, excluding cancellation.
+type LaneStats struct {
+	Lane     string `json:"lane"`
+	Active   int    `json:"active"`
+	Queued   int    `json:"queued"`
+	Limit    int    `json:"limit"`
+	Admitted uint64 `json:"admitted"`
+	Rejected uint64 `json:"rejected"`
+	WaitMS   int64  `json:"wait_ms"`
+}
+
+func (m *Manager) Snapshot() []LaneStats {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]LaneStats, classCount)
+	for i, name := range [...]string{"critical", "interactive", "background"} {
+		out[i] = LaneStats{Lane: name, Active: m.active[i], Queued: len(m.queues[i]), Limit: m.lanes[i].MaxConcurrent, Admitted: m.admitted[i], Rejected: m.rejected[i], WaitMS: m.waited[i].Milliseconds()}
+	}
+	return out
 }

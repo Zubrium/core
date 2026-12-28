@@ -154,3 +154,16 @@ func (cfg RuntimeConfig) ForShard(shard ShardConfig) RuntimeConfig {
 }
 
 type PartitionAssignment = topology.Assignment
+
+// Host-side measurement adapters use these types without coupling to the planner.
+type BalanceScope = balancing.Scope
+type BalancePolicy = balancing.Config
+type BalanceSnapshot = balancing.Snapshot
+type BalanceSample = balancing.Sample
+type BalanceShard = balancing.Shard
+type BalancePartition = balancing.Partition
+
+var ErrStaleMap = topology.ErrStaleMap
+var ErrInvalidMap = topology.ErrInvalidMap
+var ErrMigrationState = topology.ErrMigrationState
+var ErrPlacementProof = topology.ErrPlacementProof

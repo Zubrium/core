@@ -67,6 +67,9 @@ func (c coordinatorCapability) Degradations() <-chan appcoord.PoolFailure {
 	return nil
 }
 func (c coordinatorCapability) WorkflowClient(class string) (*WorkflowClient, error) {
+	if class == appcoord.PartitionTaskClass {
+		return nil, ErrCoordinatorInvalid
+	}
 	return c.runtime.newWorkflowClient(class)
 }
 func (c coordinatorCapability) WorkflowControl() (*WorkflowControl, error) {

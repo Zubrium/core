@@ -48,14 +48,18 @@ func (c ShardCatalog) List(ctx context.Context) ([]ShardRecord, error) {
 	return out, rows.Err()
 }
 func shardAudit(ctx context.Context, tx db.Tx, id, actor, action string) error {
-	if actor == "" || len(actor) > 64 {
-		return topology.ErrPlacementProof
-	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO coordination.shard_audit(event_id,shard_id,actor_id,action,at_us) VALUES($1,$2,$3,$4,$5)`, hex.EncodeToString(random[:]), id, actor, action, time.Now().UTC().UnixMicro())
+	return shardAuditEvent(ctx, tx, hex.EncodeToString(random[:]), id, actor, action)
+}
+
+func shardAuditEvent(ctx context.Context, tx db.Tx, event, id, actor, action string) error {
+	if actor == "" || len(actor) > 64 {
+		return topology.ErrPlacementProof
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO coordination.shard_audit(event_id,shard_id,actor_id,action,at_us) VALUES($1,$2,$3,$4,$5)`, event, id, actor, action, time.Now().UTC().UnixMicro())
 	return err
 }
 func (c ShardCatalog) Register(ctx context.Context, r ShardRecord, actor string) error {

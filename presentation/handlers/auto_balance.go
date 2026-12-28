@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
+
 	"errors"
 	"time"
 
@@ -41,12 +41,7 @@ func (s balanceSubmitter) SubmitMigration(ctx context.Context, m topology.Migrat
 		s.runtime.migrationStorage.Shards.Get(m.Source) == nil || s.runtime.migrationStorage.Shards.Get(m.Target) == nil || !m.Valid() {
 		return ErrCoordinatorInvalid
 	}
-	payload, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	_, err = s.client.Start(ctx, WorkflowStartRequest{OperationID: appcoord.PartitionOperation, ContractVersion: 1,
-		IdempotencyKey: "balance-" + m.ID, Payload: payload})
+	_, err := appcoord.StartPartition(ctx, s.client, m, "balance-"+m.ID, "core.balance", true)
 	return err
 }
 
@@ -85,6 +80,19 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
+				if r.shardManager == nil {
+					continue
+				}
+				enabled, checkErr := r.shardManager.Balancing(ctx)
+				if checkErr != nil {
+					if ctx.Err() == nil {
+						r.report(checkErr)
+					}
+					continue
+				}
+				if !enabled {
+					continue
+				}
 				provisioned := false
 				for _, scope := range scopes {
 					move, err := controller.Tick(ctx, now, scope)

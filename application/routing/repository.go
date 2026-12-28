@@ -110,27 +110,29 @@ func (s *Snapshot) Batch(ctx context.Context, m string, ops []data.Mutation, max
 	return s.stores[s.owners[first]].Batch(ctx, m, ops, maxOps, maxBytes, payload, index)
 }
 
-func (s *Snapshot) sources(t, id string) []string {
-	if s.policy.Strategy == topology.Hash {
-		return s.all
+func (s *Snapshot) sources(t, id string) ([]string, error) {
+	// Internal scopes always name one partition, even for hash placement.
+	// Ordinary hash lists can use the precomputed set of all owners.
+	if t != topology.InternalScope && (s.policy.Strategy == topology.Hash || len(s.all) == 1) {
+		return s.all, nil
 	}
-	if len(s.all) == 1 {
-		return s.all
+	parts, err := topology.ScopePartitions(s.policy, t, id)
+	if err != nil {
+		return nil, err
 	}
-	start := hash(t, id) % uint64(s.policy.Partitions)
-	if s.policy.Strategy == topology.Affinity {
-		return []string{s.owners[start]}
+	if len(parts) == 1 {
+		return []string{s.owners[parts[0]]}, nil
 	}
 	var result []string
 	used := map[string]bool{}
-	for i := uint64(0); i < uint64(s.policy.Stripes); i++ {
-		name := s.owners[(start+i)%uint64(s.policy.Partitions)]
+	for _, part := range parts {
+		name := s.owners[part]
 		if !used[name] {
 			used[name] = true
 			result = append(result, name)
 		}
 	}
-	return result
+	return result, nil
 }
 
 func (s *Snapshot) List(ctx context.Context, m, ns, t, id, after string, selectors []data.ContainmentSelector, limit int) ([]data.Key, []data.Record, string, error) {
@@ -149,9 +151,13 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 	if m != s.module || ns != s.namespace || limit <= 0 {
 		return nil, nil, "", data.ErrInvalid
 	}
+	owners, err := s.sources(t, id)
+	if err != nil {
+		return nil, nil, "", err
+	}
 	var best []row
 	more := false
-	for _, owner := range s.sources(t, id) {
+	for _, owner := range owners {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, "", err
 		}

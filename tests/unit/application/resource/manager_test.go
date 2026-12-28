@@ -138,3 +138,42 @@ func TestResourceConfigRejectsMissingReservations(t *testing.T) {
 		t.Fatalf("total: %v", err)
 	}
 }
+
+func TestManagerOperatorSnapshot(t *testing.T) {
+	cfg := testConfig()
+	cfg.Background.Queue = 1
+	m, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	held, err := m.Acquire(t.Context(), Background)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held()
+	done := make(chan error, 1)
+	go func() {
+		release, err := m.Acquire(t.Context(), Background)
+		if err == nil {
+			release()
+		}
+		done <- err
+	}()
+	waitQueued(t, m, Background, 1)
+	if _, err := m.Acquire(t.Context(), Background); !errors.Is(err, ErrOverloaded) {
+		t.Fatal(err)
+	}
+	view := m.Snapshot()
+	if len(view) != 3 || view[Background].Queued != 1 || view[Background].Active != 1 || view[Background].Admitted != 1 || view[Background].Rejected != 1 {
+		t.Fatalf("%+v", view)
+	}
+	view[Background].Admitted = 500
+	held()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if v := m.Snapshot()[Background]; v.Active != 0 || v.Queued != 0 || v.Admitted != 2 || v.Rejected != 1 {
+		t.Fatalf("%+v", v)
+	}
+}

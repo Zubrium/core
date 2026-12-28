@@ -411,3 +411,11 @@ func (m *ShardManager) ProvisionSQLite(ctx context.Context) (string, error) {
 	}
 	return "", errors.New("automatic SQLite shard limit reached")
 }
+
+func (m *ShardManager) Balancing(ctx context.Context) (bool, error) {
+	return m.catalog.Balancing(ctx)
+}
+
+func (m *ShardManager) SetBalancing(ctx context.Context, actor string, enabled bool) error {
+	return m.catalog.SetBalancing(ctx, m.cfg.Sharding.SystemID, actor, enabled)
+}

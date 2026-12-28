@@ -68,6 +68,28 @@ func readLockedPlacement(ctx context.Context, tx db.Tx, m topology.Migration) (t
 	return result, nil
 }
 
+// validatePartitionMove serializes both workflow admission and execution
+// against draining a dynamic target and changes to the namespace map.
+func validatePartitionMove(ctx context.Context, tx db.Tx, m topology.Migration) error {
+	var targetState string
+	err := tx.QueryRow(ctx, `SELECT state FROM coordination.shards WHERE shard_id=$1 FOR UPDATE`, m.Target).Scan(&targetState)
+	if err != nil && !errors.Is(err, db.ErrNoRows) {
+		return err
+	}
+	// Only dynamically registered shards have state rows.
+	if err == nil && targetState != string(ShardActive) {
+		return topology.ErrMigrationState
+	}
+	placement, err := readLockedPlacement(ctx, tx, m)
+	if err != nil {
+		return err
+	}
+	if uint64(m.Partition) >= uint64(len(placement.Owners)) || placement.Owners[m.Partition] != m.Source {
+		return topology.ErrStaleMap
+	}
+	return nil
+}
+
 // Create claims a partition and records the migration in one transaction.
 func (c MigrationCatalog) Create(ctx context.Context, m topology.Migration) error {
 	raw, err := streamDescriptor(m)
@@ -79,24 +101,8 @@ func (c MigrationCatalog) Create(ctx context.Context, m topology.Migration) erro
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	// Serialize target eligibility against draining/detaching a dynamic shard.
-	if _, err = tx.Exec(ctx, `UPDATE coordination.shards SET state=state WHERE shard_id=$1`, m.Target); err != nil {
+	if err = validatePartitionMove(ctx, tx, m); err != nil {
 		return err
-	}
-	var targetState string
-	err = tx.QueryRow(ctx, `SELECT state FROM coordination.shards WHERE shard_id=$1`, m.Target).Scan(&targetState)
-	if err != nil && !errors.Is(err, db.ErrNoRows) {
-		return err
-	}
-	if err == nil && targetState != string(ShardActive) {
-		return topology.ErrMigrationState
-	}
-	placement, err := readLockedPlacement(ctx, tx, m)
-	if err != nil {
-		return err
-	}
-	if int(m.Partition) >= len(placement.Owners) || placement.Owners[m.Partition] != m.Source {
-		return topology.ErrStaleMap
 	}
 	// A map generation is namespace-wide. Serialize moves within a namespace
 	// until the prior claim is released so a fenced move cannot become stale

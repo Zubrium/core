@@ -10,8 +10,22 @@ import (
 	"github.com/Zubrium/core/v3/domain/topology"
 )
 
-const PartitionTaskClass = "core.partition"
-const PartitionOperation = "core.partition.migrate"
+const PartitionTaskClass = corecoord.PartitionTaskClass
+const PartitionOperation = corecoord.PartitionOperation
+
+// StartPartition is reserved for the Core sharding capability and the planner.
+// Only the migration descriptor reaches the executor.
+func StartPartition(ctx context.Context, c *WorkflowClient, m topology.Migration, key, actor string, attached bool) (WorkflowReceipt, error) {
+	if c == nil || c.taskClass != PartitionTaskClass || !m.Valid() || m.Phase != topology.Copying || actor == "" {
+		return WorkflowReceipt{}, ErrInvalid
+	}
+	payload, err := json.Marshal(m)
+	if err != nil {
+		return WorkflowReceipt{}, err
+	}
+	return c.start(ctx, WorkflowStartRequest{OperationID: PartitionOperation, ContractVersion: 1, IdempotencyKey: key, Payload: payload},
+		&corecoord.PartitionAdmission{Actor: actor, Attached: attached})
+}
 
 type MigrationRegistrar interface {
 	MigrationDecisions

@@ -79,6 +79,13 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 }
 
 func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest) (WorkflowReceipt, error) {
+	if c != nil && c.taskClass == PartitionTaskClass {
+		return WorkflowReceipt{}, ErrInvalid
+	}
+	return c.start(ctx, request, nil)
+}
+
+func (c *WorkflowClient) start(ctx context.Context, request WorkflowStartRequest, partition *corecoord.PartitionAdmission) (WorkflowReceipt, error) {
 	if c == nil || isNilInterface(c.store) || ctx == nil || request.ContractVersion < 1 || request.ContractVersion > 1<<16 ||
 		!operationIDPattern.MatchString(request.OperationID) || (c.admission.Freshness.Mode == corecoord.Deduplicate && request.IdempotencyKey != "") ||
 		(c.admission.Freshness.Mode != corecoord.Deduplicate && !validCoordinatorIdempotencyKey(request.IdempotencyKey)) ||
@@ -104,6 +111,7 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 		request.IdempotencyKey = corecoord.DeduplicatedRequestKey(inputHash)
 	}
 	workflow, created, err := c.store.StartWorkflow(ctx, corecoord.WorkflowRequest{
+		Partition: partition,
 		Admission: c.admission, FreshnessKey: request.FreshnessKey, FreshnessVersion: request.FreshnessVersion, ID: workflowID, Owner: c.instanceID, OwnerClassID: c.taskClass, IdempotencyKey: request.IdempotencyKey,
 		InputHash: inputHash[:], ConfigEpoch: c.configEpoch, Retention: c.retention,
 		Root: corecoord.TaskRequest{ID: rootID, WorkflowID: workflowID, Kind: corecoord.TaskKindOperation,

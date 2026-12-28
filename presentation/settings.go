@@ -77,3 +77,15 @@ const DatabaseTypePostgres = config.DatabaseTypePostgres
 const DatabaseTypeSQLite = config.DatabaseTypeSQLite
 const DatabaseTypeMariaDB = config.DatabaseTypeMariaDB
 const MinRuntimeDatabaseConnections = config.MinRuntimeDatabaseConnections
+
+type BalanceScope = config.BalanceScope
+type BalancePolicy = config.BalancePolicy
+type BalanceSnapshot = config.BalanceSnapshot
+type BalanceSample = config.BalanceSample
+type BalanceShard = config.BalanceShard
+type BalancePartition = config.BalancePartition
+
+var ErrStaleMap = config.ErrStaleMap
+var ErrInvalidMap = config.ErrInvalidMap
+var ErrMigrationState = config.ErrMigrationState
+var ErrPlacementProof = config.ErrPlacementProof

@@ -395,6 +395,14 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 	if _, err = runtime.Sharding().StartMigration(ctx, Session{}, request); err == nil {
 		t.Fatal("unauthenticated migration")
 	}
+	for _, enabled := range []bool{false, false, true} {
+		if err := runtime.Sharding().SetBalancing(ctx, session, enabled); err != nil {
+			t.Fatal(err)
+		}
+		if got, e := runtime.Sharding().Balancing(ctx, session); e != nil || got != enabled {
+			t.Fatalf("balance=%v err=%v", got, e)
+		}
+	}
 	receipt, err := runtime.Sharding().StartMigration(ctx, session, request)
 	if err != nil || !receipt.Created {
 		t.Fatalf("start %+v %v", receipt, err)

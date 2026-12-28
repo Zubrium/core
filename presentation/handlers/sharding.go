@@ -12,6 +12,8 @@ import (
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 )
 
+type ShardAuditCursor = repositories.ShardAuditCursor
+
 // MigrationRequest names a configured shard and an expected catalog generation.
 type MigrationRequest struct {
 	Module         string `json:"module"`
@@ -24,6 +26,8 @@ type MigrationRequest struct {
 }
 
 type ShardingCapability interface {
+	Balancing(context.Context, Session) (bool, error)
+	SetBalancing(context.Context, Session, bool) error
 	Placement(context.Context, Session, string, string) (topology.Map, error)
 	StartMigration(context.Context, Session, MigrationRequest) (WorkflowReceipt, error)
 	Migration(context.Context, Session, string) (topology.Migration, error)
@@ -105,11 +109,21 @@ func (c shardingCapability) Placement(ctx context.Context, s Session, module, ns
 }
 
 func (c shardingCapability) Migration(ctx context.Context, s Session, id string) (topology.Migration, error) {
-	r, err := c.authorize(ctx, s, false)
+	if c.runtime == nil {
+		return topology.Migration{}, ErrUnavailable
+	}
+	r, err := c.authorizeGroup(ctx, s, c.runtime.shardingAccess.Balancing, access.LevelRead)
 	if err != nil {
 		return topology.Migration{}, err
 	}
 	return r.migrationStorage.Catalog.Load(ctx, id)
+}
+
+// MigrationID returns the stable ID used to track a submitted partition move.
+func MigrationID(request MigrationRequest) string {
+	raw, _ := json.Marshal(request) // Only primitive fields.
+	hash := sha256.Sum256(raw)
+	return hex.EncodeToString(hash[:])
 }
 
 func (c shardingCapability) StartMigration(ctx context.Context, s Session, request MigrationRequest) (WorkflowReceipt, error) {
@@ -117,19 +131,14 @@ func (c shardingCapability) StartMigration(ctx context.Context, s Session, reque
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
-	if request.IdempotencyKey == "" || r.migrationStorage.Shards.Get(request.Source) == nil || r.migrationStorage.Shards.Get(request.Target) == nil {
+	if request.IdempotencyKey == "" {
 		return WorkflowReceipt{}, ErrCoordinatorInvalid
 	}
-	raw, err := json.Marshal(request)
-	if err != nil {
-		return WorkflowReceipt{}, err
-	}
-	hash := sha256.Sum256(raw)
-	m := topology.Migration{ID: hex.EncodeToString(hash[:]), Module: request.Module, Namespace: request.Namespace, Partition: request.Partition, Generation: request.Generation, Source: request.Source, Target: request.Target, Phase: topology.Copying}
+	m := topology.Migration{ID: MigrationID(request), Module: request.Module, Namespace: request.Namespace, Partition: request.Partition, Generation: request.Generation, Source: request.Source, Target: request.Target, Phase: topology.Copying}
 	if !m.Valid() {
 		return WorkflowReceipt{}, ErrCoordinatorInvalid
 	}
-	payload, err := json.Marshal(m)
+	actor, err := r.actor(ctx, s)
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
@@ -137,7 +146,8 @@ func (c shardingCapability) StartMigration(ctx context.Context, s Session, reque
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
-	return client.Start(ctx, WorkflowStartRequest{OperationID: appcoord.PartitionOperation, ContractVersion: 1, IdempotencyKey: request.IdempotencyKey, Payload: payload})
+	attached := r.migrationStorage.Shards.Get(request.Source) != nil && r.migrationStorage.Shards.Get(request.Target) != nil
+	return appcoord.StartPartition(ctx, client, m, request.IdempotencyKey, actor.ID, attached)
 }
 
 func (c shardingCapability) ListShards(ctx context.Context, s Session) ([]repositories.ShardRecord, error) {
@@ -201,4 +211,29 @@ func (c shardingCapability) ShardAudit(ctx context.Context, s Session, before *r
 		return nil, ErrUnavailable
 	}
 	return r.shardManager.Audit(ctx, before, limit)
+}
+
+func (c shardingCapability) Balancing(ctx context.Context, s Session) (bool, error) {
+	if c.runtime == nil || c.runtime.shardManager == nil {
+		return false, ErrUnavailable
+	}
+	r, err := c.authorizeGroup(ctx, s, c.runtime.shardingAccess.Balancing, access.LevelRead)
+	if err != nil {
+		return false, err
+	}
+	return r.shardManager.Balancing(ctx)
+}
+func (c shardingCapability) SetBalancing(ctx context.Context, s Session, enabled bool) error {
+	r, err := c.authorize(ctx, s, true)
+	if err != nil {
+		return err
+	}
+	if r.shardManager == nil {
+		return ErrUnavailable
+	}
+	actor, err := r.actor(ctx, s)
+	if err != nil {
+		return err
+	}
+	return r.shardManager.SetBalancing(ctx, actor.ID, enabled)
 }

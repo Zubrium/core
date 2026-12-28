@@ -15,11 +15,20 @@ type listProbe struct {
 	data.Repository
 	keys  []data.Key
 	calls int
+	err   error
 }
 
 func (p *listProbe) ListExpired(context.Context, string, string, string, string, string, int) ([]data.Key, []data.Record, string, error) {
+	return p.page()
+}
+
+func (p *listProbe) List(context.Context, string, string, string, string, string, []data.ContainmentSelector, int) ([]data.Key, []data.Record, string, error) {
+	return p.page()
+}
+
+func (p *listProbe) page() ([]data.Key, []data.Record, string, error) {
 	p.calls++
-	return p.keys, make([]data.Record, len(p.keys)), "", nil
+	return p.keys, make([]data.Record, len(p.keys)), "", p.err
 }
 
 func TestSnapshotValidation(t *testing.T) {
@@ -84,5 +93,54 @@ func TestSnapshotExpiredScopeIsolation(t *testing.T) {
 	cancel()
 	if err = list(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestSnapshotInternalListsUseOnlyThePartitionOwner(t *testing.T) {
+	owners := []string{"a", "b", "c", "d"}
+	for _, policy := range []topology.Placement{
+		{Strategy: topology.Affinity, Partitions: 4},
+		{Strategy: topology.Striped, Partitions: 4, Stripes: 2},
+		{Strategy: topology.Hash, Partitions: 4},
+	} {
+		for partition, id := range []string{"0", "1", "2", "3"} {
+			t.Run(string(policy.Strategy)+"/"+id, func(t *testing.T) {
+				key := data.Key{Namespace: "n", ScopeType: topology.InternalScope, ScopeID: id, RecordKey: "event:head:test"}
+				stores := make(map[string]data.Repository)
+				for _, owner := range owners {
+					stores[owner] = &listProbe{err: errors.New("unrelated shard down")}
+				}
+				stores[owners[partition]] = &listProbe{keys: []data.Key{key}}
+				s, err := NewSnapshot("m", "n", 1, policy, owners, stores)
+				if err != nil {
+					t.Fatal(err)
+				}
+				keys, _, _, err := s.List(t.Context(), "m", "n", topology.InternalScope, id, "", nil, 1)
+				if err != nil || len(keys) != 1 || keys[0] != key {
+					t.Errorf("List got %v, %v", keys, err)
+				}
+				keys, _, _, err = s.ListExpired(t.Context(), "m", "n", topology.InternalScope, id, "", 1)
+				if err != nil || len(keys) != 1 || keys[0] != key {
+					t.Errorf("ListExpired got %v, %v", keys, err)
+				}
+			})
+		}
+	}
+}
+
+func TestSnapshotInternalListsRejectInvalidPartitionBeforeIO(t *testing.T) {
+	probe := &listProbe{}
+	s, err := NewSnapshot("m", "n", 1, topology.Placement{Strategy: topology.Hash, Partitions: 2},
+		[]string{"one", "one"}, map[string]data.Repository{"one": probe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", "00", "-1", "2"} {
+		if _, _, _, err := s.List(t.Context(), "m", "n", topology.InternalScope, id, "", nil, 1); !errors.Is(err, data.ErrInvalid) {
+			t.Errorf("partition %q got %v", id, err)
+		}
+	}
+	if probe.calls != 0 {
+		t.Fatalf("read invalid partition %d times", probe.calls)
 	}
 }

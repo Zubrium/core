@@ -159,7 +159,19 @@ type TaskRequest struct {
 	DependsOnEmissions []string
 }
 
+const PartitionTaskClass = "core.partition"
+const PartitionOperation = "core.partition.migrate"
+
+// PartitionAdmission is trusted metadata for a new migration. It is not part
+// of the task payload or the idempotency hash. A retry can recover a receipt
+// after a pool was detached, without authorizing a new move to that pool.
+type PartitionAdmission struct {
+	Actor    string
+	Attached bool
+}
+
 type WorkflowRequest struct {
+	Partition        *PartitionAdmission
 	FreshnessKey     string
 	FreshnessVersion int64
 	Admission        AdmissionPolicy
