@@ -46,8 +46,17 @@ func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepa
 		return nil, nil, nil, err
 	}
 	identity := placementIdentity(shard.Database)
-	if err := m.guard.AddResource(ctx, topology.Resource{Kind: "database", ID: shard.ID, Identity: identity}); err != nil {
+	resourceID := topology.Resource{Kind: "database", ID: shard.ID, Identity: identity}
+	if err := m.guard.AddResource(ctx, resourceID); err != nil {
 		return nil, nil, nil, err
+	}
+	opened := false
+	if prepared {
+		defer func() {
+			if !opened {
+				_ = m.guard.RemoveResource(context.Background(), resourceID)
+			}
+		}()
 	}
 	var conn *connection
 	var err error
@@ -61,7 +70,7 @@ func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepa
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	conn.pool = db.GuardedPool{Pool: conn.pool, Guard: m.guard}
+	conn.pool = db.GuardedPool{Pool: conn.pool, Guard: m.guard.ForResource(topology.Resource{Kind: "database", ID: shard.ID, Identity: identity})}
 	var writer *resource.Manager
 	if conn.writer != nil {
 		writer, err = resource.NewSerial(cfg.Resources)
@@ -76,9 +85,14 @@ func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepa
 		if writer != nil {
 			writer.Close()
 		}
-		return conn.pool.Close()
+		err := conn.pool.Close()
+		if prepared {
+			err = errors.Join(err, m.guard.RemoveResource(context.Background(), resourceID))
+		}
+		return err
 	}
 	store := repositories.PhysicalRepository{Reads: conn.reads, Pool: pool, Shard: shard.ID, MaxChangeBytes: m.cfg.Sharding.MaxJournalChangeBytes}
+	opened = true
 	return pool, store, release, nil
 }
 
@@ -133,9 +147,7 @@ func (m *ShardManager) Sync(ctx context.Context) error {
 				if err = release(); err != nil {
 					return err
 				}
-				if err = m.guard.RemoveResource(ctx, topology.Resource{Kind: "database", ID: r.ID, Identity: r.Identity}); err != nil {
-					return err
-				}
+
 				delete(m.release, r.ID)
 				delete(m.identities, r.ID)
 			}

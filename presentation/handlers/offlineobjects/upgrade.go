@@ -22,6 +22,7 @@ func RunUpgrade() {
 	destinationDB := flag.String("destination-db-env", "", "empty v3 database endpoint JSON environment variable")
 	sourceStore := flag.String("source-store-env", "", "v2 object store JSON environment variable")
 	targetsEnv := flag.String("targets-env", "", "JSON array of v3 replica targets with id, failure_domain and store")
+	adoptionEnv := flag.String("workflow-adoption-env", "", "optional JSON environment variable with explicit compatible workflow contracts")
 	minimum := flag.Int("min-copies", 0, "required minimum number of independent copies")
 	blockBytes := flag.Int("block-bytes", 0, "v3 block size in bytes")
 	maxBlocks := flag.Int("max-blocks", 0, "maximum blocks per object")
@@ -101,7 +102,14 @@ func RunUpgrade() {
 		return manifest, nil
 	}
 
-	report, err := transfer.UpgradeLegacyDatabase(ctx, a, b, targetIDs, prepare, *mode == "plan", *offline)
+	var adoption *transfer.LegacyWorkflowAdoption
+	if *adoptionEnv != "" {
+		adoption = &transfer.LegacyWorkflowAdoption{}
+		if err := readEnv(*adoptionEnv, adoption); err != nil {
+			fail(err)
+		}
+	}
+	report, err := transfer.UpgradeLegacyDatabase(ctx, a, b, targetIDs, prepare, *mode == "plan", *offline, adoption)
 	if err != nil {
 		fail(err)
 	}

@@ -86,3 +86,48 @@ func TestGuardStopsAfterProofExpires(t *testing.T) {
 		t.Fatalf("expired: %v", err)
 	}
 }
+
+type selectiveProof struct {
+	failed string
+	until  time.Time
+}
+
+func (a *selectiveProof) VerifyPlacement(_ context.Context, r topology.Resource) (topology.PlacementProof, error) {
+	if r.ID == a.failed {
+		return topology.PlacementProof{}, errors.New("resource unavailable")
+	}
+	return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true, ValidUntil: a.until, Copies: []topology.Copy{
+		{Disk: "a", Node: "n", Durable: true, Synchronous: true}, {Disk: "b", Node: "n", Durable: true, Synchronous: true},
+	}}, nil
+}
+
+func TestResourceGuardIsolatesPlacementFailure(t *testing.T) {
+	ctx := context.Background()
+	a := &selectiveProof{until: time.Now().Add(20 * time.Millisecond)}
+	first := topology.Resource{Kind: "database", ID: "one", Identity: "one-config"}
+	second := topology.Resource{Kind: "database", ID: "two", Identity: "two-config"}
+	g, err := NewGuard(ctx, topology.MultiDisk, []topology.Resource{first, second}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	a.failed = "one"
+	a.until = time.Now().Add(time.Hour)
+	if err = g.ForResource(first).Check(ctx); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Fatalf("failed resource: %v", err)
+	}
+	if err = g.ForResource(second).Check(ctx); err != nil {
+		t.Fatalf("independent resource: %v", err)
+	}
+	third := topology.Resource{Kind: "database", ID: "three", Identity: "three-config"}
+	if err = g.AddResource(ctx, third); err != nil {
+		t.Fatalf("independent registration: %v", err)
+	}
+	bound := g.ForResource(third)
+	if err = g.RemoveResource(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	if err = bound.Check(ctx); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Fatalf("removed resource: %v", err)
+	}
+}

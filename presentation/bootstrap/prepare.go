@@ -154,7 +154,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 					return nil, "", fmt.Errorf("recover replica %s: %w", target.ID, err)
 				}
 			}
-			targets = append(targets, objectinfra.ReplicaTarget{ID: target.ID, FailureDomain: target.FailureDomain, Store: st})
+			targets = append(targets, objectinfra.ReplicaTarget{ID: target.ID, FailureDomain: target.FailureDomain, Store: objectinfra.GuardedStore{Store: st, Guard: guard.ForResource(placementResources[1])}})
 		}
 		replicas, err = objectinfra.NewReplicaWriter(targets, objectinfra.ReplicaPolicy{Copies: cfg.FileReplication.Copies, Minimum: cfg.FileReplication.Minimum})
 		if err != nil {
@@ -166,6 +166,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			return nil, "", fmt.Errorf("recover local object store: %w", err)
 		}
 	}
+	objects = objectinfra.GuardedStore{Store: objects, Guard: guard.ForResource(placementResources[1])}
 	existingSQLite := cfg.Sharding != nil
 	if cfg.Sharding != nil {
 		for _, assignment := range cfg.Sharding.Assignments {
@@ -179,7 +180,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if err != nil {
 		return nil, "", err
 	}
-	var database db.Pool = db.GuardedPool{Pool: conn.pool, Guard: guard}
+	var database db.Pool = db.GuardedPool{Pool: conn.pool, Guard: guard.ForResource(placementResources[0])}
 	sqliteDatabase := conn.writer
 	resources, err := resource.NewObserved(cfg.Resources, cfg.Telemetry)
 	if err != nil {

@@ -32,11 +32,25 @@ leave verified objects in the destination and a quarantined database. Preserve
 both for inspection and use a newly initialized destination for another attempt.
 The command never deletes source or destination objects.
 
-The current upgrade rejects active coordinator leases, queued/running legacy
-workflows and non-ready objects. Reconcile them using the v2 application before
-stopping it. Executing old workflows under new operation contracts requires an
-explicit contract migration that is not yet implemented. Completed workflow and
-idempotency records are copied. Do not switch to v3 until the application's
-configuration, placement, permissions, session behavior and required replica
-policy have been validated. Once v3 accepts writes, returning to the old source
-requires reconciliation.
+The upgrade rejects live coordinator leases and non-ready objects. Reconcile
+these using v2 before stopping it. Queued and running workflows are rejected by
+default. Completed workflow and idempotency records copy unchanged.
+
+For active workflows, the operator may supply `-workflow-adoption-env NAME` with
+a JSON object containing `target_fingerprint` and `operations`. The fingerprint
+must be the exact lowercase SHA-256 Coordinator runtime fingerprint from the
+fully composed target v3 application. Obtain it from an isolated, initialized
+instance with the same configuration and operation registry as the intended
+target. Do not start that instance against the quarantined destination.
+
+Each operation entry has `class`, `operation` and integer `version`. Include
+only contracts whose payload, results, side effects, idempotency and dependency
+semantics have been verified identical in v2 and v3. This is an operator
+attestation, and the tool does not convert payloads. Unknown contracts, exhausted
+attempts or inconsistent epochs are rejected. After copy verification, adoption
+advances the epoch, fences running tasks, clears old leases and queues them for
+the target runtime. Review the plan before copying. The source remains unchanged.
+
+Do not switch to v3 until application configuration, placement, permissions,
+session behavior and required replica policy have been validated. Once v3
+accepts writes, returning to the old source requires reconciliation.

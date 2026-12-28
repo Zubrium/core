@@ -61,6 +61,7 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 		names["src_"+d] = ""
 		for _, to := range types {
 			names["dst_"+d+"_"+to] = ""
+			names["adopt_"+d+"_"+to] = ""
 		}
 	}
 	for label := range names {
@@ -154,11 +155,11 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 				if err := InitializeOfflineDestination(ctx, dst, atlasPath, time.Minute, busy, true); err != nil {
 					t.Fatal(err)
 				}
-				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, true, true)
+				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, true, true, nil)
 				if err != nil {
 					t.Fatalf("plan: %v", err)
 				}
-				actual, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true)
+				actual, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, nil)
 				if err != nil {
 					t.Fatalf("copy: %v", err)
 				}
@@ -170,12 +171,48 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 						t.Fatalf("table %s differs", plan.Tables[i].Table)
 					}
 				}
-				if _, err = UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true); err == nil {
+				if _, err = UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, nil); err == nil {
 					t.Fatal("occupied destination accepted")
 				}
 			})
 		}
 	}
+	// Reuse the sealed sources only after the ordinary matrix has finished.
+	for _, from := range types {
+		if err := addLegacyActiveWorkflow(ctx, sources[from]); err != nil {
+			t.Fatalf("active fixture %s: %v", from, err)
+		}
+		for _, to := range types {
+			t.Run("adopt-"+from+"-to-"+to, func(t *testing.T) {
+				dst := provision("adopt_"+from+"_"+to, to)
+				atlasPath, busy := atlas, time.Duration(0)
+				if to == "sqlite" {
+					atlasPath = ""
+					busy = time.Second
+				}
+				if err := InitializeOfflineDestination(ctx, dst, atlasPath, time.Minute, busy, true); err != nil {
+					t.Fatal(err)
+				}
+				adoption := &LegacyWorkflowAdoption{TargetFingerprint: strings.Repeat("c", 64), Operations: []LegacyOperationContract{{Class: "engine.test", Operation: "engine.test/run", Version: 1}}}
+				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, adoption)
+				if err != nil || plan.AdoptedWorkflows != 1 {
+					t.Fatalf("adoption %+v %v", plan, err)
+				}
+				out, err := openOffline(ctx, dst, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer out.close()
+				var state string
+				var epoch, fence int64
+				q := "SELECT state,config_epoch,fencing_token FROM " + transferName("coordination.tasks", to)
+				if err = out.orm.Raw(q).Row().Scan(&state, &epoch, &fence); err != nil || state != "queued" || epoch != 2 || fence != 3 {
+					t.Fatalf("task %s %d %d %v", state, epoch, fence, err)
+				}
+			})
+		}
+	}
+
 }
 
 func makeLegacyFixture(ctx context.Context, ep OfflineEndpoint, d string) error {
@@ -306,4 +343,37 @@ func makeLegacyFixture(ctx context.Context, ep OfflineEndpoint, d string) error 
 	q += now + ")"
 	_, err = raw.ExecContext(ctx, q, "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002", sum[:])
 	return err
+}
+
+func addLegacyActiveWorkflow(ctx context.Context, ep OfflineEndpoint) error {
+	c, err := openOffline(ctx, ep, false)
+	if err != nil {
+		return err
+	}
+	defer c.close()
+	tx := c.orm.WithContext(ctx).Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	defer tx.Rollback()
+	wf, task, owner := "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002", "10000000-0000-4000-8000-000000000003"
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	var timestamp any = now
+	if ep.Type == "sqlite" {
+		timestamp = now.Format(time.RFC3339Nano)
+	}
+	statements := []struct {
+		q    string
+		args []any
+	}{
+		{"INSERT INTO " + transferName("coordination.runtime", ep.Type) + "(singleton,fingerprint,epoch) VALUES(true,?,1)", []any{strings.Repeat("a", 64)}},
+		{"INSERT INTO " + transferName("coordination.workflows", ep.Type) + "(workflow_id,root_task_id,owner_class_id,idempotency_key,input_hash,config_epoch,state,created_at,updated_at) VALUES(?,?,'engine.test',?,?,1,'running',?,?)", []any{wf, task, strings.Repeat("b", 64), make([]byte, 32), timestamp, timestamp}},
+		{"INSERT INTO " + transferName("coordination.tasks", ep.Type) + "(task_id,workflow_id,task_kind,task_class_id,operation_id,contract_version,payload,state,attempts,max_attempts,available_at,lease_owner,lease_until,fencing_token,config_epoch,created_at,updated_at) VALUES(?,?,'operation','engine.test','engine.test/run',1,?,'running',1,5,?,?,?,2,1,?,?)", []any{task, wf, "{}", timestamp, owner, timestamp, timestamp, timestamp}},
+	}
+	for _, s := range statements {
+		if err = tx.Exec(s.q, s.args...).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Commit().Error
 }

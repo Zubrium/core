@@ -22,7 +22,7 @@ type LegacyObjectPreparer func(context.Context, storage.ObjectMetadata) (storage
 // installation. A durable quarantine marker prevents startup until database and
 // object verification have completed. A failed run leaves the destination
 // quarantined and never changes the source.
-func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpoint, targetIDs []string, prepare LegacyObjectPreparer, dryRun, offlineConfirmed bool) (LegacyPlan, error) {
+func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpoint, targetIDs []string, prepare LegacyObjectPreparer, dryRun, offlineConfirmed bool, adoption *LegacyWorkflowAdoption) (LegacyPlan, error) {
 	plan := LegacyPlan{Format: legacyFormat, Dialect: source.Type, Tables: []TransferTableResult{}}
 	if ctx == nil || !offlineConfirmed || len(targetIDs) == 0 || len(targetIDs) > 256 || prepare == nil {
 		return plan, errors.New("explicit offline confirmation, target ID and object preparer are required")
@@ -67,14 +67,12 @@ func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpo
 	if err = verifyNoLiveInstances(dst.orm.WithContext(ctx), destination.Type); err != nil {
 		return plan, errors.New("destination has active coordinator leases")
 	}
-	// A v2 workflow may refer to operation contracts that do not exist in v3.
-	// Do not activate it under a new coordinator fingerprint without an explicit
-	// contract migration. Completed workflows and their idempotency records copy
-	// unchanged.
-	var pending int64
-	if err = st.Raw("SELECT count(*) FROM " + transferName("coordination.workflows", source.Type) + " WHERE state IN ('queued','running')").Scan(&pending).Error; err != nil || pending != 0 {
-		return plan, errors.New("reconcile active legacy workflows before upgrade; v3 operation contract mapping is required")
+	pending, err := validateLegacyWorkflows(st, source.Type, adoption)
+	if err != nil {
+		return plan, err
 	}
+	plan.AdoptedWorkflows = pending
+
 	plan.RevisionHighWater, err = transferHighWater(st, source.Type)
 	if err != nil {
 		return plan, err
@@ -130,6 +128,11 @@ func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpo
 		r, e := transferRows(dt, nil, table, destination.Type, destination.Type)
 		if e != nil || r.Rows != plan.Tables[i].Rows || r.Checksum != plan.Tables[i].Checksum {
 			return plan, fmt.Errorf("verify legacy table %s failed; destination quarantined", table.name)
+		}
+	}
+	if pending > 0 {
+		if err = adoptLegacyWorkflows(dt, destination.Type, adoption); err != nil {
+			return plan, errors.New("adopt legacy workflows failed; destination quarantined")
 		}
 	}
 	if err = prepareLegacyObjects(ctx, st, dt, source.Type, destination.Type, targetIDs, prepare); err != nil {

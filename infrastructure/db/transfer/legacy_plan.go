@@ -49,6 +49,7 @@ var legacyTables = []transferTable{
 }
 
 type LegacyPlan struct {
+	AdoptedWorkflows  int64                 `json:"adopted_workflows"`
 	Format            string                `json:"format"`
 	Dialect           string                `json:"dialect"`
 	RevisionHighWater int64                 `json:"revision_high_water"`
