@@ -4,7 +4,6 @@ package repositories
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -117,57 +116,6 @@ func TestSQLitePartitionJournalRecovery(t *testing.T) {
 	}
 }
 
-func TestSQLiteJournaledRepositoryAtomicCapture(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, "source.db"), MaxConnections: 4, BusyTimeout: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
-	pool := database.RelationalPool()
-	m := topology.Migration{ID: "capture", Module: "test", Namespace: "records", Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
-	journal := PartitionJournal{Pool: pool, MaxChangeBytes: 4096}
-	if err = journal.Open(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	repo := JournaledRepository{ModuleDataRepository: ModuleDataRepository{Pool: pool}, Journal: journal, Migration: m, Policy: topology.Placement{Strategy: topology.Single, Partitions: 1}}
-	key := data.Key{Namespace: "records", ScopeType: "item", ScopeID: "a", RecordKey: "one"}
-	value := data.Value{Payload: []byte(`{"n":1}`), PayloadVersion: 1}
-	record, err := repo.Put(ctx, "test", key, value, "", 1024, 1024)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changes, err := journal.Read(ctx, m, 0, 10)
-	if err != nil || len(changes) != 1 {
-		t.Fatalf("capture %+v %v", changes, err)
-	}
-	var captured data.Record
-	if err = json.Unmarshal(changes[0].Record, &captured); err != nil || captured.Revision != record.Revision {
-		t.Fatalf("record %+v %v", captured, err)
-	}
-	// A journal size rejection must roll back the source mutation.
-	bad := repo
-	bad.Journal.MaxChangeBytes = 1
-	if _, err = bad.Put(ctx, "test", key, value, record.Revision, 1024, 1024); err == nil {
-		t.Fatal("expected journal failure")
-	}
-	current, err := repo.Get(ctx, "test", key)
-	if err != nil || current.Revision != record.Revision {
-		t.Fatalf("source changed %+v %v", current, err)
-	}
-	if err = repo.Delete(ctx, "test", key, record.Revision); err != nil {
-		t.Fatal(err)
-	}
-	changes, err = journal.Read(ctx, m, 1, 10)
-	if err != nil || len(changes) != 1 || !changes[0].Deleted {
-		t.Fatalf("delete %+v %v", changes, err)
-	}
-}
-
 func TestSQLitePartitionFenceTransitions(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -232,5 +180,69 @@ func TestSQLitePartitionFenceTransitions(t *testing.T) {
 	}
 	if err = fences.Transition(ctx, fenced, FenceActive, "move"); !errors.Is(err, topology.ErrMigrationState) {
 		t.Fatalf("resurrection %v", err)
+	}
+}
+
+func TestSQLiteFencedRepositoryCaptureAndRejection(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	database, err := sqliteadapter.OpenSQLite(ctx, sqliteadapter.SQLiteConfig{Path: filepath.Join(dir, "fenced.db"), MaxConnections: 4, BusyTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	pool := database.RelationalPool()
+	fences := PartitionFences{Pool: pool}
+	f := LocalFence{Module: "test", Namespace: "records", Partition: 0, Generation: 1, State: FenceActive}
+	if err = fences.Provision(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	m := topology.Migration{ID: "move", Module: f.Module, Namespace: f.Namespace, Partition: 0, Generation: 1, Source: "one", Target: "two", Phase: topology.Copying}
+	journal := PartitionJournal{Pool: pool, MaxChangeBytes: 4096}
+	if err = journal.Open(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	repo := FencedPartitionRepository{ModuleDataRepository: ModuleDataRepository{Pool: pool}, Fence: f, Policy: topology.Placement{Strategy: topology.Single, Partitions: 1}, Shard: "one", Journal: journal}
+	k := data.Key{Namespace: "records", ScopeType: "item", ScopeID: "a", RecordKey: "one"}
+	v := data.Value{Payload: []byte(`{"n":1}`), PayloadVersion: 1}
+	rec, err := repo.Put(ctx, "test", k, v, "", 1024, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, f, FenceCopying, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec, err = repo.Put(ctx, "test", k, v, rec.Revision, 1024, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := repo
+	bad.Journal.MaxChangeBytes = 1
+	if _, e := bad.Put(ctx, "test", k, v, rec.Revision, 1024, 1024); e == nil {
+		t.Fatal("expected journal failure")
+	}
+	current, e := repo.Get(ctx, "test", k)
+	if e != nil || current.Revision != rec.Revision {
+		t.Fatalf("rollback %+v %v", current, e)
+	}
+	changes, err := journal.Read(ctx, m, 0, 10)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("capture %+v %v", changes, err)
+	}
+	copying, err := fences.Load(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = fences.Transition(ctx, copying, FenceFenced, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repo.Put(ctx, "test", k, v, rec.Revision, 1024, 1024); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("write after fence: %v", err)
+	}
+	if _, err = repo.Get(ctx, "test", k); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("read after fence: %v", err)
 	}
 }

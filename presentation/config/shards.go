@@ -12,9 +12,10 @@ type ShardConfig struct {
 }
 
 type ShardingConfig struct {
-	SystemID    string
-	Shards      []ShardConfig
-	Assignments []PartitionAssignment
+	MaxJournalChangeBytes int
+	SystemID              string
+	Shards                []ShardConfig
+	Assignments           []PartitionAssignment
 }
 
 func (cfg RuntimeConfig) validateShards() error {
@@ -22,7 +23,7 @@ func (cfg RuntimeConfig) validateShards() error {
 	if s == nil {
 		return nil
 	}
-	if !topology.ValidShardID(s.SystemID) || len(s.Assignments) == 0 {
+	if s.MaxJournalChangeBytes <= 0 || !topology.ValidShardID(s.SystemID) || len(s.Assignments) == 0 {
 		return errors.New("invalid system shard or missing assignments")
 	}
 	ids := map[string]bool{s.SystemID: true}
