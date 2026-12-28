@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the offline object-copy contract against a private, run-owned MinIO."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -23,17 +24,19 @@ def main():
     root = args.report_root.resolve() / ("object-transfer-" + run)
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     data = root / "minio-data"
-    port, console = 39000, 39001
+    # Reserve distinct loopback ports together so parallel CI jobs do not
+    # collide with the host's ephemeral connections or each other.
+    with ExitStack() as reservations:
+        sockets = [reservations.enter_context(socket.socket()) for _ in range(2)]
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        port, console = (sock.getsockname()[1] for sock in sockets)
     manifest = {"run_id": run, "checkout": str(ROOT),
                 "sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "bucket": "zubrium-core-qa-" + run, "ports": [port, console],
                 "data": str(data), "process": str(args.minio.resolve()), "containers": [], "volumes": []}
     (root / "preflight.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest), flush=True)
-    for p in (port, console):
-        with socket.socket() as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            sock.bind(("127.0.0.1", p))
     data.mkdir(mode=0o700)
     access, secret = "qa" + run, secrets.token_hex(24)
     env = {**os.environ, "MINIO_ROOT_USER": access, "MINIO_ROOT_PASSWORD": secret,
