@@ -70,6 +70,19 @@ type Service struct {
 	monitorStop  context.CancelFunc
 	monitorWG    sync.WaitGroup
 	errors       chan error
+	degradations chan PoolFailure
+	poolFailures map[string]error
+}
+
+// PoolFailure reports a failed class without stopping independent pools.
+type PoolFailure struct {
+	ClassID string
+	Err     error
+}
+type PoolHealth struct {
+	ClassID string
+	Healthy bool
+	Failure error
 }
 
 func NewService(config ServiceConfig) (*Service, error) {
@@ -117,7 +130,8 @@ func NewService(config ServiceConfig) (*Service, error) {
 		}
 	}
 	config.Pools = append([]TaskPoolConfig(nil), config.Pools...)
-	return &Service{changes: newTaskWake(), cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1)}, nil
+	return &Service{changes: newTaskWake(), cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1),
+		degradations: make(chan PoolFailure, len(config.Pools)), poolFailures: make(map[string]error)}, nil
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -237,10 +251,58 @@ func (s *Service) Activate(ctx context.Context) error {
 	s.activated = true
 	s.mu.Unlock()
 	for index, executor := range executors {
-		s.monitor(fmt.Sprintf("task pool %s", poolClasses[index]), executor.Errors())
+		s.monitorPool(poolClasses[index], executor.Errors())
 	}
 	return nil
 }
+
+func (s *Service) monitorPool(class string, source <-chan error) {
+	s.mu.Lock()
+	if s.closing || s.monitorCtx == nil {
+		s.mu.Unlock()
+		return
+	}
+	ctx := s.monitorCtx
+	s.monitorWG.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.monitorWG.Done()
+		select {
+		case <-ctx.Done():
+			return
+		case cause := <-source:
+			s.mu.Lock()
+			if s.closing {
+				s.mu.Unlock()
+				return
+			}
+			err := safeCoordinatorFailure(fmt.Sprintf("task pool %s", class), cause)
+			s.poolFailures[class] = err
+			s.mu.Unlock()
+			select {
+			case s.degradations <- PoolFailure{ClassID: class, Err: err}:
+			default:
+			}
+		}
+	}()
+}
+
+// PoolHealth returns a snapshot of local executor availability. Coordinator
+// readiness and other classes remain independent of a failed pool.
+func (s *Service) PoolHealth() []PoolHealth {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := make([]PoolHealth, 0, len(s.poolClasses))
+	for i, class := range s.poolClasses {
+		result = append(result, PoolHealth{ClassID: class, Healthy: s.executors[i].Healthy() && s.poolFailures[class] == nil, Failure: s.poolFailures[class]})
+	}
+	return result
+}
+
+func (s *Service) Degradations() <-chan PoolFailure { return s.degradations }
 
 func (s *Service) Stop(ctx context.Context) error { return s.Close(ctx) }
 
@@ -335,15 +397,10 @@ func (s *Service) Ready() bool {
 	}
 	s.mu.RLock()
 	ready, activated, closing, failed := s.ready, s.activated, s.closing, s.failed
-	instance, executors := s.instance, s.executors
+	instance := s.instance
 	s.mu.RUnlock()
 	if !ready || !activated || closing || failed || instance == nil || !instance.Ready() {
 		return false
-	}
-	for _, executor := range executors {
-		if !executor.Healthy() {
-			return false
-		}
 	}
 	return true
 }
@@ -445,6 +502,7 @@ func (s *Service) Close(ctx context.Context) error {
 		s.closing = true
 		s.closeErr = nil
 		close(s.errors)
+		close(s.degradations)
 		close(s.closeDone)
 		s.mu.Unlock()
 		return nil
@@ -484,6 +542,7 @@ func (s *Service) shutdown(executors []*TaskExecutor, instance *Instance, monito
 	s.instance, s.executors, s.poolClasses = nil, nil, nil
 	s.closeErr = closeErr
 	close(s.errors)
+	close(s.degradations)
 	close(s.closeDone)
 	s.mu.Unlock()
 }

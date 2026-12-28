@@ -100,6 +100,9 @@ type diagnosticClaimStore struct {
 }
 
 func (s *diagnosticClaimStore) Claim(ctx context.Context, owner uuid.UUID, epoch int64, classes []string, limit int, lease, retention time.Duration) ([]Task, error) {
+	if len(classes) != 1 || classes[0] != "test.worker" {
+		return nil, nil
+	}
 	select {
 	case <-s.trigger:
 		return nil, errors.New("password=must-not-be-logged")
@@ -108,48 +111,55 @@ func (s *diagnosticClaimStore) Claim(ctx context.Context, owner uuid.UUID, epoch
 	}
 }
 
-func TestRuntimeReportsSanitizedTaskPoolFailure(t *testing.T) {
+func TestTaskPoolFailureDoesNotStopIndependentClasses(t *testing.T) {
 	store := &diagnosticClaimStore{diagnosticStore: &diagnosticStore{}, trigger: make(chan struct{})}
-	svc, err := NewService(ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond,
-		RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker"},
-		Pools: []TaskPoolConfig{{ClassID: "test.worker", Enabled: true, Concurrency: 1, LeaseDuration: 3 * time.Second, TaskTimeout: time.Second, PollInterval: 10 * time.Millisecond,
-			Executor: OperationExecutorFunc(func(context.Context, Task) (corecoord.TaskOutcome, error) {
-				return corecoord.TaskOutcome{Result: []byte(`{}`)}, nil
-			})}},
+	executor := OperationExecutorFunc(func(context.Context, Task) (corecoord.TaskOutcome, error) {
+		return corecoord.TaskOutcome{Result: []byte(`{}`)}, nil
 	})
+	pools := []TaskPoolConfig{}
+	for _, class := range []string{"test.worker", "test.independent"} {
+		pools = append(pools, TaskPoolConfig{ClassID: class, Enabled: true, Concurrency: 1, LeaseDuration: 3 * time.Second, TaskTimeout: time.Second, PollInterval: 10 * time.Millisecond, Executor: executor})
+	}
+	svc, err := NewService(ServiceConfig{Store: store, Fingerprint: strings.Repeat("a", 64), InstanceLease: 3 * time.Second, HeartbeatInterval: 100 * time.Millisecond, RetryBase: time.Second, RetryMaximum: time.Second, MaxAttempts: 1, MaxWorkflowTasks: 1, WorkflowRetention: time.Hour, TaskClasses: []string{"test.worker", "test.independent"}, Pools: pools})
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := NewRuntimeRegistry()
-	if err := registry.Register(RuntimeComponent{ID: "core", New: func(context.Context) (ManagedComponent, error) { return diagnosticComponent{svc}, nil }}); err != nil {
+	if err = svc.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := Compose(context.Background(), BuildPlan{Components: []string{"core"}}, registry, time.Second)
-	if err != nil {
+	defer svc.Close(context.Background())
+	if err = svc.Activate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if err := runtime.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	}()
 	close(store.trigger)
 	select {
-	case failure := <-runtime.Failures():
-		if failure == nil {
-			t.Fatal("missing fatal failure")
+	case failure := <-svc.Degradations():
+		if failure.ClassID != "test.worker" || failure.Err == nil {
+			t.Fatalf("failure=%+v", failure)
 		}
-		message := failure.Error()
+		message := failure.Err.Error()
 		for _, want := range []string{"task pool test.worker", "task claim", "store error"} {
 			if !strings.Contains(message, want) {
-				t.Fatalf("missing %q in diagnostic %q", want, message)
+				t.Fatalf("missing %q in %q", want, message)
 			}
 		}
 		if strings.Contains(message, "password=") || strings.Contains(message, "must-not-be-logged") {
-			t.Fatalf("secret leaked in diagnostic: %q", message)
+			t.Fatalf("secret leaked: %q", message)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("task pool failure not reported")
+		t.Fatal("pool degradation not reported")
+	}
+	if !svc.Ready() {
+		t.Fatal("independent Coordinator stopped")
+	}
+	health := svc.PoolHealth()
+	if len(health) != 2 || health[0].Healthy || !health[1].Healthy {
+		t.Fatalf("health=%+v", health)
+	}
+	select {
+	case err := <-svc.Errors():
+		t.Fatalf("pool failure became fatal: %v", err)
+	default:
 	}
 }
 

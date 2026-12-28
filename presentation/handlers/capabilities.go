@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 
+	appcoord "github.com/Zubrium/core/v3/application/coordination"
+
 	hostconfig "github.com/Zubrium/core/v3/presentation/config"
 )
 
@@ -32,6 +34,8 @@ type CoordinatorCapability interface {
 	CheckStartup(context.Context) error
 	Stop(context.Context) error
 	Errors() <-chan error
+	PoolHealth() []appcoord.PoolHealth
+	Degradations() <-chan appcoord.PoolFailure
 	WorkflowClient(string) (*WorkflowClient, error)
 	WorkflowControl() (*WorkflowControl, error)
 }
@@ -50,6 +54,18 @@ func (c coordinatorCapability) CheckStartup(ctx context.Context) error {
 }
 func (c coordinatorCapability) Stop(ctx context.Context) error { return c.runtime.stopCoordinator(ctx) }
 func (c coordinatorCapability) Errors() <-chan error           { return c.runtime.coordinatorErrors() }
+func (c coordinatorCapability) PoolHealth() []appcoord.PoolHealth {
+	if service := c.runtime.coordinatorService(); service != nil {
+		return service.PoolHealth()
+	}
+	return nil
+}
+func (c coordinatorCapability) Degradations() <-chan appcoord.PoolFailure {
+	if service := c.runtime.coordinatorService(); service != nil {
+		return service.Degradations()
+	}
+	return nil
+}
 func (c coordinatorCapability) WorkflowClient(class string) (*WorkflowClient, error) {
 	return c.runtime.newWorkflowClient(class)
 }

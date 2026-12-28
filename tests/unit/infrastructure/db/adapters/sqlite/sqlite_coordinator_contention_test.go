@@ -606,7 +606,8 @@ func TestCoordinatorCancelsTaskWhenSQLiteLockOutlivesItsLease(t *testing.T) {
 	}
 	var failure error
 	select {
-	case failure = <-svc.Errors():
+	case degradation := <-svc.Degradations():
+		failure = degradation.Err
 	case <-time.After(time.Second):
 		t.Fatal("expired task lease was not reported")
 	}
