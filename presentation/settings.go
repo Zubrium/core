@@ -1,6 +1,7 @@
 package presentation
 
 import (
+	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
@@ -9,6 +10,19 @@ type ShardConfig = config.ShardConfig
 type PartitionAssignment = config.PartitionAssignment
 
 type RuntimeConfig = config.RuntimeConfig
+type ResilienceProfile = config.ResilienceProfile
+type PlacementVerifier = config.PlacementVerifier
+type PlacementResource = topology.Resource
+type PlacementProof = topology.PlacementProof
+type PlacementCopy = topology.Copy
+
+const (
+	Standalone = config.Standalone
+	MultiDisk  = config.MultiDisk
+	MultiNode  = config.MultiNode
+	MultiZone  = config.MultiZone
+)
+
 type FileReadPolicy = config.FileReadPolicy
 
 const RevokeActive = config.RevokeActive

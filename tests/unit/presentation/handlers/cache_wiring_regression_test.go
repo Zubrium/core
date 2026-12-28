@@ -35,9 +35,10 @@ func TestCacheStoreWiringInjectsDeployedObserver(t *testing.T) {
 	observer := wiringObserver{}
 	epoch := wiringEpoch{}
 	cfg := hostconfig.RuntimeConfig{
-		FileReadPolicy: hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
-		CacheEnabled:   true,
-		CacheObserver:  observer,
+		ResilienceProfile: hostconfig.Standalone,
+		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		CacheEnabled:      true,
+		CacheObserver:     observer,
 		CacheStore: appcache.StoreConfig{
 			BytesMaxBytes: 1 << 20, MetadataMaxBytes: 1 << 20, MaxObjectBytes: 1 << 16,
 			BytesTTL: time.Minute, MetadataTTL: time.Minute,
@@ -77,8 +78,9 @@ func TestCacheStoreWiringInjectsDeployedObserver(t *testing.T) {
 
 func validCacheEnabledRuntimeConfig(observer appcache.Observer) hostconfig.RuntimeConfig {
 	return hostconfig.RuntimeConfig{
-		FileReadPolicy: hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
-		Resources:      hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		ResilienceProfile: hostconfig.Standalone,
+		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database: hostconfig.DatabaseConfig{
 			Type:           hostconfig.DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",

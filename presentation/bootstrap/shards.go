@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Zubrium/core/v3/application/resilience"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/routing"
 	"github.com/Zubrium/core/v3/infrastructure/db"
@@ -12,7 +13,7 @@ import (
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
-func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
+func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, resources *resource.Manager, guard *resilience.Guard) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
 	catalog := repositories.PlacementCatalog{Pool: system}
 	configured, err := catalog.Configured(ctx)
 	if err != nil {
@@ -45,6 +46,7 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, r
 		if err != nil {
 			return nil, nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
 		}
+		conn.pool = db.GuardedPool{Pool: conn.pool, Guard: guard}
 		var writer *resource.Manager
 		release = append(release, func() error { writer.Close(); return conn.pool.Close() })
 		if conn.writer != nil {

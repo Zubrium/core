@@ -14,6 +14,7 @@ import (
 	"github.com/Zubrium/core/v3/domain/files"
 	blockdomain "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/domain/telemetry"
+	"github.com/Zubrium/core/v3/domain/topology"
 	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	objectstorage "github.com/Zubrium/core/v3/infrastructure/storage"
@@ -44,6 +45,15 @@ type ResourceLane = resource.Lane
 
 type FileBlockConfig = blockdomain.BlockConfig
 type FileReadPolicy = files.ReadPolicy
+type ResilienceProfile = topology.ResilienceProfile
+type PlacementVerifier = topology.PlacementVerifier
+
+const (
+	Standalone = topology.Standalone
+	MultiDisk  = topology.MultiDisk
+	MultiNode  = topology.MultiNode
+	MultiZone  = topology.MultiZone
+)
 
 const (
 	RevokeActive = files.RevokeActive
@@ -69,6 +79,8 @@ type FileReplicaTarget struct {
 	Store         ObjectStoreConfig
 }
 type RuntimeConfig struct {
+	ResilienceProfile        ResilienceProfile
+	PlacementVerifier        PlacementVerifier
 	FileReadPolicy           FileReadPolicy
 	FileBlocks               *FileBlockConfig
 	FileReplication          *FileReplicationConfig
@@ -140,11 +152,27 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	switch cfg.ResilienceProfile {
+	case Standalone:
+		if cfg.PlacementVerifier != nil {
+			return errors.New("standalone profile does not use a placement verifier")
+		}
+	case MultiDisk, MultiNode, MultiZone:
+		if cfg.PlacementVerifier == nil {
+			return errors.New("resilient profile requires a trusted placement verifier")
+		}
+	default:
+		return errors.New("explicit resilience profile is required")
+	}
+
 	if !cfg.FileReadPolicy.Valid() {
 		return errors.New("explicit valid file read policy is required")
 	}
 	if cfg.FileReplication != nil {
 		r := cfg.FileReplication
+		if cfg.ResilienceProfile != Standalone && r.Minimum < 2 {
+			return errors.New("resilient file replication requires at least two verified copies")
+		}
 		w := r.Worker
 		if w.Concurrency < 1 || w.Concurrency > 256 || w.ScanBatchSize < 1 || w.ScanBatchSize > 10000 || w.LeaseDuration < 3*time.Second || w.TaskTimeout <= 0 || w.PollInterval <= 0 || w.ReportTimeout <= 0 || w.RetryAfter <= 0 {
 			return errors.New("invalid file repair worker configuration")

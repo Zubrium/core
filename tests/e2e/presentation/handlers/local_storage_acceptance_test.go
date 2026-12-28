@@ -403,12 +403,13 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 
 func localStorageRuntimeConfig(databasePath string, objectStore hostconfig.ObjectStoreConfig) hostconfig.RuntimeConfig {
 	return hostconfig.RuntimeConfig{
-		FileReadPolicy:   hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
-		Resources:        hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
-		Database:         hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
-		ObjectStore:      objectStore,
-		AccessGroups:     map[string]access.Level{"content": access.LevelWrite},
-		MaxMetadataBytes: 1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
+		ResilienceProfile: hostconfig.Standalone,
+		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Database:          hostconfig.DatabaseConfig{Type: hostconfig.DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
+		ObjectStore:       objectStore,
+		AccessGroups:      map[string]access.Level{"content": access.LevelWrite},
+		MaxMetadataBytes:  1 << 16, MaxObjectBytes: 1 << 20, MaxCachedObjectBytes: 512,
 		MaintenanceInterval: time.Hour, MaintenanceTimeout: time.Second, PendingTTL: time.Hour, MaintenanceBatchSize: 10,
 		EphemeralSessionCapacity: 1024, SessionRenewInterval: time.Minute, SessionIdleTTL: time.Hour, SessionAbsoluteTTL: 24 * time.Hour,
 		ModuleData: ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 1 << 20, MaxIndexBytes: 1 << 16, MaxBatchBytes: 8 << 20, MaxPageBytes: 2 << 20,

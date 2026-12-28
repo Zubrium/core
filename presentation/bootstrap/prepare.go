@@ -2,6 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/Zubrium/core/v3/application/routing"
@@ -10,10 +13,12 @@ import (
 	appcache "github.com/Zubrium/core/v3/application/cache"
 	appidentity "github.com/Zubrium/core/v3/application/identity"
 	appmaintenance "github.com/Zubrium/core/v3/application/maintenance"
+	"github.com/Zubrium/core/v3/application/resilience"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/storage"
 	"github.com/Zubrium/core/v3/domain/data"
 	objectdomain "github.com/Zubrium/core/v3/domain/storage"
+	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/ephemeral"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
@@ -59,6 +64,26 @@ type Dependencies struct {
 func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, string, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, "", err
+	}
+	systemID := "system"
+	if cfg.Sharding != nil {
+		systemID = cfg.Sharding.SystemID
+	}
+	placementResources := []topology.Resource{
+		{Kind: "database", ID: systemID, Identity: placementIdentity(cfg.Database)},
+		{Kind: "files", ID: "primary", Identity: placementIdentity(struct {
+			Store       config.ObjectStoreConfig
+			Replication *config.FileReplicationConfig
+		}{cfg.ObjectStore, cfg.FileReplication})},
+	}
+	if cfg.Sharding != nil {
+		for _, shard := range cfg.Sharding.Shards {
+			placementResources = append(placementResources, topology.Resource{Kind: "database", ID: shard.ID, Identity: placementIdentity(shard.Database)})
+		}
+	}
+	guard, err := resilience.NewGuard(ctx, cfg.ResilienceProfile, placementResources, cfg.PlacementVerifier)
+	if err != nil {
+		return nil, "", fmt.Errorf("verify Core placement: %w", err)
 	}
 	var localLocks []*lock.Lock
 	if cfg.ObjectStore.Type == string(TypeFS) {
@@ -153,7 +178,8 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if err != nil {
 		return nil, "", err
 	}
-	database, sqliteDatabase := conn.pool, conn.writer
+	var database db.Pool = db.GuardedPool{Pool: conn.pool, Guard: guard}
+	sqliteDatabase := conn.writer
 	resources, err := resource.NewObserved(cfg.Resources, cfg.Telemetry)
 	if err != nil {
 		_ = database.Close()
@@ -179,7 +205,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			_ = database.Close()
 		}
 	}()
-	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, resources)
+	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, resources, guard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -332,4 +358,15 @@ func Start[T any](ctx context.Context, cfg config.RuntimeConfig, attach func(con
 		return nil, "", err
 	}
 	return attach(cfg, deps), secret, nil
+}
+
+// placementIdentity binds trusted evidence to the exact runtime configuration.
+// The digest is passed only to the local trusted verifier and is never logged.
+func placementIdentity(value any) string {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
