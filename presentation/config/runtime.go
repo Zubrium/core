@@ -83,6 +83,7 @@ type FileReplicaTarget struct {
 	Store         ObjectStoreConfig
 }
 type RuntimeConfig struct {
+	ExecutionProfile         ExecutionProfile
 	ResilienceProfile        ResilienceProfile
 	PlacementVerifier        PlacementVerifier
 	FileReadPolicy           FileReadPolicy
@@ -176,6 +177,11 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	switch cfg.ExecutionProfile {
+	case Full, Gateway, Worker, Maintenance:
+	default:
+		return errors.New("explicit core execution profile is required")
+	}
 	switch cfg.ResilienceProfile {
 	case Standalone:
 		if cfg.PlacementVerifier != nil {

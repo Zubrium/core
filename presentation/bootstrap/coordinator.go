@@ -9,7 +9,7 @@ import (
 )
 
 func NewCoordinator(database db.Pool, cfg config.CoordinatorRuntimeConfig, observer telemetry.Observer) (*appcoord.Service, error) {
-	store := repositories.CoordinatorStore{Pool: database}
+	store := &repositories.CoordinatorStore{Pool: database}
 	return appcoord.NewService(appcoord.ServiceConfig{
 		Store: store, Fingerprint: cfg.Fingerprint, Telemetry: observer,
 		InstanceLease: cfg.InstanceLease, HeartbeatInterval: cfg.HeartbeatInterval,

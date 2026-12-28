@@ -9,6 +9,7 @@ type ShardConfig = config.ShardConfig
 type PartitionAssignment = config.PartitionAssignment
 
 type RuntimeConfig = config.RuntimeConfig
+type ExecutionProfile = config.ExecutionProfile
 type ResilienceProfile = config.ResilienceProfile
 type PlacementVerifier = config.PlacementVerifier
 type PlacementResource = config.PlacementResource
@@ -16,10 +17,14 @@ type PlacementProof = config.PlacementProof
 type PlacementCopy = config.PlacementCopy
 
 const (
-	Standalone = config.Standalone
-	MultiDisk  = config.MultiDisk
-	MultiNode  = config.MultiNode
-	MultiZone  = config.MultiZone
+	Full        = config.Full
+	Gateway     = config.Gateway
+	Worker      = config.Worker
+	Maintenance = config.Maintenance
+	Standalone  = config.Standalone
+	MultiDisk   = config.MultiDisk
+	MultiNode   = config.MultiNode
+	MultiZone   = config.MultiZone
 )
 
 type FileReadPolicy = config.FileReadPolicy

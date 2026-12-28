@@ -149,6 +149,9 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 		hash := sha256.Sum256(raw)
 		cfg.Fingerprint = hex.EncodeToString(hash[:])
 	}
+	// Profiles share the same durable contract and fingerprint. Only local
+	// execution is filtered, so a gateway can still submit every declared class.
+	cfg.Pools = executionPools(r.executionProfile, cfg.Pools)
 	service, err := bootstrap.NewCoordinator(r.database, cfg, r.telemetry)
 	if err != nil {
 		r.coordinatorMu.Lock()
@@ -289,4 +292,21 @@ func (r *Runtime) closeCoordinator(ctx context.Context) error {
 
 func IsCoordinatorConflict(err error) bool {
 	return errors.Is(err, ErrCoordinatorConflict) || errors.Is(err, ErrCoordinatorStale)
+}
+
+// executionPools preserves the declared classes while disabling local handlers
+// outside the selected execution profile. It never mutates the caller's slice.
+func executionPools(profile hostconfig.ExecutionProfile, pools []appcoord.TaskPoolConfig) []appcoord.TaskPoolConfig {
+	result := append([]appcoord.TaskPoolConfig(nil), pools...)
+	for i, pool := range result {
+		maintenance := pool.ClassID == appcoord.FileRepairTaskClass || pool.ClassID == appcoord.PartitionTaskClass
+		allowed := profile.RunsWorkers()
+		if maintenance {
+			allowed = profile.RunsMaintenance()
+		}
+		if !allowed {
+			result[i].Enabled, result[i].Executor = false, nil
+		}
+	}
+	return result
 }

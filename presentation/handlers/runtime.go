@@ -28,6 +28,7 @@ import (
 )
 
 type Runtime struct {
+	executionProfile    config.ExecutionProfile
 	fileRepairs         *repositories.FileRepairs
 	fileRepairWorker    config.FileRepairWorkerConfig
 	directory           *routing.Directory

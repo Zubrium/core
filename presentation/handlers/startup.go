@@ -11,7 +11,8 @@ import (
 func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *Runtime {
 	workerCtx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
-		directory: deps.Directory, closeShards: deps.CloseShards,
+		executionProfile: cfg.ExecutionProfile,
+		directory:        deps.Directory, closeShards: deps.CloseShards,
 		fileRepairs: deps.FileRepairs, fileRepairWorker: deps.FileRepairWorker,
 		migrationStorage: deps.MigrationStorage, migrationWorker: deps.MigrationWorker, shardingAccess: deps.ShardingAccess,
 		resources:       deps.Resources,
@@ -40,10 +41,10 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 		notifyDone:           make(chan struct{}),
 		errors:               make(chan error, 8),
 	}
-	if cfg.Sharding != nil {
+	if cfg.Sharding != nil && cfg.ExecutionProfile.RunsMaintenance() {
 		r.autoBalance = cfg.Sharding.AutoBalance
 	}
-	if r.warmup != nil {
+	if r.warmup != nil && cfg.ExecutionProfile.ServesGateway() {
 		r.refreshDone = make(chan struct{})
 		go func() {
 			defer close(r.refreshDone)
@@ -52,7 +53,11 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 			}
 		}()
 	}
-	go r.maintain(workerCtx, cfg)
+	if cfg.ExecutionProfile.RunsMaintenance() {
+		go r.maintain(workerCtx, cfg)
+	} else {
+		close(r.done)
+	}
 	go r.listenInvalidations(workerCtx, cfg.InvalidationBatchSize, cfg.InvalidationBatchWindow)
 	return r
 }

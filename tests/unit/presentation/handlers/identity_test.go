@@ -54,6 +54,7 @@ func TestMaintenanceStopsOnCancellation(t *testing.T) {
 
 func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
+		ExecutionProfile:     hostconfig.Full,
 		ResilienceProfile:    hostconfig.Standalone,
 		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 3},
@@ -72,6 +73,7 @@ func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 
 func TestRuntimeRejectsPoolTooSmallForStagedStreaming(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
+		ExecutionProfile:     hostconfig.Full,
 		ResilienceProfile:    hostconfig.Standalone,
 		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
 		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 2},
