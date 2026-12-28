@@ -449,18 +449,20 @@ func (s *Store) GetWithPolicy(ctx context.Context, key ModuleDataKey, policy dom
 	if !ok {
 		return ModuleDataRecord{}, ErrModuleDataUnavailable
 	}
-	release, err := s.admitKeys(ctx, key)
-	if err != nil {
-		return ModuleDataRecord{}, err
+	load := func(work context.Context) (domainengine.Record, error) {
+		release, err := s.admitKeys(work, key)
+		if err != nil {
+			return domainengine.Record{}, err
+		}
+		defer release()
+		return repo.GetWithPolicy(work, s.moduleID, domainengine.Key(key), policy)
 	}
-	defer release()
 	var record domainengine.Record
+	var err error
 	if ns.reads != nil && policy.Mode == domainengine.ReadYourWrites {
-		record, err = ns.reads.read(ctx, readFlightKey{Key: domainengine.Key(key), Policy: policy}, func(work context.Context) (domainengine.Record, error) {
-			return repo.GetWithPolicy(work, s.moduleID, domainengine.Key(key), policy)
-		})
+		record, err = ns.reads.read(ctx, readFlightKey{Key: domainengine.Key(key), Policy: policy}, load)
 	} else {
-		record, err = repo.GetWithPolicy(ctx, s.moduleID, domainengine.Key(key), policy)
+		record, err = load(ctx)
 	}
 	return ModuleDataRecord(record), moduleDataStoreError(err)
 }
