@@ -9,8 +9,10 @@ and [recovery](https://github.com/Zubrium/core/actions/runs/52275970140)
 completed on that revision. The two-hour [endurance](https://github.com/Zubrium/core/actions/runs/52275947540)
 test passed 5/6. SQLite + MinIO at 40 offered RPS processed 287825 requests,
 39.981 RPS, zero request or runtime errors, p50/p95/p99 3/170/384 ms.
-Both p95 and p99 exceeded the 100/250 ms limits. No causal attribution
-is possible from admission timings alone.
+Both p95 and p99 exceeded the 100/250 ms limits. A later instrumented
+[SQLite/MinIO repeat](../tests/evidence/core-v3-sqlite-minio-52331171159.md)
+at the same target failed p99 at 256 ms and reported seven HTTP 503 responses.
+Its aggregate storage timings do not establish the cause of those responses.
 
 The [comparison after file lookup changes](https://github.com/Zubrium/core/actions/runs/52279455741)
 passed 6/6 on a6f3ddc and excludes subsequent topology changes.
