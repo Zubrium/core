@@ -132,6 +132,14 @@ func TestValidateRuntimeConfigDefersInternalCacheDependencies(t *testing.T) {
 		t.Fatalf("operator configuration with internally injected dependencies was rejected: %v", err)
 	}
 	cfg.CacheObserver = nil
+	if err := cfg.ValidateSettings(); err != nil {
+		t.Fatalf("host observer required before composition: %v", err)
+	}
+	invalid := cfg
+	invalid.Database.MaxConnections = 0
+	if err := invalid.ValidateSettings(); err == nil {
+		t.Fatal("invalid DB limits passed preflight")
+	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("runtime configuration without a cache observer was accepted")
 	}

@@ -176,7 +176,13 @@ type S3Config struct {
 	PrivacyPolicy                                  string
 }
 
-func (cfg RuntimeConfig) Validate() error {
+// ValidateSettings checks operator settings before the host attaches its cache
+// observer. Runtime startup always uses Validate, including on physical shards.
+func (cfg RuntimeConfig) ValidateSettings() error { return cfg.validate(false) }
+
+func (cfg RuntimeConfig) Validate() error { return cfg.validate(true) }
+
+func (cfg RuntimeConfig) validate(requireObserver bool) error {
 	switch cfg.ExecutionProfile {
 	case Full, Gateway, Worker, Maintenance:
 	default:
@@ -217,7 +223,7 @@ func (cfg RuntimeConfig) Validate() error {
 			return errors.New("invalid file block verification configuration")
 		}
 	}
-	if err := cfg.validateShards(); err != nil {
+	if err := cfg.validateShards(requireObserver); err != nil {
 		return err
 	}
 	manager, resourceErr := resource.New(cfg.Resources)
@@ -308,7 +314,7 @@ func (cfg RuntimeConfig) Validate() error {
 		}
 	}
 	if cfg.CacheEnabled {
-		if cfg.CacheObserver == nil {
+		if requireObserver && cfg.CacheObserver == nil {
 			return errors.New("core cache observer is not configured")
 		}
 		// Epoch source and cache factory are internal Core dependencies and

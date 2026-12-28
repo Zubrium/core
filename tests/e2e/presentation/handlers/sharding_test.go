@@ -323,6 +323,25 @@ func TestSQLiteShardMigrationCoordinatorAcceptance(t *testing.T) {
 		MigrationWorker: config.MigrationWorkerConfig{Concurrency: 1, PageRows: 1, PageBytes: 32 << 20, StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: 20 * time.Millisecond},
 		Shards:          []config.ShardConfig{{ID: "second", Database: second}},
 		Assignments:     []topology.Assignment{{ModuleID: module, Namespace: "records", Policy: policy, InitialOwners: []string{"system", "second"}, Initialize: true}}}
+	if err := cfg.ValidateSettings(); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		init   bool
+		owners []string
+	}{
+		{false, []string{"system", "second"}}, {true, nil}, {true, []string{"system", "missing"}},
+	} {
+		a := cfg.Sharding.Assignments[0]
+		a.Initialize, a.InitialOwners = test.init, test.owners
+		sharding := *cfg.Sharding
+		sharding.Assignments = []topology.Assignment{a}
+		invalid := cfg
+		invalid.Sharding = &sharding
+		if err := invalid.ValidateSettings(); err == nil {
+			t.Fatalf("invalid assignment accepted: %+v", test)
+		}
+	}
 	runtime, secret, err := startTestRuntime(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

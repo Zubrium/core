@@ -64,7 +64,7 @@ type AutoBalanceConfig struct {
 	Measurements balancing.Measurements `json:"-"`
 }
 
-func (cfg RuntimeConfig) validateShards() error {
+func (cfg RuntimeConfig) validateShards(requireObserver bool) error {
 	s := cfg.Sharding
 	if s == nil {
 		return nil
@@ -101,8 +101,24 @@ func (cfg RuntimeConfig) validateShards() error {
 		}
 		ids[shard.ID] = true
 		seen[endpoint(shard.Database)] = true
-		if err := cfg.ForShard(shard).Validate(); err != nil {
+		if err := cfg.ForShard(shard).validate(requireObserver); err != nil {
 			return err
+		}
+	}
+	assigned := make(map[[2]string]bool)
+	for _, a := range s.Assignments {
+		key := [2]string{a.ModuleID, a.Namespace}
+		if a.ModuleID == "" || a.Namespace == "" || assigned[key] || !a.Policy.Valid() {
+			return errors.New("invalid or duplicate namespace assignment")
+		}
+		assigned[key] = true
+		if a.Initialize && len(a.InitialOwners) != int(a.Policy.Partitions) || !a.Initialize && len(a.InitialOwners) != 0 {
+			return errors.New("initial owners required only when initializing a partition map")
+		}
+		for _, owner := range a.InitialOwners {
+			if !ids[owner] {
+				return errors.New("initial owner must be a configured shard")
+			}
 		}
 	}
 	if d := s.Dynamic; d != nil && ((d.Resolver == nil && d.AutoSQLite == nil) || d.SyncInterval <= 0 || (d.Resolver != nil && reflect.ValueOf(d.Resolver).Kind() == reflect.Pointer && reflect.ValueOf(d.Resolver).IsNil())) {
