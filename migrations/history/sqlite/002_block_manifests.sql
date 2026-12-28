@@ -1,0 +1,2 @@
+-- Create "files_block_manifests" table
+CREATE TABLE `files_block_manifests` (`object_id` text NOT NULL, `block_bytes` integer NOT NULL, `hashes` blob NOT NULL, PRIMARY KEY (`object_id`), CONSTRAINT `block_manifests_object_fkey` FOREIGN KEY (`object_id`) REFERENCES `files_objects` (`id`) ON DELETE CASCADE, CONSTRAINT `block_manifests_size` CHECK (block_bytes BETWEEN 1 AND 4194304 AND length(hashes) % 32 = 0 AND length(hashes) <= 33554432));

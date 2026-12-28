@@ -15,18 +15,35 @@ import (
 	appstorage "github.com/Zubrium/core/v3/application/storage"
 	"github.com/Zubrium/core/v3/domain/access"
 	storage "github.com/Zubrium/core/v3/domain/files"
+	objectdomain "github.com/Zubrium/core/v3/domain/storage"
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
+	objectinfra "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/google/uuid"
 )
 
 // UploadNew reserves a new immutable object row, streams its bytes to private
 // object storage, then publishes the object and idempotency result atomically.
 func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
+	return uploadNew(ctx, pool, store, actor, requestKey, groups, metadata, maxMetadataBytes, contentType, size, expectedSHA256, body, nil)
+}
+
+func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader, blocks *objectdomain.BlockConfig) (uuid.UUID, error) {
 	if pool == nil || store == nil || !actor.Active || body == nil || size < 0 || !appstorage.ValidUUID(requestKey) || !appstorage.ValidGroups(groups) || !appstorage.ValidContentType(contentType) {
 		return uuid.Nil, errors.New("invalid upload")
 	}
 	if !appstorage.ValidMetadata(metadata, maxMetadataBytes) {
 		return uuid.Nil, errors.New("invalid upload metadata")
+	}
+	var blockHasher *objectinfra.BlockHasher
+	if blocks != nil {
+		if !blocks.Valid() || size > int64(blocks.BlockBytes)*int64(blocks.MaxBlocks) {
+			return uuid.Nil, objectdomain.ErrInvalid
+		}
+		var err error
+		blockHasher, err = objectinfra.NewBlockHasher(blocks.BlockBytes, blocks.MaxBlocks)
+		if err != nil {
+			return uuid.Nil, err
+		}
 	}
 	var expectedDigest []byte
 	if expectedSHA256 != "" {
@@ -178,7 +195,11 @@ func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	}
 
 	bodyHash := sha256.New()
-	if absent, err := putObject(ctx, store, objectKey.String(), io.TeeReader(body, bodyHash), size, contentType); err != nil {
+	var hashWriter io.Writer = bodyHash
+	if blockHasher != nil {
+		hashWriter = io.MultiWriter(bodyHash, blockHasher)
+	}
+	if absent, err := putObject(ctx, store, objectKey.String(), io.TeeReader(body, hashWriter), size, contentType); err != nil {
 		if absent {
 			if markErr := failInterruptedUpload(ctx, conn, principalID, requestID, objectID); markErr != nil {
 				return uuid.Nil, fmt.Errorf("upload failed: %v; mark reservation: %w", err, markErr)
@@ -225,6 +246,19 @@ func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 		// Callers without an expected digest still persist the computed digest.
 		// Verified callers must present the digest they committed against.
 		expectedDigest = bodyHash.Sum(nil)
+	}
+	if blockHasher != nil {
+		manifest, e := blockHasher.Finish()
+		if e != nil || manifest.Size != size || !bytes.Equal(manifest.SHA256[:], expectedDigest) || !manifest.Valid() {
+			return uuid.Nil, storage.ErrChecksumMismatch
+		}
+		hashes := make([]byte, 0, len(manifest.Blocks)*32)
+		for _, sum := range manifest.Blocks {
+			hashes = append(hashes, sum[:]...)
+		}
+		if _, e = finalTx.Exec(ctx, `INSERT INTO files.block_manifests(object_id,block_bytes,hashes) VALUES($1,$2,$3)`, objectID, manifest.BlockBytes, hashes); e != nil {
+			return uuid.Nil, e
+		}
 	}
 	tag, err := finalTx.Exec(ctx, `UPDATE files.objects SET state='ready',sha256=$2,updated_at=now() WHERE id=$1 AND state='pending'`, objectID, expectedDigest)
 	if err != nil {

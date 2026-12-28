@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/storage"
 )
 
 var (
@@ -24,16 +25,17 @@ var (
 )
 
 type Object struct {
-	ID          string
-	Key         string
-	Groups      []string
-	Metadata    map[string]string
-	SHA256      string
-	Revision    int64
-	Size        int64
-	ContentType string
-	Ready       bool
-	State       string
+	BlockManifest *storage.BlockManifest `json:"-"`
+	ID            string
+	Key           string
+	Groups        []string
+	Metadata      map[string]string
+	SHA256        string
+	Revision      int64
+	Size          int64
+	ContentType   string
+	Ready         bool
+	State         string
 }
 
 type FileSet struct {
@@ -63,6 +65,10 @@ type ByteReader interface {
 	Read(context.Context, string) (io.ReadCloser, error)
 	// ReadRange takes a zero-based offset and a positive length.
 	ReadRange(context.Context, string, int64, int64) (io.ReadCloser, error)
+}
+
+type VerifiedByteReader interface {
+	ReadVerified(context.Context, string, storage.BlockManifest, int64, int64) (io.ReadCloser, error)
 }
 
 type Creator interface {

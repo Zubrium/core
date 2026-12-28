@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	appstorage "github.com/Zubrium/core/v3/application/storage"
 	"github.com/Zubrium/core/v3/domain/access"
 	storage "github.com/Zubrium/core/v3/domain/files"
+	objectstorage "github.com/Zubrium/core/v3/domain/storage"
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/google/uuid"
 )
@@ -92,12 +94,15 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 		return storage.Object{}, storage.ErrNotFound
 	}
 	var object storage.Object
-	var rawMetadata, checksum []byte
+	var rawMetadata, checksum, hashes []byte
+	var blockBytes sql.NullInt64
 	err = r.Pool.QueryRow(ctx, `SELECT o.id::text,o.object_key::text,o.metadata,o.content_type,o.size_bytes,o.sha256,o.revision,o.state,
+		(SELECT block_bytes FROM files.block_manifests b WHERE b.object_id=o.id),
+		(SELECT hashes FROM files.block_manifests b WHERE b.object_id=o.id),
 		COALESCE(array_agg(fg.group_key ORDER BY fg.group_key) FILTER (WHERE fg.group_key IS NOT NULL),ARRAY[]::text[])
 		FROM files.objects o LEFT JOIN files.memberships fg ON fg.object_id=o.id
 		WHERE o.id=$1 AND o.state='ready' GROUP BY o.id`, id).
-		Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Size, &checksum, &object.Revision, &object.State, &object.Groups)
+		Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Size, &checksum, &object.Revision, &object.State, &blockBytes, &hashes, &object.Groups)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return storage.Object{}, storage.ErrNotFound
 	}
@@ -109,6 +114,23 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 	}
 	if object.Metadata == nil {
 		object.Metadata = map[string]string{}
+	}
+	if blockBytes.Valid {
+		if len(checksum) != 32 || len(hashes)%32 != 0 || blockBytes.Int64 < 1 || blockBytes.Int64 > 4<<20 {
+			return storage.Object{}, storage.ErrUnavailable
+		}
+		manifest := objectstorage.BlockManifest{Size: object.Size, BlockBytes: int(blockBytes.Int64)}
+		copy(manifest.SHA256[:], checksum)
+		for len(hashes) > 0 {
+			var sum [32]byte
+			copy(sum[:], hashes[:32])
+			manifest.Blocks = append(manifest.Blocks, sum)
+			hashes = hashes[32:]
+		}
+		if !manifest.Valid() {
+			return storage.Object{}, storage.ErrUnavailable
+		}
+		object.BlockManifest = &manifest
 	}
 	object.SHA256 = hex.EncodeToString(checksum)
 	object.Ready = true
@@ -123,13 +145,14 @@ type ObjectWriter interface {
 }
 
 type Creator struct {
+	Blocks           *objectstorage.BlockConfig
 	Pool             sqldb.Pool
 	Store            ObjectWriter
 	MaxMetadataBytes int64
 }
 
 func (c Creator) Create(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	id, err := UploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body)
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body, c.Blocks)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +160,7 @@ func (c Creator) Create(ctx context.Context, actor access.Principal, requestKey 
 }
 
 func (c Creator) CreateVerified(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	id, err := UploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body)
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body, c.Blocks)
 	if err != nil {
 		return "", err
 	}

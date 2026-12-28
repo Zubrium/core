@@ -39,6 +39,7 @@ type Deleter = files.Deleter
 type Service struct {
 	metadata             MetadataReader
 	bytes                ByteReader
+	verified             files.VerifiedByteReader
 	creator              Creator
 	updates              MetadataWriter
 	deleter              Deleter
@@ -55,6 +56,26 @@ func NewService(metadata MetadataReader, byteStore ByteReader, creator Creator, 
 		maxObjectBytes: maxObjectBytes, maxMetadataBytes: maxMetadataBytes,
 		maxCachedObjectBytes: maxCachedObjectBytes,
 	}
+}
+
+// WithBlockVerification installs the reader for objects with authoritative
+// block manifests. Objects with a manifest never use an unverified reader.
+func (s Service) WithBlockVerification(reader files.VerifiedByteReader) Service {
+	s.verified = reader
+	return s
+}
+
+func (s Service) open(ctx context.Context, object Object, start, length int64, full bool) (io.ReadCloser, error) {
+	if object.BlockManifest != nil {
+		if s.verified == nil {
+			return nil, ErrUnavailable
+		}
+		return s.verified.ReadVerified(ctx, object.Key, *object.BlockManifest, start, length)
+	}
+	if full {
+		return s.bytes.Read(ctx, object.Key)
+	}
+	return s.bytes.ReadRange(ctx, object.Key, start, length)
 }
 
 // WithAuthorizationCache attaches Core's bounded cache to an existing storage
@@ -123,10 +144,10 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 			return view, object, nil
 		}
 		if !s.cacheStore.CanCacheBytes(object.ID, object.Size) {
-			reader, err := s.bytes.Read(ctx, object.Key)
+			reader, err := s.open(ctx, object, 0, object.Size, true)
 			return reader, object, err
 		}
-		reader, err := s.bytes.Read(ctx, object.Key)
+		reader, err := s.open(ctx, object, 0, object.Size, true)
 		if err != nil {
 			return nil, Object{}, err
 		}
@@ -161,7 +182,7 @@ func (s Service) Read(ctx context.Context, actor access.Principal, id string) (i
 		return io.NopCloser(bytes.NewReader(body)), object, nil
 	}
 
-	reader, err := s.bytes.Read(ctx, object.Key)
+	reader, err := s.open(ctx, object, 0, object.Size, true)
 	if err != nil {
 		return nil, Object{}, err
 	}
@@ -185,7 +206,7 @@ func (s Service) ReadRange(ctx context.Context, actor access.Principal, id strin
 		}
 	}
 
-	reader, err := s.bytes.ReadRange(ctx, object.Key, start, end-start+1)
+	reader, err := s.open(ctx, object, start, end-start+1, false)
 	if err != nil {
 		return nil, Object{}, err
 	}

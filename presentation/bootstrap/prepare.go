@@ -18,6 +18,7 @@ import (
 	"github.com/Zubrium/core/v3/infrastructure/db/ephemeral"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"github.com/Zubrium/core/v3/infrastructure/identity"
+	objectinfra "github.com/Zubrium/core/v3/infrastructure/storage"
 	"github.com/Zubrium/core/v3/infrastructure/storage/lock"
 	s3store "github.com/Zubrium/core/v3/infrastructure/storage/s3"
 	"github.com/Zubrium/core/v3/presentation/config"
@@ -156,12 +157,13 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 		return nil, "", fmt.Errorf("bootstrap Core: %w", err)
 	}
 	metadata := repositories.Objects{Pool: database}
-	writer := repositories.Creator{Pool: database,
+	writer := repositories.Creator{Pool: database, Blocks: cfg.FileBlocks,
 		Store:            objects,
 		MaxMetadataBytes: cfg.MaxMetadataBytes}
 
 	files := storage.NewService(metadata, objects, writer, writer, writer,
 		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes)
+	files = files.WithBlockVerification(objectinfra.VerifiedStoreReader{Store: objects})
 
 	var cacheStore *appcache.Store
 	var warmup *appcache.Runner

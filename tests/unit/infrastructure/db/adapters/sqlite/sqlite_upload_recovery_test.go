@@ -18,6 +18,7 @@ import (
 	"github.com/Zubrium/core/v3/domain/files"
 	objects "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
+	blockstore "github.com/Zubrium/core/v3/infrastructure/storage"
 	localfs "github.com/Zubrium/core/v3/infrastructure/storage/fs"
 	"github.com/google/uuid"
 )
@@ -127,4 +128,69 @@ func TestInterruptedUploadCanBeRetriedWithSameKey(t *testing.T) {
 			t.Fatalf("reconciled stage: %q %v", data, err)
 		}
 	})
+}
+
+func TestBlockManifestUploadAndVerifiedRead(t *testing.T) {
+	db, ctx := openTestPool(t)
+	pool := db.RelationalPool()
+	user := uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO access.users(id,name,active,can_manage_administrators) VALUES($1,'Operator',true,false)`, []any{user}},
+		{`INSERT INTO access.groups(group_key,active) VALUES('admin',true)`, nil},
+		{`INSERT INTO access.grants(user_id,group_key,access_level) VALUES($1,'admin',2)`, []any{user}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "objects")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := localfs.NewFS(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	creator := repositories.Creator{Pool: pool, Store: store, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
+	actor := access.Principal{ID: user.String(), Active: true}
+	data := "abcdefghijk"
+	key := uuid.NewString()
+	id, err := creator.Create(ctx, actor, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := creator.Create(ctx, actor, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
+	if err != nil || again != id {
+		t.Fatalf("replay %s: %v", again, err)
+	}
+	obj, err := (repositories.Objects{Pool: pool}).Find(ctx, id)
+	if err != nil || obj.BlockManifest == nil || len(obj.BlockManifest.Blocks) != 3 {
+		t.Fatalf("manifest %v: %v", obj.BlockManifest, err)
+	}
+	reader := blockstore.VerifiedStoreReader{Store: store}
+	r, err := reader.ReadVerified(ctx, obj.Key, *obj.BlockManifest, 2, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	_ = r.Close()
+	if err != nil || string(got) != "cdefghi" {
+		t.Fatalf("range %q: %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, obj.Key), []byte("abcdXfghijk"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err = reader.ReadVerified(ctx, obj.Key, *obj.BlockManifest, 4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = io.ReadAll(r)
+	_ = r.Close()
+	if len(got) != 0 || !errors.Is(err, objects.ErrIntegrity) {
+		t.Fatalf("corruption leaked %q: %v", got, err)
+	}
 }

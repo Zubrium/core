@@ -11,6 +11,7 @@ import (
 	appengine "github.com/Zubrium/core/v3/application/data"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/domain/access"
+	blockdomain "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/domain/telemetry"
 	mariaadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
@@ -40,7 +41,9 @@ const (
 type ResourceConfig = resource.Config
 type ResourceLane = resource.Lane
 
+type FileBlockConfig = blockdomain.BlockConfig
 type RuntimeConfig struct {
+	FileBlocks               *FileBlockConfig
 	Sharding                 *ShardingConfig
 	Telemetry                TelemetryObserver
 	Resources                ResourceConfig
@@ -109,6 +112,12 @@ type S3Config struct {
 }
 
 func (cfg RuntimeConfig) Validate() error {
+	if cfg.FileBlocks != nil {
+		b := cfg.FileBlocks
+		if b.BlockBytes < 1 || b.BlockBytes > 4<<20 || b.MaxBlocks < 1 || b.MaxBlocks > 1<<20 || cfg.MaxObjectBytes > int64(b.BlockBytes)*int64(b.MaxBlocks) {
+			return errors.New("invalid file block verification configuration")
+		}
+	}
 	if err := cfg.validateShards(); err != nil {
 		return err
 	}

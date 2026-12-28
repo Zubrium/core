@@ -157,7 +157,7 @@ func TestFreshMigrationDefinesBoundedContextSchemas(t *testing.T) {
 		}
 	}
 	for _, table := range pgadapter.CoreSchemaTables {
-		if !hasTable(schema, table) {
+		if !hasTable(currentSchema(t), table) {
 			t.Errorf("fresh schema is missing table %s", table)
 		}
 	}
@@ -427,6 +427,29 @@ func testAtlasBinary() string {
 		binary = "atlas"
 	}
 	return binary
+}
+
+// currentSchema includes all migrations, including dialect-generated quoted identifiers.
+func currentSchema(t *testing.T) string {
+	t.Helper()
+	dir := "history/postgres"
+	entries, err := fs.ReadDir(adapters.MigrationFiles(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result strings.Builder
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		b, err := fs.ReadFile(adapters.MigrationFiles(), dir+"/"+entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		result.WriteString(strings.ReplaceAll(string(b), `"`, ""))
+		result.WriteByte('\n')
+	}
+	return result.String()
 }
 
 func initialSchema(t *testing.T) string {

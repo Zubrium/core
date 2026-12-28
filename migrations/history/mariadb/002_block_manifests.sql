@@ -1,0 +1,2 @@
+-- Create "files_block_manifests" table
+CREATE TABLE `files_block_manifests` (`object_id` char(36) CHARSET ascii NOT NULL COLLATE ascii_bin, `block_bytes` int NOT NULL, `hashes` longblob NOT NULL, PRIMARY KEY (`object_id`), CONSTRAINT `block_manifests_object_fkey` FOREIGN KEY (`object_id`) REFERENCES `files_objects` (`id`) ON UPDATE RESTRICT ON DELETE CASCADE, CONSTRAINT `block_manifests_size` CHECK (`block_bytes` between 1 and 4194304 and octet_length(`hashes`) MOD 32 = 0 and octet_length(`hashes`) <= 33554432)) CHARSET utf8mb4 COLLATE utf8mb4_bin;

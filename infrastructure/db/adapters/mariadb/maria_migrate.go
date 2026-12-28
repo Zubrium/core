@@ -22,7 +22,7 @@ import (
 var mariaTableName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var mariaTables = []string{
 	"access_users", "access_bootstrap", "access_credentials", "access_sessions", "access_groups", "access_grants",
-	"files_objects", "files_memberships", "uploads_requests", "uploads_staged", "file_index_sets", "file_index_members",
+	"files_objects", "files_memberships", "files_block_manifests", "uploads_requests", "uploads_staged", "file_index_sets", "file_index_members",
 	"data_records", "data_revision_seq", "coordination_runtime", "coordination_instances", "coordination_workflows",
 	"coordination_tasks", "coordination_dependencies", "coordination_placements", "coordination_partition_streams", "coordination_partition_journal", "coordination_partition_fences", "coordination_partition_migrations", "coordination_partition_claims", "core_schema_state",
 	"coordination_transfer_state",

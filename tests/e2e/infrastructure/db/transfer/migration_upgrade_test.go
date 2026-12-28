@@ -48,9 +48,17 @@ func nextTestMigrationAssets(t *testing.T, dialect string) fs.FS {
 	}
 	path := "history/" + dialect
 	sql := []byte("ALTER TABLE " + table + " ADD COLUMN qa_upgrade_marker TEXT;\n")
-	assets[path+"/002_upgrade.sql"] = &fstest.MapFile{Data: sql}
+	assets[path+"/999_upgrade.sql"] = &fstest.MapFile{Data: sql}
 	dir := &migrate.MemDir{}
-	for _, name := range []string{"001_init.sql", "002_upgrade.sql"} {
+	entries, err := fs.ReadDir(assets, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".sql") {
+			continue
+		}
 		b, err := fs.ReadFile(assets, path+"/"+name)
 		if err != nil {
 			t.Fatal(err)

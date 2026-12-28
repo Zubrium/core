@@ -340,3 +340,56 @@ table "objects" {
     }
   }
 }
+
+table "block_manifests" {
+  column "object_id" {
+    null = "false"
+    postgres { type = "uuid" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "char(36)"
+    }
+  }
+  column "block_bytes" {
+    null = "false"
+    postgres { type = "integer" }
+    sqlite { type = "integer" }
+    mariadb { type = "int" }
+  }
+  column "hashes" {
+    null = "false"
+    postgres { type = "bytea" }
+    sqlite { type = "blob" }
+    mariadb { type = "longblob" }
+  }
+  postgres {
+    primary_key { columns = [column.object_id] }
+    foreign_key "block_manifests_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.objects.column.id]
+      on_delete = CASCADE
+    }
+    check "block_manifests_size" { expr = "block_bytes BETWEEN 1 AND 4194304 AND octet_length(hashes) % 32 = 0 AND octet_length(hashes) <= 33554432" }
+  }
+  sqlite {
+    primary_key { columns = [column.object_id] }
+    foreign_key "block_manifests_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.files_objects.column.id]
+      on_delete = CASCADE
+    }
+    check "block_manifests_size" { expr = "block_bytes BETWEEN 1 AND 4194304 AND length(hashes) % 32 = 0 AND length(hashes) <= 33554432" }
+  }
+  mariadb {
+    primary_key { columns = [column.object_id] }
+    foreign_key "block_manifests_object_fkey" {
+      columns = [column.object_id]
+      ref_columns = [table.files_objects.column.id]
+      on_update = RESTRICT
+      on_delete = CASCADE
+    }
+    check "block_manifests_size" { expr = "block_bytes BETWEEN 1 AND 4194304 AND octet_length(hashes) % 32 = 0 AND octet_length(hashes) <= 33554432" }
+  }
+}
