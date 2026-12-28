@@ -224,8 +224,10 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 			return coordination.Workflow{}, false, err
 		}
 	}
-	if err = expirePendingWorkflows(ctx, tx, []string{request.OwnerClassID}, request.Retention); err != nil {
-		return coordination.Workflow{}, false, err
+	if request.Admission.Freshness.Mode == coordination.ExpireAfter {
+		if err = expirePendingWorkflows(ctx, tx, []string{request.OwnerClassID}, request.Retention); err != nil {
+			return coordination.Workflow{}, false, err
+		}
 	}
 	var pending int
 	if err = tx.QueryRow(ctx, `SELECT count(*) FROM coordination.workflows WHERE owner_class_id=$1 AND state IN ('queued','running')`, request.OwnerClassID).Scan(&pending); err != nil {
@@ -441,7 +443,7 @@ func supersedePendingWorkflows(ctx context.Context, tx sqldb.Tx, request coordin
 		return coordination.ErrStale
 	}
 	rows, err := tx.Query(ctx, `SELECT w.workflow_id FROM coordination.workflows w JOIN coordination.tasks t ON t.workflow_id=w.workflow_id AND t.task_id=w.root_task_id
- WHERE w.owner_class_id=$1 AND w.freshness_key=$2 AND w.state='queued' AND t.state='queued' AND t.attempts=0 ORDER BY w.workflow_id FOR UPDATE OF w`, request.OwnerClassID, encoded)
+ WHERE w.owner_class_id=$1 AND w.freshness_key=$2 AND w.state='queued' AND t.state='queued' AND t.attempts=0 ORDER BY w.workflow_id`, request.OwnerClassID, encoded)
 	if err != nil {
 		return err
 	}
@@ -480,7 +482,7 @@ func expirePendingWorkflows(ctx context.Context, tx sqldb.Tx, classes []string, 
         JOIN coordination.tasks t ON t.workflow_id=w.workflow_id AND t.task_id=w.root_task_id
         WHERE w.owner_class_id=ANY($1::text[]) AND w.state='queued' AND t.state='queued'
         AND t.attempts=0 AND w.pending_until<=clock_timestamp()
-        ORDER BY w.workflow_id LIMIT 256 FOR UPDATE OF w SKIP LOCKED`, classes)
+        ORDER BY w.workflow_id LIMIT 256`, classes)
 	if err != nil {
 		return err
 	}
@@ -499,14 +501,20 @@ func expirePendingWorkflows(ctx context.Context, tx sqldb.Tx, classes []string, 
 		return err
 	}
 	for _, id := range ids {
-		if _, err = tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',error_code='expired',updated_at=clock_timestamp()
-            WHERE workflow_id=$1 AND state='queued' AND attempts=0`, id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',termination_reason='expired',
+		// The workflow update is the serialization point with a concurrent
+		// claim. Avoid range locks on the candidate scan under MariaDB.
+		tag, e := tx.Exec(ctx, `UPDATE coordination.workflows SET state='cancelled',termination_reason='expired',
             expires_at=clock_timestamp()+($2::bigint*interval '1 microsecond'),updated_at=clock_timestamp()
-            WHERE workflow_id=$1 AND state='queued'`, id, retention.Microseconds()); err != nil {
-			return err
+            WHERE workflow_id=$1 AND state='queued' AND pending_until<=clock_timestamp()`, id, retention.Microseconds())
+		if e != nil {
+			return e
+		}
+		if tag.RowsAffected() != 1 {
+			continue
+		}
+		if _, e = tx.Exec(ctx, `UPDATE coordination.tasks SET state='cancelled',error_code='expired',updated_at=clock_timestamp()
+            WHERE workflow_id=$1 AND state='queued' AND attempts=0`, id); e != nil {
+			return e
 		}
 	}
 	return nil
