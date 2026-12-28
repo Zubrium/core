@@ -17,3 +17,12 @@ for the migration to finish before checking reads. Production measurement collec
 resource-aware cancellation of a move already copying, and replanning after cancellation
 remain unverified and incomplete. The feature is opt-in. Do not treat this as the
 full automatic balancing acceptance gate.
+
+`TestSQLiteAutomaticBalanceCancelsAndReplansDuringCopy` adds two local
+race-enabled scenarios. Both wait for a committed copy page, then simulate
+either pressure relief or unavailable measurements. The automatic migration
+cancels, removes the partial target copy, and leaves independent reads and writes
+available. After a later measurement window, a new migration completes with a
+workflow limit of two tasks. Both scenarios passed on two disposable SQLite
+shards. Measurements are controlled test inputs, so production collection and
+multi-node behavior are still separate acceptance work.
