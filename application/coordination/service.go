@@ -52,6 +52,7 @@ type ServiceConfig struct {
 // Service owns the live Coordinator instance, scoped workflow clients, safe
 // task control and the explicitly configured class-isolated worker pools.
 type Service struct {
+	changes      *taskWake
 	mu           sync.RWMutex
 	cfg          ServiceConfig
 	instance     *Instance
@@ -116,7 +117,7 @@ func NewService(config ServiceConfig) (*Service, error) {
 		}
 	}
 	config.Pools = append([]TaskPoolConfig(nil), config.Pools...)
-	return &Service{cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1)}, nil
+	return &Service{changes: newTaskWake(), cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1)}, nil
 }
 
 func (s *Service) Start(ctx context.Context) error {
@@ -164,6 +165,7 @@ func (s *Service) Start(ctx context.Context) error {
 			s.abortStart()
 			return errors.Join(err, closeInstanceAfterStartFailure(instance, s.cfg.InstanceLease))
 		}
+		executor.changes = s.changes
 		executors = append(executors, executor)
 		poolClasses = append(poolClasses, pool.ClassID)
 	}
@@ -385,6 +387,7 @@ func (s *Service) NewWorkflowClient(taskClass string) (*WorkflowClient, error) {
 		return nil, err
 	}
 	client.wake = wake
+	client.changes = s.changes
 	return client, nil
 }
 

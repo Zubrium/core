@@ -83,6 +83,7 @@ type TaskExecutor struct {
 	cfg      TaskExecutorConfig
 	executor OperationExecutor
 	wake     *taskWake
+	changes  *taskWake
 
 	mu      sync.Mutex
 	started bool
@@ -270,6 +271,9 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 			p.cfg.MaxWorkflowTasks, p.cfg.MaxChildrenPerTask, p.cfg.WorkflowRetention, result)
 	})
 	cancel()
+	if err == nil && p.changes != nil {
+		p.changes.notify()
+	}
 	if errors.Is(err, corecoord.ErrLimit) || errors.Is(err, corecoord.ErrInvalid) {
 		p.fail(ctx, task, NewTaskFailure("workflow_limit_exceeded", false))
 		return
@@ -396,6 +400,9 @@ func (p *TaskExecutor) fail(ctx context.Context, task Task, failure *TaskFailure
 			failure.Code, failure.Retryable, delay, p.cfg.WorkflowRetention)
 	})
 	cancel()
+	if err == nil && p.changes != nil {
+		p.changes.notify()
+	}
 	if err != nil && !errors.Is(err, ErrTaskNotOwned) && ctx.Err() == nil {
 		if deferUnconfirmedTaskWrite(ctx, p.cfg.Telemetry, err) {
 			return

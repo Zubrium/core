@@ -55,6 +55,18 @@ type WorkflowControlRepository interface {
 	RetryTask(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int64) error
 }
 
+// WorkflowStatus is the bounded polling view. Results and task graphs are
+// retrieved separately through owner-scoped capabilities.
+type WorkflowStatus struct {
+	ID        uuid.UUID
+	State     string
+	UpdatedAt time.Time
+}
+
+type WorkflowStatusRepository interface {
+	GetWorkflowStatus(context.Context, string, uuid.UUID, int64, uuid.UUID) (WorkflowStatus, error)
+}
+
 type WorkflowRepository interface {
 	StartWorkflow(context.Context, WorkflowRequest) (Workflow, bool, error)
 	GetWorkflow(context.Context, string, uuid.UUID, int64, uuid.UUID) (Workflow, error)

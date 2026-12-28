@@ -5,6 +5,7 @@ package repositories
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,6 +50,13 @@ func TestSQLiteCoordinatorLeaseClaimCompleteRecoveryAcceptance(t *testing.T) {
 	if err != nil {
 		_ = db.Close()
 		t.Fatalf("start workflow: %v", err)
+	}
+	status, statusErr := GetCoordinatorWorkflowStatus(ctx, pool, "worker.test", owner, epoch, workflowID)
+	if statusErr != nil || status.ID != workflowID || status.State != "queued" {
+		t.Fatalf("queued status=%+v err=%v", status, statusErr)
+	}
+	if _, statusErr = GetCoordinatorWorkflowStatus(ctx, pool, "worker.other", owner, epoch, workflowID); !errors.Is(statusErr, ErrTaskMissing) {
+		t.Fatalf("foreign status: %v", statusErr)
 	}
 	if !created || workflow.State != "queued" {
 		_ = db.Close()
@@ -99,6 +107,10 @@ func TestSQLiteCoordinatorLeaseClaimCompleteRecoveryAcceptance(t *testing.T) {
 	if err != nil {
 		_ = db.Close()
 		t.Fatalf("read completed workflow: %v", err)
+	}
+	status, statusErr = GetCoordinatorWorkflowStatus(ctx, pool, "worker.test", owner, epoch, workflowID)
+	if statusErr != nil || status.State != "succeeded" {
+		t.Fatalf("completed status=%+v err=%v", status, statusErr)
 	}
 	if resolved.State != "succeeded" || string(resolved.Result) != `{"done":true}` {
 		_ = db.Close()

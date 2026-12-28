@@ -46,6 +46,8 @@ type WorkflowClientConfig struct {
 type WorkflowClient struct {
 	store       WorkflowStore
 	results     TaskResultStore
+	status      corecoord.WorkflowStatusRepository
+	changes     *taskWake
 	taskClass   string
 	instanceID  uuid.UUID
 	configEpoch int64
@@ -63,7 +65,8 @@ func NewWorkflowClient(config WorkflowClientConfig) (*WorkflowClient, error) {
 	// The result read is a separate port. Deriving it from the same Core store
 	// keeps existing WorkflowRepository implementations unchanged.
 	results, _ := config.Store.(TaskResultStore)
-	return &WorkflowClient{store: config.Store, results: results, taskClass: config.TaskClass,
+	status, _ := config.Store.(corecoord.WorkflowStatusRepository)
+	return &WorkflowClient{store: config.Store, results: results, status: status, taskClass: config.TaskClass,
 		instanceID: config.InstanceID, configEpoch: config.ConfigEpoch, maxAttempts: config.MaxAttempts,
 		retention: config.Retention}, nil
 }
@@ -109,6 +112,9 @@ func (c *WorkflowClient) Start(ctx context.Context, request WorkflowStartRequest
 	if created && c.wake != nil {
 		c.wake.notify()
 	}
+	if created && c.changes != nil {
+		c.changes.notify()
+	}
 	return WorkflowReceipt{WorkflowID: workflow.ID, RootTaskID: workflow.RootTaskID, State: workflow.State, Created: created}, nil
 }
 
@@ -151,7 +157,11 @@ func (c *WorkflowClient) Cancel(ctx context.Context, id uuid.UUID) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return c.store.CancelWorkflow(ctx, c.taskClass, c.instanceID, c.configEpoch, id, c.retention)
+	err := c.store.CancelWorkflow(ctx, c.taskClass, c.instanceID, c.configEpoch, id, c.retention)
+	if err == nil && c.changes != nil {
+		c.changes.notify()
+	}
+	return err
 }
 
 func itoa(value int) string {
@@ -166,4 +176,97 @@ func itoa(value int) string {
 		value /= 10
 	}
 	return string(buffer[index:])
+}
+
+// Status reads only the authoritative workflow state. It never loads results
+// or task graphs and applies the same owner check as Get.
+func (c *WorkflowClient) Status(ctx context.Context, id uuid.UUID) (corecoord.WorkflowStatus, error) {
+	if c == nil || isNilInterface(c.status) || ctx == nil || id == uuid.Nil {
+		return corecoord.WorkflowStatus{}, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return corecoord.WorkflowStatus{}, err
+	}
+	return c.status.GetWorkflowStatus(ctx, c.taskClass, c.instanceID, c.configEpoch, id)
+}
+
+func terminalWorkflowState(state string) bool {
+	return state == "succeeded" || state == "failed" || state == "cancelled"
+}
+
+// Wait returns the terminal status or the context/storage error. Polling is
+// required even with local notifications because another process can commit.
+func (c *WorkflowClient) Wait(ctx context.Context, id uuid.UUID, poll time.Duration) (corecoord.WorkflowStatus, error) {
+	if poll <= 0 || poll > time.Hour {
+		return corecoord.WorkflowStatus{}, ErrInvalid
+	}
+	for {
+		var wake <-chan struct{}
+		if c != nil && c.changes != nil {
+			wake = c.changes.subscribe()
+		}
+		status, err := c.Status(ctx, id)
+		if err != nil || terminalWorkflowState(status.State) {
+			return status, err
+		}
+		if !waitForTask(ctx, wake, poll) {
+			return corecoord.WorkflowStatus{}, ctx.Err()
+		}
+	}
+}
+
+// Subscription reports committed status changes. A slow consumer receives the
+// newest observed state; mandatory delivery requires Durable Events.
+type WorkflowSubscription struct {
+	Status corecoord.WorkflowStatus
+	Err    error
+}
+
+func (c *WorkflowClient) Subscribe(ctx context.Context, id uuid.UUID, poll time.Duration) (<-chan WorkflowSubscription, error) {
+	if poll <= 0 || poll > time.Hour {
+		return nil, ErrInvalid
+	}
+	first, err := c.Status(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan WorkflowSubscription, 1)
+	ch <- WorkflowSubscription{Status: first}
+	go func() {
+		defer close(ch)
+		previous := first
+		for !terminalWorkflowState(previous.State) {
+			var wake <-chan struct{}
+			if c.changes != nil {
+				wake = c.changes.subscribe()
+			}
+			current, err := c.Status(ctx, id)
+			if err != nil {
+				if ctx.Err() == nil {
+					select {
+					case ch <- WorkflowSubscription{Err: err}:
+					case <-ctx.Done():
+					}
+				}
+				return
+			}
+			if current.State != previous.State || !current.UpdatedAt.Equal(previous.UpdatedAt) {
+				// Replace a pending observation without blocking the poller.
+				select {
+				case <-ch:
+				default:
+				}
+				select {
+				case ch <- WorkflowSubscription{Status: current}:
+				case <-ctx.Done():
+					return
+				}
+				previous = current
+			}
+			if terminalWorkflowState(previous.State) || !waitForTask(ctx, wake, poll) {
+				return
+			}
+		}
+	}()
+	return ch, nil
 }
