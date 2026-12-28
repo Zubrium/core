@@ -5,6 +5,7 @@ package balancing
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestControllerRevalidatesPlacementAndProducesStableIdentity(t *testing.T) {
 	measurements := measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &submitStub{}
-	controller := Controller{Now: func() time.Time { return now }, Measurements: measurements, Catalog: catalogStub{placement: placement}, Submitter: submit}
+	controller := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: func() time.Time { return now }, Measurements: measurements, Catalog: catalogStub{placement: placement}, Submitter: submit}
 	first, err := controller.Tick(context.Background(), scope)
 	if err != nil || first == nil || first.Source != "a" || first.Target != "b" || first.Module != "engine" {
 		t.Fatalf("first=%+v err=%v", first, err)
@@ -76,7 +77,7 @@ func TestControllerRejectsForeignScopeAndPropagatesFailures(t *testing.T) {
 	scope := Scope{Module: "engine", Namespace: "other", Policy: policy}
 	failure := errors.New("offline")
 	submit := &submitStub{}
-	c := Controller{Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{}, Submitter: submit}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{}, Submitter: submit}
 	if _, err := c.Tick(context.Background(), scope); !errors.Is(err, ErrMeasurements) || len(submit.moves) != 0 {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func TestControllerRejectsForeignScopeAndPropagatesFailures(t *testing.T) {
 func TestControllerRechecksAutomaticMove(t *testing.T) {
 	now, policy, shards, samples, parts := fixturePlan()
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
-	c := Controller{Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}}}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: func() time.Time { return now }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}}}
 	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
 	cancel, err := c.ShouldCancel(context.Background(), scope, m)
 	if err != nil || cancel {
@@ -134,7 +135,7 @@ func (s liveMeasurement) Snapshot(context.Context, string, string) (Snapshot, er
 				usage[i] = 10
 			}
 		}
-		samples = append(samples, Sample{At: now.Add(-time.Second), Shard: shard.ID, Usage: usage}, Sample{At: now, Shard: shard.ID, Usage: usage})
+		samples = append(samples, Sample{At: now.Add(-time.Second), Shard: shard.ID, Usage: usage, Present: AllMetrics}, Sample{At: now, Shard: shard.ID, Usage: usage, Present: AllMetrics})
 	}
 	return Snapshot{Shards: s.shards, Samples: samples, Partitions: s.parts}, nil
 }
@@ -144,7 +145,7 @@ func TestControllerAcceptsSamplesCollectedDuringSnapshot(t *testing.T) {
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &submitStub{}
-	c := Controller{Now: time.Now, Measurements: liveMeasurement{shards, parts}, Catalog: catalogStub{placement: placement}, Submitter: submit}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: time.Now, Measurements: liveMeasurement{shards, parts}, Catalog: catalogStub{placement: placement}, Submitter: submit}
 	move, err := c.Tick(context.Background(), scope)
 	if err != nil || move == nil {
 		t.Fatalf("fresh snapshot: %+v %v", move, err)
@@ -171,7 +172,7 @@ func TestControllerRechecksFreshnessAfterCatalogDelay(t *testing.T) {
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &submitStub{}
-	c := Controller{Now: func() time.Time { return clock }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: advancingCatalog{catalogStub: catalogStub{placement: placement}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Submitter: submit}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: func() time.Time { return clock }, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: advancingCatalog{catalogStub: catalogStub{placement: placement}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Submitter: submit}
 	move, err := c.Tick(context.Background(), scope)
 	if err != nil || move != nil || len(submit.moves) != 0 {
 		t.Fatalf("stale data submitted after catalog delay: move=%+v err=%v", move, err)
@@ -183,7 +184,7 @@ func TestControllerRejectsMissingClockFutureSamplesAndClockRollback(t *testing.T
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &submitStub{}
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit}
 	if _, err := c.Tick(context.Background(), scope); !errors.Is(err, ErrMeasurements) {
 		t.Fatalf("missing clock: %v", err)
 	}
@@ -215,7 +216,7 @@ func (s countingMeasurement) Snapshot(context.Context, string, string) (Snapshot
 
 func TestControllerRecheckDoesNotQueryAfterCancellation(t *testing.T) {
 	calls := 0
-	c := Controller{Measurements: countingMeasurement{&calls}, Catalog: catalogStub{}, Now: time.Now}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: countingMeasurement{&calls}, Catalog: catalogStub{}, Now: time.Now}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	scope := Scope{Module: "engine", Namespace: "content"}
@@ -232,7 +233,7 @@ func TestControllerDoesNotSubmitWhenWindowExpiresDuringPlanning(t *testing.T) {
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &submitStub{}
 	calls := 0
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time {
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time {
 		calls++
 		if calls >= 3 {
 			return now.Add(2 * policy.MaxSampleAge)
@@ -260,7 +261,7 @@ func TestControllerBoundsSubmissionByMeasurementAndCallerDeadlines(t *testing.T)
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
 	submit := &deadlineSubmitter{}
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
 	move, err := c.Tick(context.Background(), scope)
 	want := now.Add(-time.Second).Add(policy.MaxSampleAge)
 	if err != nil || move == nil || !submit.deadline.Equal(want) {
@@ -279,7 +280,7 @@ func TestControllerBoundsSubmissionByMeasurementAndCallerDeadlines(t *testing.T)
 func TestControllerRecheckCancelsWhenWindowExpiresDuringPlanning(t *testing.T) {
 	now, policy, shards, samples, parts := fixturePlan()
 	calls := 0
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{}, Now: func() time.Time {
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{}, Now: func() time.Time {
 		calls++
 		if calls == 1 {
 			return now
@@ -302,7 +303,7 @@ func TestControllerRejectsIncompleteAndStalePlacementObservations(t *testing.T) 
 		placement := base
 		placement.Owners = []string{"c", "a"}
 		submit := &submitStub{}
-		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
+		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
 		move, err := c.Tick(context.Background(), scope)
 		if !errors.Is(err, ErrMeasurements) || move != nil || len(submit.moves) != 0 {
 			t.Fatalf("missing owner: move=%+v err=%v", move, err)
@@ -310,9 +311,9 @@ func TestControllerRejectsIncompleteAndStalePlacementObservations(t *testing.T) 
 	})
 	t.Run("stale other partition", func(t *testing.T) {
 		observed := append([]Partition(nil), parts...)
-		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2})
+		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2, Present: AllMetrics})
 		submit := &submitStub{}
-		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Submitter: submit, Now: func() time.Time { return now }}
+		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Submitter: submit, Now: func() time.Time { return now }}
 		move, err := c.Tick(context.Background(), scope)
 		if !errors.Is(err, topology.ErrStaleMap) || move != nil || len(submit.moves) != 0 {
 			t.Fatalf("stale partition: move=%+v err=%v", move, err)
@@ -328,7 +329,7 @@ func TestControllerRecheckRejectsIncompleteAndStalePlacementObservations(t *test
 	t.Run("missing owner", func(t *testing.T) {
 		placement := base
 		placement.Owners = []string{"c", "a"}
-		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Now: func() time.Time { return now }}
+		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: placement}, Now: func() time.Time { return now }}
 		_, err := c.ShouldCancel(context.Background(), scope, m)
 		if !errors.Is(err, ErrMeasurements) {
 			t.Fatalf("missing owner: %v", err)
@@ -336,8 +337,8 @@ func TestControllerRecheckRejectsIncompleteAndStalePlacementObservations(t *test
 	})
 	t.Run("stale other partition", func(t *testing.T) {
 		observed := append([]Partition(nil), parts...)
-		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2})
-		c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Now: func() time.Time { return now }}
+		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2, Present: AllMetrics})
+		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Now: func() time.Time { return now }}
 		_, err := c.ShouldCancel(context.Background(), scope, m)
 		if !errors.Is(err, topology.ErrStaleMap) {
 			t.Fatalf("stale partition: %v", err)
@@ -350,7 +351,7 @@ func TestControllerRecheckCancelsWhenCatalogReadOutlastsWindow(t *testing.T) {
 	clock := now
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: advancingCatalog{catalogStub: catalogStub{placement: base}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Now: func() time.Time { return clock }}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: advancingCatalog{catalogStub: catalogStub{placement: base}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Now: func() time.Time { return clock }}
 	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
 	cancel, err := c.ShouldCancel(context.Background(), scope, m)
 	if err != nil || !cancel {
@@ -361,11 +362,129 @@ func TestControllerRecheckCancelsWhenCatalogReadOutlastsWindow(t *testing.T) {
 func TestControllerRecheckPropagatesCatalogFailure(t *testing.T) {
 	now, policy, shards, samples, parts := fixturePlan()
 	failure := errors.New("catalog unavailable")
-	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{err: failure}, Now: func() time.Time { return now }}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{err: failure}, Now: func() time.Time { return now }}
 	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
 	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
 	cancel, err := c.ShouldCancel(context.Background(), scope, m)
 	if cancel || !errors.Is(err, failure) {
 		t.Fatalf("catalog failure: cancel=%v err=%v", cancel, err)
+	}
+}
+
+type inventoryStub struct {
+	ids []string
+	err error
+}
+
+func (s inventoryStub) ShardIDs(context.Context) ([]string, error) { return s.ids, s.err }
+
+func TestControllerRejectsMissingSystemShardMeasurements(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	submit := &submitStub{}
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: base}, Inventory: inventoryStub{ids: []string{"a", "b", "c"}}, Submitter: submit, Now: func() time.Time { return now }}
+	move, err := c.Tick(context.Background(), scope)
+	if !errors.Is(err, ErrMeasurements) || move != nil || len(submit.moves) != 0 {
+		t.Fatalf("missing system shard: move=%+v err=%v", move, err)
+	}
+	m := topology.Migration{Module: "engine", Namespace: "content", Partition: 1, Generation: 2, Source: "a", Target: "b", Automatic: true}
+	_, err = c.ShouldCancel(context.Background(), scope, m)
+	if !errors.Is(err, ErrMeasurements) {
+		t.Fatalf("recheck missing system shard: %v", err)
+	}
+}
+
+func TestControllerRejectsInvalidOrUnavailableShardInventory(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	failure := errors.New("inventory unavailable")
+	cases := []struct {
+		name      string
+		inventory ShardInventory
+		want      error
+	}{
+		{"missing configuration", nil, ErrMeasurements},
+		{"empty", inventoryStub{}, ErrMeasurements},
+		{"duplicate", inventoryStub{ids: []string{"a", "a"}}, ErrMeasurements},
+		{"unexpected snapshot shard", inventoryStub{ids: []string{"a", "c"}}, ErrMeasurements},
+		{"unavailable", inventoryStub{err: failure}, failure},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			submit := &submitStub{}
+			c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: base}, Inventory: tc.inventory, Submitter: submit, Now: func() time.Time { return now }}
+			move, err := c.Tick(context.Background(), scope)
+			if !errors.Is(err, tc.want) || move != nil || len(submit.moves) != 0 {
+				t.Fatalf("move=%+v err=%v", move, err)
+			}
+		})
+	}
+}
+
+type advancingInventory struct {
+	ids     []string
+	advance func()
+}
+
+func (s advancingInventory) ShardIDs(context.Context) ([]string, error) {
+	s.advance()
+	return s.ids, nil
+}
+
+func TestControllerRejectsExpiredMeasurementsAfterInventoryRead(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	clock := now
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	submit := &submitStub{}
+	c := Controller{Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts}}, Catalog: catalogStub{placement: base}, Inventory: advancingInventory{ids: []string{"a", "b"}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}, Submitter: submit, Now: func() time.Time { return clock }}
+	move, err := c.Tick(context.Background(), scope)
+	if err != nil || move != nil || len(submit.moves) != 0 {
+		t.Fatalf("expired inventory: move=%+v err=%v", move, err)
+	}
+}
+
+func TestAssessSQLiteCapacityValidatesInventoryAndFreshness(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	for i := range samples {
+		samples[i].Usage[Queue] = 90
+	}
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	base := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	snapshot := Snapshot{Shards: shards, Samples: samples, Partitions: parts}
+	c := Controller{Measurements: measurementStub{snapshot: snapshot}, Catalog: catalogStub{placement: base}, Inventory: inventoryStub{ids: []string{"a", "b"}}, Now: func() time.Time { return now }}
+	decision, err := c.AssessSQLiteCapacity(context.Background(), scope)
+	if err != nil || !decision.Needed || !decision.ValidUntil.Equal(now.Add(-time.Second).Add(policy.MaxSampleAge)) {
+		t.Fatalf("valid: %+v %v", decision, err)
+	}
+	parts[0].Present &^= 1 << Memory
+	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); !errors.Is(err, ErrMeasurements) || d.Needed {
+		t.Fatalf("missing partition metric: %+v %v", d, err)
+	}
+	parts[0].Present = AllMetrics
+	parts[0].Demand[CPU] = math.NaN()
+	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); !errors.Is(err, ErrMeasurements) || d.Needed {
+		t.Fatalf("invalid partition metric: %+v %v", d, err)
+	}
+	parts[0].Demand[CPU] = 30
+	c.Inventory = inventoryStub{ids: []string{"a", "b", "c"}}
+	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); !errors.Is(err, ErrMeasurements) || d.Needed {
+		t.Fatalf("missing system shard: %+v %v", d, err)
+	}
+	c.Inventory = inventoryStub{ids: []string{"a", "b"}}
+	stale := base
+	stale.Owners = []string{"a", "b"}
+	c.Catalog = catalogStub{placement: stale}
+	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); !errors.Is(err, topology.ErrStaleMap) || d.Needed {
+		t.Fatalf("stale map: %+v %v", d, err)
+	}
+	clock := now
+	c.Catalog = catalogStub{placement: base}
+	c.Now = func() time.Time { return clock }
+	c.Inventory = advancingInventory{ids: []string{"a", "b"}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}
+	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); err != nil || d.Needed {
+		t.Fatalf("stale after inventory: %+v %v", d, err)
 	}
 }

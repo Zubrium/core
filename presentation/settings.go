@@ -79,6 +79,22 @@ const DatabaseTypeMariaDB = config.DatabaseTypeMariaDB
 const MinRuntimeDatabaseConnections = config.MinRuntimeDatabaseConnections
 
 type BalanceScope = config.BalanceScope
+type BalanceMetric = config.BalanceMetric
+type BalanceMetricMask = config.BalanceMetricMask
+type BalanceVector = config.BalanceVector
+
+const (
+	BalanceRequests   = config.BalanceRequests
+	BalanceCPU        = config.BalanceCPU
+	BalanceMemory     = config.BalanceMemory
+	BalanceDataBytes  = config.BalanceDataBytes
+	BalanceDiskIO     = config.BalanceDiskIO
+	BalanceLatency    = config.BalanceLatency
+	BalanceLockWait   = config.BalanceLockWait
+	BalanceQueue      = config.BalanceQueue
+	BalanceAllMetrics = config.BalanceAllMetrics
+)
+
 type BalancePolicy = config.BalancePolicy
 type BalanceSnapshot = config.BalanceSnapshot
 type BalanceSample = config.BalanceSample

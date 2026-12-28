@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -222,6 +223,41 @@ func (m *ShardManager) register(ctx context.Context, id, actor string) error {
 		return errors.Join(err, closeErr)
 	}
 	return m.Sync(ctx)
+}
+
+// ShardIDs reads the durable dynamic registry and combines it with configured
+// static shards. Draining shards still consume shared resources; detached ones
+// are no longer part of the serving inventory.
+func (m *ShardManager) ShardIDs(ctx context.Context) ([]string, error) {
+	if m == nil || ctx == nil {
+		return nil, topology.ErrPlacementProof
+	}
+	m.mu.Lock()
+	if m.closed || m.cfg.Sharding == nil {
+		m.mu.Unlock()
+		return nil, topology.ErrPlacementProof
+	}
+	ids := []string{m.cfg.Sharding.SystemID}
+	for _, shard := range m.cfg.Sharding.Shards {
+		ids = append(ids, shard.ID)
+	}
+	m.mu.Unlock()
+	records, err := m.catalog.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		if record.State != repositories.ShardDetached {
+			ids = append(ids, record.ID)
+		}
+	}
+	sort.Strings(ids)
+	for i, id := range ids {
+		if !topology.ValidShardID(id) || i > 0 && ids[i-1] == id {
+			return nil, topology.ErrPlacementProof
+		}
+	}
+	return ids, nil
 }
 
 func (m *ShardManager) List(ctx context.Context) ([]repositories.ShardRecord, error) {

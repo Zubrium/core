@@ -29,6 +29,11 @@ type Measurements interface {
 	Snapshot(context.Context, string, string) (Snapshot, error)
 }
 
+// ShardInventory returns every active or draining physical shard in the system.
+type ShardInventory interface {
+	ShardIDs(context.Context) ([]string, error)
+}
+
 // Submitter persists a migration through the durable Coordinator. Repeated
 // submissions with the same migration ID must return the original receipt.
 type Submitter interface {
@@ -38,6 +43,7 @@ type Submitter interface {
 type Controller struct {
 	Measurements Measurements
 	Catalog      topology.Catalog
+	Inventory    ShardInventory
 	Submitter    Submitter
 	// Now is required and must be concurrency-safe; it is read after I/O.
 	Now func() time.Time
@@ -59,7 +65,7 @@ func AutomaticID(now time.Time, scope Scope, p Proposal) string {
 // Measurement errors defer the decision. An unavailable or no longer useful
 // proposal is safe to cancel while the original owner is still authoritative.
 func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Migration) (bool, error) {
-	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Inventory == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" || scope.Module != m.Module || scope.Namespace != m.Namespace || !m.Automatic {
 		return false, ErrMeasurements
 	}
 	if err := ctx.Err(); err != nil {
@@ -93,6 +99,10 @@ func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Mi
 	if err != nil {
 		return false, err
 	}
+	ids, err := c.Inventory.ShardIDs(ctx)
+	if err != nil {
+		return false, err
+	}
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -108,6 +118,9 @@ func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Mi
 		return true, nil
 	}
 	if err := validateObservedPlacement(snapshot, placement); err != nil {
+		return false, err
+	}
+	if err := validateShardInventory(snapshot, ids); err != nil {
 		return false, err
 	}
 	checked = c.Now()
@@ -144,11 +157,39 @@ func validateObservedPlacement(snapshot Snapshot, placement topology.Map) error 
 	return nil
 }
 
+// validateShardInventory rejects both omitted and unregistered shards. It
+// verifies inventory membership, not the accuracy of resource attribution.
+func validateShardInventory(snapshot Snapshot, ids []string) error {
+	if len(ids) == 0 || len(ids) != len(snapshot.Shards) {
+		return ErrMeasurements
+	}
+	expected := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if !topology.ValidShardID(id) {
+			return ErrMeasurements
+		}
+		if _, ok := expected[id]; ok {
+			return ErrMeasurements
+		}
+		expected[id] = struct{}{}
+	}
+	for _, shard := range snapshot.Shards {
+		if _, ok := expected[shard.ID]; !ok {
+			return ErrMeasurements
+		}
+		delete(expected, shard.ID)
+	}
+	if len(expected) != 0 {
+		return ErrMeasurements
+	}
+	return nil
+}
+
 // Tick proposes at most one move. Placement is rechecked against the
 // authoritative catalog immediately before submission. The migration workflow
 // must still fence and compare the generation when it executes.
 func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration, error) {
-	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Submitter == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Inventory == nil || c.Submitter == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" {
 		return nil, ErrMeasurements
 	}
 	if err := ctx.Err(); err != nil {
@@ -175,6 +216,10 @@ func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration,
 	if err != nil {
 		return nil, err
 	}
+	ids, err := c.Inventory.ShardIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -190,6 +235,9 @@ func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration,
 	}
 	now = later
 	if err := validateObservedPlacement(snapshot, placement); err != nil {
+		return nil, err
+	}
+	if err := validateShardInventory(snapshot, ids); err != nil {
 		return nil, err
 	}
 	if placement.Generation != proposal.Generation || uint64(proposal.Partition) >= uint64(len(placement.Owners)) || placement.Owners[proposal.Partition] != proposal.Source {
@@ -220,11 +268,77 @@ func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration,
 	return &m, nil
 }
 
+// AssessSQLiteCapacity verifies the same authoritative namespace and system
+// inventory as migration planning. A positive decision expires with its window.
+func (c Controller) AssessSQLiteCapacity(ctx context.Context, scope Scope) (CapacityDecision, error) {
+	if ctx == nil || c.Measurements == nil || c.Catalog == nil || c.Inventory == nil || c.Now == nil || scope.Module == "" || scope.Namespace == "" {
+		return CapacityDecision{}, ErrMeasurements
+	}
+	if err := ctx.Err(); err != nil {
+		return CapacityDecision{}, err
+	}
+	snapshot, err := c.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return CapacityDecision{}, err
+	}
+	for _, part := range snapshot.Partitions {
+		if part.Namespace != scope.Namespace || part.Present != AllMetrics {
+			return CapacityDecision{}, ErrMeasurements
+		}
+		for _, v := range part.Demand {
+			if !finite(v) {
+				return CapacityDecision{}, ErrMeasurements
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return CapacityDecision{}, err
+	}
+	now := c.Now()
+	decision, err := NeedsSQLiteCapacity(now, scope.Policy, snapshot.Shards, snapshot.Samples)
+	if err != nil || !decision.Needed {
+		return CapacityDecision{}, err
+	}
+	placement, err := c.Catalog.Load(ctx, scope.Module, scope.Namespace)
+	if err != nil {
+		return CapacityDecision{}, err
+	}
+	ids, err := c.Inventory.ShardIDs(ctx)
+	if err != nil {
+		return CapacityDecision{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return CapacityDecision{}, err
+	}
+	later := c.Now()
+	if later.Before(now) {
+		return CapacityDecision{}, ErrMeasurements
+	}
+	decision, err = NeedsSQLiteCapacity(later, scope.Policy, snapshot.Shards, snapshot.Samples)
+	if err != nil || !decision.Needed {
+		return CapacityDecision{}, err
+	}
+	if err := validateObservedPlacement(snapshot, placement); err != nil {
+		return CapacityDecision{}, err
+	}
+	if err := validateShardInventory(snapshot, ids); err != nil {
+		return CapacityDecision{}, err
+	}
+	checked := c.Now()
+	if checked.Before(later) {
+		return CapacityDecision{}, ErrMeasurements
+	}
+	if !checked.Before(decision.ValidUntil) {
+		return CapacityDecision{}, nil
+	}
+	return decision, nil
+}
+
 // Run processes scopes sequentially. Failure of one scope does not prevent
 // independent scopes from being considered. The caller owns cancellation and
 // receives errors through report; no work is detached after Run returns.
 func (c Controller) Run(ctx context.Context, interval time.Duration, scopes []Scope, report func(error)) error {
-	if ctx == nil || c.Now == nil || interval <= 0 || len(scopes) == 0 || report == nil {
+	if ctx == nil || c.Now == nil || c.Inventory == nil || interval <= 0 || len(scopes) == 0 || report == nil {
 		return ErrMeasurements
 	}
 	ticker := time.NewTicker(interval)

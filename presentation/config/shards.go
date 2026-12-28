@@ -173,6 +173,22 @@ type PartitionAssignment = topology.Assignment
 
 // Host-side measurement adapters use these types without coupling to the planner.
 type BalanceScope = balancing.Scope
+type BalanceMetric = balancing.Metric
+type BalanceMetricMask = balancing.MetricMask
+type BalanceVector = balancing.Vector
+
+const (
+	BalanceRequests   = balancing.Requests
+	BalanceCPU        = balancing.CPU
+	BalanceMemory     = balancing.Memory
+	BalanceDataBytes  = balancing.DataBytes
+	BalanceDiskIO     = balancing.DiskIO
+	BalanceLatency    = balancing.Latency
+	BalanceLockWait   = balancing.LockWait
+	BalanceQueue      = balancing.Queue
+	BalanceAllMetrics = balancing.AllMetrics
+)
+
 type BalancePolicy = balancing.Config
 type BalanceSnapshot = balancing.Snapshot
 type BalanceSample = balancing.Sample

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,14 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap := r.Sharding()
+	checkInventory := func(want ...string) {
+		t.Helper()
+		ids, err := r.shardManager.ShardIDs(ctx)
+		if err != nil || !slices.Equal(ids, want) {
+			t.Fatalf("inventory %v want %v: %v", ids, want, err)
+		}
+	}
+	checkInventory("system")
 	if err = cap.RegisterShard(ctx, Session{}, "extra"); err == nil {
 		t.Fatal("unauthorized registration")
 	}
@@ -76,6 +85,7 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 	if err = cap.RegisterShard(ctx, session, "extra"); err != nil {
 		t.Fatal(err)
 	}
+	checkInventory("extra", "system")
 	if err = cap.RegisterShard(ctx, session, "extra"); err == nil {
 		t.Fatal("duplicate registration")
 	}
@@ -85,6 +95,7 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 	if err = cap.DrainShard(ctx, session, "extra"); err != nil {
 		t.Fatal(err)
 	}
+	checkInventory("extra", "system")
 	m := topology.Migration{ID: strings.Repeat("a", 64), Module: "engine.shard", Namespace: "records", Partition: 0, Generation: 1, Source: "system", Target: "extra", Phase: topology.Copying}
 	if err = r.migrationStorage.Catalog.Create(ctx, m); !errors.Is(err, topology.ErrMigrationState) {
 		t.Fatalf("draining target: %v", err)
@@ -97,6 +108,7 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	checkInventory("extra", "system")
 	records, err := r.shardManager.List(ctx)
 	if err != nil || len(records) != 1 || records[0].State != repositories.ShardDraining {
 		t.Fatalf("records %v %v", records, err)
@@ -104,6 +116,7 @@ func TestDynamicSQLiteShardLifecycle(t *testing.T) {
 	if err = r.shardManager.Detach(ctx, "extra", "test-actor"); err != nil {
 		t.Fatal(err)
 	}
+	checkInventory("system")
 	if r.migrationStorage.Shards.Get("extra") != nil {
 		t.Fatal("detached pool remains")
 	}

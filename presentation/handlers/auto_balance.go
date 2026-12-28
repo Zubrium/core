@@ -13,12 +13,12 @@ import (
 )
 
 func (r *Runtime) shouldCancelAutomatic(ctx context.Context, m topology.Migration) (bool, error) {
-	if r.autoBalance == nil {
+	if r.autoBalance == nil || r.shardManager == nil {
 		return true, nil
 	}
 	for _, scope := range r.autoBalance.Scopes {
 		if scope.Module == m.Module && scope.Namespace == m.Namespace {
-			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements, Catalog: repositories.PlacementCatalog{Pool: r.database}, Now: time.Now}).ShouldCancel(ctx, scope, m)
+			cancel, err := (balancing.Controller{Measurements: r.autoBalance.Measurements, Catalog: repositories.PlacementCatalog{Pool: r.database}, Inventory: r.shardManager, Now: time.Now}).ShouldCancel(ctx, scope, m)
 			if err != nil && ctx.Err() == nil {
 				r.report(err)
 				// Stop copying while measurements are unavailable. Cancellation
@@ -57,7 +57,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 	if r.autoBalance == nil {
 		return nil
 	}
-	if r.balanceCancel != nil || r.migrationStorage == nil {
+	if r.balanceCancel != nil || r.migrationStorage == nil || r.shardManager == nil {
 		return ErrCoordinatorInvalid
 	}
 	client, err := service.NewWorkflowClient(appcoord.PartitionTaskClass)
@@ -66,7 +66,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 	}
 	cfg := *r.autoBalance
 	scopes := append([]balancing.Scope(nil), cfg.Scopes...)
-	controller := balancing.Controller{Measurements: cfg.Measurements, Now: time.Now,
+	controller := balancing.Controller{Measurements: cfg.Measurements, Inventory: r.shardManager, Now: time.Now,
 		Catalog: repositories.PlacementCatalog{Pool: r.database}, Submitter: balanceSubmitter{runtime: r, client: client}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -105,18 +105,17 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 					if move != nil || !r.autoSQLite || provisioned || r.shardManager == nil {
 						continue
 					}
-					snapshot, err := cfg.Measurements.Snapshot(ctx, scope.Module, scope.Namespace)
+					decision, err := controller.AssessSQLiteCapacity(ctx, scope)
 					if err != nil {
-						r.report(err)
+						if !errors.Is(err, context.Canceled) {
+							r.report(err)
+						}
 						continue
 					}
-					needed, err := balancing.NeedsSQLiteCapacity(time.Now(), scope.Policy, snapshot.Shards, snapshot.Samples)
-					if err != nil {
-						r.report(err)
-						continue
-					}
-					if needed {
-						_, err = r.shardManager.ProvisionSQLite(ctx)
+					if decision.Needed {
+						provisionCtx, cancel := context.WithDeadline(ctx, decision.ValidUntil)
+						_, err = r.shardManager.ProvisionSQLite(provisionCtx)
+						cancel()
 						if err != nil {
 							r.report(err)
 						}

@@ -28,6 +28,10 @@ const (
 
 type Vector [metricCount]float64
 
+type MetricMask uint16
+
+const AllMetrics MetricMask = (1 << metricCount) - 1
+
 // Resource identifies the physical resource shared by shards for each metric.
 // Moving data between shards on the same resource does not relieve it.
 type Shard struct {
@@ -36,9 +40,10 @@ type Shard struct {
 	Capacity  Vector
 }
 type Sample struct {
-	At    time.Time
-	Shard string
-	Usage Vector
+	At      time.Time
+	Shard   string
+	Usage   Vector
+	Present MetricMask
 }
 type Partition struct {
 	Namespace  string
@@ -46,6 +51,7 @@ type Partition struct {
 	Owner      string
 	Generation int64
 	Demand     Vector
+	Present    MetricMask
 	LastMoved  time.Time
 }
 type Config struct {
@@ -111,7 +117,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 	}
 	history := map[string][]Sample{}
 	for _, s := range samples {
-		if _, ok := byID[s.Shard]; !ok || s.At.IsZero() || s.At.After(now) {
+		if _, ok := byID[s.Shard]; !ok || s.At.IsZero() || s.At.After(now) || s.Present != AllMetrics {
 			return nil, ErrMeasurements
 		}
 		for _, v := range s.Usage {
@@ -214,7 +220,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 			ns string
 			id uint32
 		}{p.Namespace, p.ID}
-		if !ok || p.Namespace == "" || p.Generation <= 0 || seen[key] || p.LastMoved.After(now) {
+		if !ok || p.Namespace == "" || p.Generation <= 0 || p.Present != AllMetrics || seen[key] || p.LastMoved.After(now) {
 			return nil, ErrMeasurements
 		}
 		seen[key] = true

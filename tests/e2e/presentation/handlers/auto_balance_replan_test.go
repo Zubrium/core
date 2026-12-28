@@ -69,13 +69,13 @@ func (m *replanMeasurements) Snapshot(ctx context.Context, module, namespace str
 			a[i], d[i] = 90, 30
 		}
 	}
-	parts := []balancing.Partition{{Namespace: namespace, ID: 0, Owner: "system", Generation: 1, Demand: d}}
+	parts := []balancing.Partition{{Namespace: namespace, ID: 0, Owner: "system", Generation: 1, Demand: d, Present: balancing.AllMetrics}}
 	if m.staleOther.Load() {
-		parts = append(parts, balancing.Partition{Namespace: namespace, ID: 1, Owner: "system", Generation: 1})
+		parts = append(parts, balancing.Partition{Namespace: namespace, ID: 1, Owner: "system", Generation: 1, Present: balancing.AllMetrics})
 	}
 	return balancing.Snapshot{Shards: []balancing.Shard{source, target}, Samples: []balancing.Sample{
-		{At: at.Add(-200 * time.Millisecond), Shard: "system", Usage: a}, {At: at, Shard: "system", Usage: a},
-		{At: at.Add(-200 * time.Millisecond), Shard: "second", Usage: b}, {At: at, Shard: "second", Usage: b},
+		{At: at.Add(-200 * time.Millisecond), Shard: "system", Usage: a, Present: balancing.AllMetrics}, {At: at, Shard: "system", Usage: a, Present: balancing.AllMetrics},
+		{At: at.Add(-200 * time.Millisecond), Shard: "second", Usage: b, Present: balancing.AllMetrics}, {At: at, Shard: "second", Usage: b, Present: balancing.AllMetrics},
 	}, Partitions: parts}, nil
 }
 

@@ -23,8 +23,8 @@ func fixturePlan() (time.Time, Config, []Shard, []Sample, []Partition) {
 		y[i] = 10
 		demand[i] = 30
 	}
-	samples := []Sample{{now.Add(-time.Second), "a", x}, {now, "a", x}, {now.Add(-time.Second), "b", y}, {now, "b", y}}
-	return now, cfg, []Shard{a, b}, samples, []Partition{{Namespace: "content", ID: 1, Owner: "a", Generation: 2, Demand: demand}}
+	samples := []Sample{{At: now.Add(-time.Second), Shard: "a", Usage: x, Present: AllMetrics}, {At: now, Shard: "a", Usage: x, Present: AllMetrics}, {At: now.Add(-time.Second), Shard: "b", Usage: y, Present: AllMetrics}, {At: now, Shard: "b", Usage: y, Present: AllMetrics}}
+	return now, cfg, []Shard{a, b}, samples, []Partition{{Namespace: "content", ID: 1, Owner: "a", Generation: 2, Demand: demand, Present: AllMetrics}}
 }
 func TestPlanSustainedPressure(t *testing.T) {
 	now, cfg, s, samples, parts := fixturePlan()
@@ -98,7 +98,7 @@ func TestPlanRejectsImpossibleDemand(t *testing.T) {
 			samples[i].Usage[Requests] = 10
 		}
 	}
-	samples = append(samples, Sample{At: now.Add(-time.Second), Shard: "c", Usage: cUsage}, Sample{At: now, Shard: "c", Usage: cUsage})
+	samples = append(samples, Sample{At: now.Add(-time.Second), Shard: "c", Usage: cUsage, Present: AllMetrics}, Sample{At: now, Shard: "c", Usage: cUsage, Present: AllMetrics})
 	shards = append(shards, c)
 	if p, err := Plan(now, cfg, shards, samples, parts); p != nil || !errors.Is(err, ErrMeasurements) {
 		t.Fatalf("impossible demand proposed %+v: %v", p, err)
@@ -131,12 +131,12 @@ func TestSQLiteCapacityRequiresFreshWindow(t *testing.T) {
 			samples[i].Usage[metric] = 90
 		}
 	}
-	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || !needed {
+	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || !needed.Needed {
 		t.Fatalf("sustained pressure: %v %v", needed, err)
 	}
 	samples[0].At = now.Add(-2 * cfg.MaxSampleAge)
 	samples[2].At = samples[0].At
-	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || needed {
+	if needed, err := NeedsSQLiteCapacity(now, cfg, shards, samples); err != nil || needed.Needed {
 		t.Fatalf("stale capacity window: %v %v", needed, err)
 	}
 }
@@ -214,5 +214,22 @@ func TestBalancingRejectsInvalidObservationWindows(t *testing.T) {
 		if _, err := NeedsSQLiteCapacity(now, cfg, shards, samples); !errors.Is(err, ErrMeasurements) {
 			t.Fatalf("capacity accepted invalid config %+v: %v", cfg, err)
 		}
+	}
+}
+
+func TestPlanRejectsMissingMetricDeclarations(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	samples[0].Present &^= 1 << CPU
+	if p, err := Plan(now, cfg, shards, samples, parts); !errors.Is(err, ErrMeasurements) || p != nil {
+		t.Fatalf("missing sample metric: %+v %v", p, err)
+	}
+	samples[0].Present = AllMetrics | (1 << metricCount)
+	if p, err := Plan(now, cfg, shards, samples, parts); !errors.Is(err, ErrMeasurements) || p != nil {
+		t.Fatalf("unknown metric bit: %+v %v", p, err)
+	}
+	samples[0].Present = AllMetrics
+	parts[0].Present &^= 1 << Memory
+	if p, err := Plan(now, cfg, shards, samples, parts); !errors.Is(err, ErrMeasurements) || p != nil {
+		t.Fatalf("missing partition metric: %+v %v", p, err)
 	}
 }
