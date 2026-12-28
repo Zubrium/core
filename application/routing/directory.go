@@ -130,3 +130,50 @@ func (d *Directory) snapshot(key location) *Snapshot {
 	defer d.mu.RUnlock()
 	return d.routes[key]
 }
+
+// AddStore binds a newly verified physical shard to every configured namespace.
+// Existing snapshots are retained if any binding fails.
+func (d *Directory) AddStore(ctx context.Context, id string, store PhysicalStore) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !topology.ValidShardID(id) || store == nil || d.stores[id] != nil {
+		return ErrPlacement
+	}
+	for key, snapshot := range d.routes {
+		if _, err := store.BindPhysicalPlacement(ctx, key.module, key.namespace, int64(snapshot.generation), snapshot.policy, snapshot.owners, false); err != nil {
+			return err
+		}
+	}
+	d.stores[id] = store
+	return nil
+}
+
+// RemoveStore is allowed only after no local snapshot references the shard.
+func (d *Directory) RemoveStore(id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.routes {
+		for _, owner := range s.owners {
+			if owner == id {
+				return ErrPlacement
+			}
+		}
+	}
+	delete(d.stores, id)
+	return nil
+}
+
+func (d *Directory) RefreshAll(ctx context.Context) error {
+	d.mu.RLock()
+	keys := make([]location, 0, len(d.routes))
+	for key := range d.routes {
+		keys = append(keys, key)
+	}
+	d.mu.RUnlock()
+	for _, key := range keys {
+		if err := d.refresh(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}

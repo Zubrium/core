@@ -15,12 +15,12 @@ import (
 // Shards are explicitly configured pools belonging to the same SQL dialect.
 type MigrationStorage struct {
 	Catalog                                MigrationCatalog
-	Shards                                 map[string]db.Pool
+	Shards                                 *ShardPools
 	MaxChangeBytes, MaxPageBytes, PageRows int
 }
 
 func (s MigrationStorage) resources(m topology.Migration) (db.Pool, db.Pool, error) {
-	source, target := s.Shards[m.Source], s.Shards[m.Target]
+	source, target := s.Shards.Get(m.Source), s.Shards.Get(m.Target)
 	if !m.Valid() || m.Generation >= math.MaxInt64-1 || s.Catalog.Pool == nil || source == nil || target == nil || s.MaxChangeBytes <= 0 || s.MaxPageBytes < s.MaxChangeBytes || s.PageRows < 1 || s.PageRows > 1000 {
 		return nil, nil, topology.ErrMigrationState
 	}

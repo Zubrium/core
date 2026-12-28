@@ -66,3 +66,58 @@ func (g *Guard) Check(ctx context.Context) error {
 	g.mu.Unlock()
 	return nil
 }
+
+// AddResource verifies a newly prepared resource before it becomes usable.
+func (g *Guard) AddResource(ctx context.Context, r topology.Resource) error {
+	if g == nil || ctx == nil || r.Kind == "" || r.ID == "" || r.Identity == "" {
+		return topology.ErrPlacementProof
+	}
+	select {
+	case g.gate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-g.gate }()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, existing := range g.resources {
+		if existing.Kind == r.Kind && existing.ID == r.ID {
+			if existing != r {
+				return topology.ErrPlacementProof
+			}
+			return nil
+		}
+	}
+	next := append(append([]topology.Resource(nil), g.resources...), r)
+	until, err := Validate(ctx, g.profile, next, g.verifier, time.Now())
+	if err != nil {
+		return err
+	}
+	g.resources = next
+	g.until = until
+	return nil
+}
+
+// RemoveResource forgets a detached resource. Remaining resources are checked
+// again before the next guarded operation.
+func (g *Guard) RemoveResource(ctx context.Context, r topology.Resource) error {
+	if g == nil || ctx == nil {
+		return topology.ErrPlacementProof
+	}
+	select {
+	case g.gate <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-g.gate }()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, existing := range g.resources {
+		if existing == r {
+			g.resources = append(append([]topology.Resource(nil), g.resources[:i]...), g.resources[i+1:]...)
+			g.until = time.Time{}
+			return nil
+		}
+	}
+	return topology.ErrPlacementProof
+}

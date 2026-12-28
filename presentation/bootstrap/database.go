@@ -122,6 +122,10 @@ func openServerWithReads(ctx context.Context, cfg config.RuntimeConfig, id strin
 				if err != nil {
 					return nil, topology.ErrPrimaryUnavailable
 				}
+				if err = pgadapter.VerifySchemaSeal(ctx, pool); err != nil {
+					pool.Close()
+					return nil, err
+				}
 				if err = pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
 					pool.Close()
 					return nil, topology.ErrPrimaryUnavailable
@@ -171,6 +175,10 @@ func openServerRuntime(ctx context.Context, cfg config.RuntimeConfig, resourceID
 			if err = pool.QueryRow(ctx, "SELECT NOT pg_is_in_recovery() AND current_setting('default_transaction_read_only') = 'off'").Scan(&writable); err != nil || !writable {
 				pool.Close()
 				return nil, topology.ErrPrimaryUnavailable
+			}
+			if err = pgadapter.VerifySchemaSeal(ctx, pool); err != nil {
+				pool.Close()
+				return nil, err
 			}
 			if err = pgadapter.ValidateRuntimeAccess(ctx, pool); err != nil {
 				pool.Close()

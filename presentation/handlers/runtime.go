@@ -33,6 +33,8 @@ type Runtime struct {
 	fileRepairWorker    config.FileRepairWorkerConfig
 	directory           *routing.Directory
 	migrationStorage    *repositories.MigrationStorage
+	shardManager        *bootstrap.ShardManager
+	shardSyncDone       chan struct{}
 	migrationWorker     config.MigrationWorkerConfig
 	shardingAccess      config.ShardingAccess
 	autoBalance         *config.AutoBalanceConfig
@@ -107,7 +109,7 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 	}
 	if r.cancel != nil {
 		r.cancel()
-		for _, done := range []<-chan struct{}{r.done, r.notifyDone, r.refreshDone} {
+		for _, done := range []<-chan struct{}{r.done, r.notifyDone, r.refreshDone, r.shardSyncDone} {
 			if done == nil {
 				continue
 			}

@@ -38,7 +38,7 @@ type balanceSubmitter struct {
 
 func (s balanceSubmitter) SubmitMigration(ctx context.Context, m topology.Migration) error {
 	if s.runtime == nil || s.runtime.migrationStorage == nil || s.client == nil ||
-		s.runtime.migrationStorage.Shards[m.Source] == nil || s.runtime.migrationStorage.Shards[m.Target] == nil || !m.Valid() {
+		s.runtime.migrationStorage.Shards.Get(m.Source) == nil || s.runtime.migrationStorage.Shards.Get(m.Target) == nil || !m.Valid() {
 		return ErrCoordinatorInvalid
 	}
 	payload, err := json.Marshal(m)

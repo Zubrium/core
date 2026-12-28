@@ -61,7 +61,7 @@ func TestSQLiteMigrationCancellation(t *testing.T) {
 			if err = decisions.Create(ctx, m); err != nil {
 				t.Fatal(err)
 			}
-			storage := MigrationStorage{Catalog: decisions, Shards: map[string]db.Pool{"one": source, "two": target}, MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
+			storage := MigrationStorage{Catalog: decisions, Shards: NewShardPools(map[string]db.Pool{"one": source, "two": target}), MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
 			if stage != "before-prepare" {
 				if err = storage.Prepare(ctx, m); err != nil {
 					t.Fatal(err)

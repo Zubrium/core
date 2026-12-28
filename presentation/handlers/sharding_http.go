@@ -5,8 +5,10 @@ import (
 	"errors"
 	"github.com/Zubrium/core/v3/domain/access"
 	"github.com/Zubrium/core/v3/domain/topology"
+	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -33,6 +35,52 @@ func (r *Runtime) ShardingHTTP() http.Handler {
 		}
 		var result any
 		switch {
+		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/audit":
+			q := req.URL.Query()
+			limit, e := strconv.Atoi(q.Get("limit"))
+			if e != nil || limit < 1 || limit > 100 {
+				fail(http.StatusBadRequest, "invalid_request")
+				return
+			}
+			var cursor *repositories.ShardAuditCursor
+			if q.Has("at_us") || q.Has("id") {
+				at, e := strconv.ParseInt(q.Get("at_us"), 10, 64)
+				if e != nil || at <= 0 || len(q.Get("id")) != 32 {
+					fail(http.StatusBadRequest, "invalid_request")
+					return
+				}
+				cursor = &repositories.ShardAuditCursor{AtMicroseconds: at, ID: q.Get("id")}
+			}
+			result, err = r.Sharding().ShardAudit(req.Context(), session, cursor, limit)
+		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/shards":
+			result, err = r.Sharding().ListShards(req.Context(), session)
+		case req.Method == http.MethodPost && req.URL.Path == "/core/sharding/shards":
+			if req.Header.Get("Content-Type") != "application/json" {
+				fail(http.StatusUnsupportedMediaType, "content_type")
+				return
+			}
+			var body struct {
+				ID     string `json:"id"`
+				Action string `json:"action"`
+			}
+			decoder := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024))
+			decoder.DisallowUnknownFields()
+			if decoder.Decode(&body) != nil || decoder.Decode(new(any)) != io.EOF || !topology.ValidShardID(body.ID) {
+				fail(http.StatusBadRequest, "invalid_request")
+				return
+			}
+			switch body.Action {
+			case "register":
+				err = r.Sharding().RegisterShard(req.Context(), session, body.ID)
+			case "drain":
+				err = r.Sharding().DrainShard(req.Context(), session, body.ID)
+			case "detach":
+				err = r.Sharding().DetachShard(req.Context(), session, body.ID)
+			default:
+				fail(http.StatusBadRequest, "invalid_request")
+				return
+			}
+			result = map[string]bool{"ok": err == nil}
 		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/placement":
 			result, err = r.Sharding().Placement(req.Context(), session, req.URL.Query().Get("module"), req.URL.Query().Get("namespace"))
 		case req.Method == http.MethodGet && req.URL.Path == "/core/sharding/migration":

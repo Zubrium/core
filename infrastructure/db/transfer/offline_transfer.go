@@ -92,6 +92,9 @@ var transferTables = []transferTable{
 	transferDefinition("coordination.partition_migrations", "migration_id:s descriptor:s phase:s"),
 	transferDefinition("coordination.partition_claims", "engine_id:s namespace:s partition_id:i migration_id:s"),
 	transferDefinition("coordination.admission_locks", "class_id:s"),
+	transferDefinition("coordination.shards", "shard_id:s identity:s state:s"),
+	transferDefinition("coordination.shard_audit", "event_id:s shard_id:s actor_id:s action:s at_us:i"),
+	transferDefinition("coordination.shard_identity", "singleton:b shard_id:s identity:s"),
 	transferDefinition("coordination.dependencies", "workflow_id:u task_id:u depends_on:u"),
 }
 

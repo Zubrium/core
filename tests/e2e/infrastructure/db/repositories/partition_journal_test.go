@@ -562,7 +562,7 @@ func testPartitionMigrationWorkflow(t *testing.T, catalog, source, target db.Poo
 	if err := decisions.Create(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	storage := MigrationStorage{Catalog: decisions, Shards: map[string]db.Pool{"one": source, "two": target}, MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
+	storage := MigrationStorage{Catalog: decisions, Shards: NewShardPools(map[string]db.Pool{"one": source, "two": target}), MaxChangeBytes: 4096, MaxPageBytes: 8192, PageRows: 1}
 	orphan := ModuleDataRepository{Pool: target}
 	orphanRecord, e := orphan.Put(ctx, m.Module, key("orphan"), value, "", 1024, 1024)
 	if e != nil {

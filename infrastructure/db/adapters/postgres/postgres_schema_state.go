@@ -107,3 +107,8 @@ func verifyPostgresSchemaState(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	return nil
 }
+
+// VerifySchemaSeal validates a prepared database without performing migrations.
+func VerifySchemaSeal(ctx context.Context, pool *pgxpool.Pool) error {
+	return verifyPostgresSchemaState(ctx, pool)
+}

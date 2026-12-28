@@ -79,6 +79,18 @@ func (c MigrationCatalog) Create(ctx context.Context, m topology.Migration) erro
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	// Serialize target eligibility against draining/detaching a dynamic shard.
+	if _, err = tx.Exec(ctx, `UPDATE coordination.shards SET state=state WHERE shard_id=$1`, m.Target); err != nil {
+		return err
+	}
+	var targetState string
+	err = tx.QueryRow(ctx, `SELECT state FROM coordination.shards WHERE shard_id=$1`, m.Target).Scan(&targetState)
+	if err != nil && !errors.Is(err, db.ErrNoRows) {
+		return err
+	}
+	if err == nil && targetState != string(ShardActive) {
+		return topology.ErrMigrationState
+	}
 	placement, err := readLockedPlacement(ctx, tx, m)
 	if err != nil {
 		return err

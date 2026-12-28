@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"time"
 
 	"github.com/Zubrium/core/v3/presentation/bootstrap"
 	hostconfig "github.com/Zubrium/core/v3/presentation/config"
@@ -14,7 +15,7 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 		executionProfile: cfg.ExecutionProfile,
 		directory:        deps.Directory, closeShards: deps.CloseShards,
 		fileRepairs: deps.FileRepairs, fileRepairWorker: deps.FileRepairWorker,
-		migrationStorage: deps.MigrationStorage, migrationWorker: deps.MigrationWorker, shardingAccess: deps.ShardingAccess,
+		shardManager: deps.ShardManager, migrationStorage: deps.MigrationStorage, migrationWorker: deps.MigrationWorker, shardingAccess: deps.ShardingAccess,
 		resources:       deps.Resources,
 		writerResources: deps.WriterResources,
 		database:        deps.Database,
@@ -43,6 +44,24 @@ func StartPrepared(cfg hostconfig.RuntimeConfig, deps *bootstrap.Dependencies) *
 	}
 	if cfg.Sharding != nil && cfg.ExecutionProfile.RunsMaintenance() {
 		r.autoBalance = cfg.Sharding.AutoBalance
+	}
+	if r.shardManager != nil && cfg.Sharding != nil && cfg.Sharding.Dynamic != nil {
+		r.shardSyncDone = make(chan struct{})
+		go func() {
+			defer close(r.shardSyncDone)
+			ticker := time.NewTicker(cfg.Sharding.Dynamic.SyncInterval)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+					if err := r.shardManager.Sync(workerCtx); err != nil && workerCtx.Err() == nil {
+						r.report(err)
+					}
+				}
+			}
+		}()
 	}
 	if r.warmup != nil && cfg.ExecutionProfile.ServesGateway() {
 		r.refreshDone = make(chan struct{})

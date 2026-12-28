@@ -4,67 +4,318 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/Zubrium/core/v3/application/readrouting"
 	"github.com/Zubrium/core/v3/application/resilience"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/routing"
+	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 	"github.com/Zubrium/core/v3/presentation/config"
 )
 
-func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, systemReads *readrouting.Router, resources *resource.Manager, guard *resilience.Guard) (*routing.Directory, *repositories.MigrationStorage, func() error, error) {
-	catalog := repositories.PlacementCatalog{Pool: system}
-	configured, err := catalog.Configured(ctx)
+// ShardManager owns dynamically opened pools. Resource addresses are resolved
+// exclusively by the host's trusted resolver, never from operator requests.
+type ShardManager struct {
+	mu         sync.Mutex
+	cfg        config.RuntimeConfig
+	catalog    repositories.ShardCatalog
+	pools      *repositories.ShardPools
+	directory  *routing.Directory
+	resources  *resource.Manager
+	guard      *resilience.Guard
+	identities map[string]string
+	release    map[string]func() error
+	closed     bool
+}
+
+func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepared, existing bool) (db.Pool, routing.PhysicalStore, func() error, error) {
+	cfg := m.cfg.ForShard(shard)
+	if !topology.ValidShardID(shard.ID) || cfg.Database.Type != m.cfg.Database.Type {
+		return nil, nil, nil, topology.ErrPlacementProof
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, nil, nil, err
+	}
+	identity := placementIdentity(shard.Database)
+	if err := m.guard.AddResource(ctx, topology.Resource{Kind: "database", ID: shard.ID, Identity: identity}); err != nil {
+		return nil, nil, nil, err
+	}
+	var conn *connection
+	var err error
+	if !prepared {
+		conn, err = openDatabase(ctx, cfg, existing, shard.ID)
+	} else if cfg.Database.Type == config.DatabaseTypeSQLite {
+		conn, err = openDatabase(ctx, cfg, true, shard.ID)
+	} else {
+		conn, err = openServerWithReads(ctx, cfg, shard.ID)
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	conn.pool = db.GuardedPool{Pool: conn.pool, Guard: m.guard}
+	var writer *resource.Manager
+	if conn.writer != nil {
+		writer, err = resource.NewSerial(cfg.Resources)
+		if err != nil {
+			_ = conn.pool.Close()
+			return nil, nil, nil, err
+		}
+		conn.writer.SetWriterAdmission(writer)
+	}
+	pool := db.LimitedPool{Pool: conn.pool, Manager: m.resources}
+	release := func() error {
+		if writer != nil {
+			writer.Close()
+		}
+		return conn.pool.Close()
+	}
+	store := repositories.PhysicalRepository{Reads: conn.reads, Pool: pool, Shard: shard.ID, MaxChangeBytes: m.cfg.Sharding.MaxJournalChangeBytes}
+	return pool, store, release, nil
+}
+
+func (m *ShardManager) resolve(ctx context.Context, id, identity string) (config.ShardConfig, error) {
+	if m.cfg.Sharding.Dynamic == nil || !topology.ValidShardID(id) {
+		return config.ShardConfig{}, topology.ErrPlacementProof
+	}
+	shard, err := m.cfg.Sharding.Dynamic.Resolver.ResolveShard(ctx, id)
+	if err != nil {
+		return config.ShardConfig{}, err
+	}
+	if shard.ID != id || shard.Database.Type != m.cfg.Database.Type || identity != "" && placementIdentity(shard.Database) != identity {
+		return config.ShardConfig{}, topology.ErrPlacementProof
+	}
+	return shard, nil
+}
+
+// Sync makes catalog-registered resources available in this process. A
+// resolver failure leaves existing resources intact and is retried by the host.
+func (m *ShardManager) Sync(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return routing.ErrPlacement
+	}
+	records, err := m.catalog.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range records {
+		if r.State == repositories.ShardDetached {
+			if release := m.release[r.ID]; release != nil {
+				if err = m.directory.RefreshAll(ctx); err != nil {
+					return err
+				}
+				if err = m.directory.RemoveStore(r.ID); err != nil {
+					return err
+				}
+				m.pools.Remove(r.ID)
+				if err = release(); err != nil {
+					return err
+				}
+				if err = m.guard.RemoveResource(ctx, topology.Resource{Kind: "database", ID: r.ID, Identity: r.Identity}); err != nil {
+					return err
+				}
+				delete(m.release, r.ID)
+				delete(m.identities, r.ID)
+			}
+			continue
+		}
+		if id, ok := m.identities[r.ID]; ok {
+			if id != r.Identity {
+				return topology.ErrPlacementProof
+			}
+			continue
+		}
+		shard, err := m.resolve(ctx, r.ID, r.Identity)
+		if err != nil {
+			return err
+		}
+		pool, store, release, err := m.open(ctx, shard, true, true)
+		if err != nil {
+			return err
+		}
+		if err = repositories.VerifyShardIdentity(ctx, pool, r.ID, r.Identity, false); err != nil {
+			return errors.Join(err, release())
+		}
+		if err = m.directory.AddStore(ctx, r.ID, store); err != nil {
+			return errors.Join(err, release())
+		}
+		if err = m.pools.Add(r.ID, pool); err != nil {
+			return errors.Join(err, release())
+		}
+		m.identities[r.ID] = r.Identity
+		m.release[r.ID] = release
+	}
+	return nil
+}
+
+// Register accepts only an ID known to the trusted resolver. The prepared
+// database must already have the sealed Core schema and runtime privileges.
+func (m *ShardManager) Register(ctx context.Context, id, actor string) error {
+	m.mu.Lock()
+	if m.closed || m.identities[id] != "" {
+		m.mu.Unlock()
+		return topology.ErrPlacementProof
+	}
+	shard, err := m.resolve(ctx, id, "")
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	// Verify access without migrating or modifying the prepared database.
+	pool, _, release, err := m.open(ctx, shard, true, true)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	if err = repositories.VerifyShardIdentity(ctx, pool, id, placementIdentity(shard.Database), true); err != nil {
+		closeErr := release()
+		m.mu.Unlock()
+		return errors.Join(err, closeErr)
+	}
+	err = m.catalog.Register(ctx, repositories.ShardRecord{ID: id, Identity: placementIdentity(shard.Database), State: repositories.ShardActive}, actor)
+	closeErr := release()
+	m.mu.Unlock()
+	if err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	return m.Sync(ctx)
+}
+
+func (m *ShardManager) List(ctx context.Context) ([]repositories.ShardRecord, error) {
+	return m.catalog.List(ctx)
+}
+func (m *ShardManager) Drain(ctx context.Context, id, actor string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return routing.ErrPlacement
+	}
+	identity := m.identities[id]
+	if identity == "" || id == m.cfg.Sharding.SystemID {
+		return topology.ErrPlacementProof
+	}
+	for _, s := range m.cfg.Sharding.Shards {
+		if s.ID == id {
+			return topology.ErrPlacementProof
+		}
+	}
+	return m.catalog.Drain(ctx, id, identity, actor)
+}
+func (m *ShardManager) close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	var result error
+	for id, release := range m.release {
+		if release != nil {
+			if err := release(); err != nil {
+				result = errors.Join(result, err)
+			} else {
+				delete(m.release, id)
+			}
+		}
+	}
+	return result
+}
+
+func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, systemReads *readrouting.Router, resources *resource.Manager, guard *resilience.Guard) (*routing.Directory, *repositories.MigrationStorage, *ShardManager, func() error, error) {
+	catalog := repositories.PlacementCatalog{Pool: system}
+	configured, err := catalog.Configured(ctx)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
 	if cfg.Sharding == nil {
 		if configured {
-			return nil, nil, nil, routing.ErrPlacement
+			return nil, nil, nil, nil, routing.ErrPlacement
 		}
-		return nil, nil, nil, nil
+		return nil, nil, nil, nil, nil
 	}
 	pools := map[string]db.Pool{cfg.Sharding.SystemID: system}
 	stores := map[string]routing.PhysicalStore{cfg.Sharding.SystemID: repositories.PhysicalRepository{Pool: system, Reads: systemReads, Shard: cfg.Sharding.SystemID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}}
-	var release []func() error
-	closeAll := func() error {
-		var result error
-		for i := len(release) - 1; i >= 0; i-- {
-			if release[i] != nil {
-				if err := release[i](); err != nil {
-					result = errors.Join(result, err)
-				} else {
-					release[i] = nil
-				}
+	m := &ShardManager{cfg: cfg, catalog: repositories.ShardCatalog{Pool: system}, resources: resources, guard: guard, release: make(map[string]func() error), identities: map[string]string{cfg.Sharding.SystemID: placementIdentity(cfg.Database)}}
+	fail := func(err error) (*routing.Directory, *repositories.MigrationStorage, *ShardManager, func() error, error) {
+		return nil, nil, nil, nil, errors.Join(err, m.close())
+	}
+	add := func(shard config.ShardConfig, prepared bool) error {
+		pool, store, release, err := m.open(ctx, shard, prepared, configured)
+		if err != nil {
+			return fmt.Errorf("open shard %s: %w", shard.ID, err)
+		}
+		if prepared {
+			if err = repositories.VerifyShardIdentity(ctx, pool, shard.ID, placementIdentity(shard.Database), false); err != nil {
+				return errors.Join(err, release())
 			}
 		}
-		return result
+		m.release[shard.ID] = release
+		pools[shard.ID] = pool
+		stores[shard.ID] = store
+		m.identities[shard.ID] = placementIdentity(shard.Database)
+		return nil
 	}
 	for _, shard := range cfg.Sharding.Shards {
-		conn, err := openDatabase(ctx, cfg.ForShard(shard), configured, shard.ID)
-		if err != nil {
-			return nil, nil, nil, errors.Join(fmt.Errorf("open shard %s: %w", shard.ID, err), closeAll())
+		if err = add(shard, false); err != nil {
+			return fail(err)
 		}
-		conn.pool = db.GuardedPool{Pool: conn.pool, Guard: guard}
-		var writer *resource.Manager
-		release = append(release, func() error { writer.Close(); return conn.pool.Close() })
-		if conn.writer != nil {
-			writer, err = resource.NewSerial(cfg.Resources)
-			if err != nil {
-				return nil, nil, nil, errors.Join(err, closeAll())
-			}
-			conn.writer.SetWriterAdmission(writer)
+	}
+	records, err := m.catalog.List(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	for _, r := range records {
+		if r.State == repositories.ShardDetached {
+			continue
 		}
-		pools[shard.ID] = db.LimitedPool{Pool: conn.pool, Manager: resources}
-		stores[shard.ID] = repositories.PhysicalRepository{Reads: conn.reads, Pool: db.LimitedPool{Pool: conn.pool, Manager: resources}, Shard: shard.ID, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes}
+		if m.identities[r.ID] != "" {
+			return fail(topology.ErrPlacementProof)
+		}
+		shard, e := m.resolve(ctx, r.ID, r.Identity)
+		if e != nil {
+			return fail(e)
+		}
+		if err = add(shard, true); err != nil {
+			return fail(err)
+		}
 	}
 	d, err := routing.OpenDirectory(ctx, catalog, cfg.Sharding.Assignments, stores)
 	if err != nil {
-		return nil, nil, nil, errors.Join(err, closeAll())
+		return fail(err)
 	}
+	m.directory = d
+	m.pools = repositories.NewShardPools(pools)
 	w := cfg.Sharding.MigrationWorker
-	storage := &repositories.MigrationStorage{Catalog: repositories.MigrationCatalog{Pool: system}, Shards: pools, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes, MaxPageBytes: w.PageBytes, PageRows: w.PageRows}
-	return d, storage, closeAll, nil
+	storage := &repositories.MigrationStorage{Catalog: repositories.MigrationCatalog{Pool: system}, Shards: m.pools, MaxChangeBytes: cfg.Sharding.MaxJournalChangeBytes, MaxPageBytes: w.PageBytes, PageRows: w.PageRows}
+	return d, storage, m, m.close, nil
+}
+
+func (m *ShardManager) Detach(ctx context.Context, id, actor string) error {
+	m.mu.Lock()
+	if m.closed || id == m.cfg.Sharding.SystemID {
+		m.mu.Unlock()
+		return topology.ErrPlacementProof
+	}
+	for _, s := range m.cfg.Sharding.Shards {
+		if s.ID == id {
+			m.mu.Unlock()
+			return topology.ErrPlacementProof
+		}
+	}
+	identity := m.identities[id]
+	if identity == "" {
+		m.mu.Unlock()
+		return topology.ErrPlacementProof
+	}
+	err := m.catalog.Detach(ctx, id, identity, actor)
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.Sync(ctx)
+}
+
+func (m *ShardManager) Audit(ctx context.Context, before *repositories.ShardAuditCursor, limit int) ([]repositories.ShardAuditEntry, error) {
+	return m.catalog.Audit(ctx, before, limit)
 }

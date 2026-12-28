@@ -55,6 +55,43 @@ func run(args []string, out io.Writer) error {
 	var body []byte
 	query := url.Values{}
 	switch command {
+	case "audit":
+		limit := sub.Int("limit", 0, "page size (1-100)")
+		at := sub.Int64("at-us", 0, "previous page final timestamp")
+		id := sub.String("id", "", "previous page final event ID")
+		if err = sub.Parse(flags.Args()[1:]); err != nil {
+			return err
+		}
+		if sub.NArg() != 0 || *limit < 1 || *limit > 100 || (*at == 0) != (*id == "") {
+			return errors.New("invalid audit page")
+		}
+		query.Set("limit", fmt.Sprint(*limit))
+		if *at != 0 {
+			query.Set("at_us", fmt.Sprint(*at))
+			query.Set("id", *id)
+		}
+		path, method = "/core/sharding/audit", http.MethodGet
+	case "shards":
+		if err = sub.Parse(flags.Args()[1:]); err != nil {
+			return err
+		}
+		if sub.NArg() != 0 {
+			return errors.New("shards takes no arguments")
+		}
+		path, method = "/core/sharding/shards", http.MethodGet
+	case "register", "drain", "detach":
+		id := sub.String("id", "", "prepared shard ID")
+		if err = sub.Parse(flags.Args()[1:]); err != nil {
+			return err
+		}
+		if sub.NArg() != 0 || *id == "" {
+			return errors.New("id required")
+		}
+		body, err = json.Marshal(map[string]string{"id": *id, "action": command})
+		if err != nil {
+			return err
+		}
+		path, method = "/core/sharding/shards", http.MethodPost
 	case "pools":
 		if err = sub.Parse(flags.Args()[1:]); err != nil {
 			return err
@@ -108,7 +145,7 @@ func run(args []string, out io.Writer) error {
 		path = "/core/sharding/migrations"
 		method = http.MethodPost
 	default:
-		return errors.New("command must be placement, status, migrate or pools")
+		return errors.New("command must be audit, shards, register, drain, detach, placement, status, migrate or pools")
 	}
 	base.Path = path
 	base.RawQuery = query.Encode()

@@ -27,6 +27,11 @@ type ShardingCapability interface {
 	Placement(context.Context, Session, string, string) (topology.Map, error)
 	StartMigration(context.Context, Session, MigrationRequest) (WorkflowReceipt, error)
 	Migration(context.Context, Session, string) (topology.Migration, error)
+	ShardAudit(context.Context, Session, *repositories.ShardAuditCursor, int) ([]repositories.ShardAuditEntry, error)
+	ListShards(context.Context, Session) ([]repositories.ShardRecord, error)
+	RegisterShard(context.Context, Session, string) error
+	DrainShard(context.Context, Session, string) error
+	DetachShard(context.Context, Session, string) error
 	CoordinatorPools(context.Context, Session) ([]CoordinatorPoolStatus, error)
 }
 
@@ -112,7 +117,7 @@ func (c shardingCapability) StartMigration(ctx context.Context, s Session, reque
 	if err != nil {
 		return WorkflowReceipt{}, err
 	}
-	if request.IdempotencyKey == "" || r.migrationStorage.Shards[request.Source] == nil || r.migrationStorage.Shards[request.Target] == nil {
+	if request.IdempotencyKey == "" || r.migrationStorage.Shards.Get(request.Source) == nil || r.migrationStorage.Shards.Get(request.Target) == nil {
 		return WorkflowReceipt{}, ErrCoordinatorInvalid
 	}
 	raw, err := json.Marshal(request)
@@ -133,4 +138,67 @@ func (c shardingCapability) StartMigration(ctx context.Context, s Session, reque
 		return WorkflowReceipt{}, err
 	}
 	return client.Start(ctx, WorkflowStartRequest{OperationID: appcoord.PartitionOperation, ContractVersion: 1, IdempotencyKey: request.IdempotencyKey, Payload: payload})
+}
+
+func (c shardingCapability) ListShards(ctx context.Context, s Session) ([]repositories.ShardRecord, error) {
+	r, err := c.authorize(ctx, s, false)
+	if err != nil {
+		return nil, err
+	}
+	if r.shardManager == nil {
+		return nil, ErrUnavailable
+	}
+	return r.shardManager.List(ctx)
+}
+func (c shardingCapability) shardActor(ctx context.Context, s Session) (*Runtime, string, error) {
+	if c.runtime == nil {
+		return nil, "", ErrUnavailable
+	}
+	r, err := c.authorizeGroup(ctx, s, c.runtime.shardingAccess.Shards, access.LevelWrite)
+	if err != nil {
+		return nil, "", err
+	}
+	p, err := r.actor(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	if r.shardManager == nil {
+		return nil, "", ErrUnavailable
+	}
+	return r, p.ID, nil
+}
+func (c shardingCapability) RegisterShard(ctx context.Context, s Session, id string) error {
+	r, actor, err := c.shardActor(ctx, s)
+	if err != nil {
+		return err
+	}
+	return r.shardManager.Register(ctx, id, actor)
+}
+func (c shardingCapability) DrainShard(ctx context.Context, s Session, id string) error {
+	r, actor, err := c.shardActor(ctx, s)
+	if err != nil {
+		return err
+	}
+	return r.shardManager.Drain(ctx, id, actor)
+}
+func (c shardingCapability) DetachShard(ctx context.Context, s Session, id string) error {
+	r, actor, err := c.shardActor(ctx, s)
+	if err != nil {
+		return err
+	}
+	return r.shardManager.Detach(ctx, id, actor)
+}
+
+func (c shardingCapability) ShardAudit(ctx context.Context, s Session, before *repositories.ShardAuditCursor, limit int) ([]repositories.ShardAuditEntry, error) {
+	if c.runtime == nil {
+		return nil, ErrUnavailable
+	}
+	r, err := c.authorizeGroup(ctx, s, c.runtime.shardingAccess.Audit, access.LevelRead)
+	if err != nil {
+		return nil, err
+	}
+	if r.shardManager == nil {
+		return nil, ErrUnavailable
+	}
+	return r.shardManager.Audit(ctx, before, limit)
 }

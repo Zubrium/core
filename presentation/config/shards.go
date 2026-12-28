@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	appaccess "github.com/Zubrium/core/v3/application/access"
 	"github.com/Zubrium/core/v3/application/balancing"
@@ -23,7 +24,18 @@ type MigrationWorkerConfig struct {
 type ShardingAccess struct {
 	Monitoring, Shards, Balancing, Resources, Coordinator, Audit string
 }
+
+// ShardResolver resolves operator-approved resources without exposing credentials to callers.
+type ShardResolver interface {
+	ResolveShard(context.Context, string) (ShardConfig, error)
+}
+type DynamicShardsConfig struct {
+	Resolver     ShardResolver `json:"-"`
+	SyncInterval time.Duration
+}
+
 type ShardingConfig struct {
+	Dynamic               *DynamicShardsConfig
 	Access                ShardingAccess
 	MigrationWorker       MigrationWorkerConfig
 	MaxJournalChangeBytes int
@@ -81,6 +93,9 @@ func (cfg RuntimeConfig) validateShards() error {
 		if err := cfg.ForShard(shard).Validate(); err != nil {
 			return err
 		}
+	}
+	if d := s.Dynamic; d != nil && (d.Resolver == nil || d.SyncInterval <= 0 || (reflect.ValueOf(d.Resolver).Kind() == reflect.Pointer && reflect.ValueOf(d.Resolver).IsNil())) {
+		return errors.New("invalid dynamic shard configuration")
 	}
 	if b := s.AutoBalance; b != nil {
 		if b.Interval <= 0 || len(b.Scopes) == 0 || b.Measurements == nil ||

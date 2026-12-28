@@ -1660,3 +1660,147 @@ table "admission_locks" {
     primary_key { columns = [column.class_id] }
   }
 }
+
+table "shards" {
+  column "shard_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "identity" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "char(64)"
+    }
+  }
+  column "state" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(16)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.shard_id] }
+    check "shards_state" { expr = "state IN ('active','draining','detached')" }
+  }
+  sqlite {
+    primary_key { columns = [column.shard_id] }
+    check "shards_state" { expr = "state IN ('active','draining','detached')" }
+  }
+  mariadb {
+    primary_key { columns = [column.shard_id] }
+    check "shards_state" { expr = "state IN ('active','draining','detached')" }
+  }
+}
+
+table "shard_audit" {
+  column "event_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "char(32)"
+    }
+  }
+  column "shard_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "actor_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "action" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(16)"
+    }
+  }
+  column "at_us" {
+    null = "false"
+    postgres { type = "bigint" }
+    sqlite { type = "integer" }
+    mariadb { type = "bigint" }
+  }
+  postgres {
+    primary_key { columns = [column.event_id] }
+  }
+  sqlite {
+    primary_key { columns = [column.event_id] }
+  }
+  mariadb {
+    primary_key { columns = [column.event_id] }
+  }
+}
+
+table "shard_identity" {
+  column "singleton" {
+    null = "false"
+    postgres { type = "boolean" }
+    sqlite { type = "integer" }
+    mariadb { type = "boolean" }
+  }
+  column "shard_id" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(64)"
+    }
+  }
+  column "identity" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "char(64)"
+    }
+  }
+  postgres {
+    primary_key { columns = [column.singleton] }
+    check "shard_identity_singleton" { expr = "singleton" }
+  }
+  sqlite {
+    primary_key { columns = [column.singleton] }
+    check "shard_identity_singleton" { expr = "singleton=1" }
+  }
+  mariadb {
+    primary_key { columns = [column.singleton] }
+    check "shard_identity_singleton" { expr = "singleton=1" }
+  }
+}

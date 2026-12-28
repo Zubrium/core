@@ -34,6 +34,7 @@ import (
 type Dependencies struct {
 	Directory        *routing.Directory
 	MigrationStorage *repositories.MigrationStorage
+	ShardManager     *ShardManager
 	MigrationWorker  config.MigrationWorkerConfig
 	ShardingAccess   config.ShardingAccess
 	CloseShards      func() error
@@ -205,7 +206,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			_ = database.Close()
 		}
 	}()
-	directory, migrationStorage, closeShards, err := openShards(ctx, cfg, database, conn.reads, resources, guard)
+	directory, migrationStorage, shardManager, closeShards, err := openShards(ctx, cfg, database, conn.reads, resources, guard)
 	if err != nil {
 		return nil, "", err
 	}
@@ -322,7 +323,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	}
 	return &Dependencies{
 		Directory: directory, CloseShards: closeShards,
-		MigrationStorage: migrationStorage, MigrationWorker: migrationWorker,
+		MigrationStorage: migrationStorage, ShardManager: shardManager, MigrationWorker: migrationWorker,
 		ShardingAccess: func() config.ShardingAccess {
 			if cfg.Sharding == nil {
 				return config.ShardingAccess{}
