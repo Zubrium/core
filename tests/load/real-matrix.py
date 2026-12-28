@@ -19,6 +19,11 @@ TABLES = """access_users access_bootstrap access_credentials access_sessions acc
 files_objects files_memberships files_block_manifests files_replica_targets uploads_requests uploads_staged file_index_sets file_index_members
 data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
 coordination_tasks coordination_dependencies coordination_admission_locks coordination_shards coordination_shard_audit coordination_shard_identity coordination_placements coordination_partition_streams coordination_partition_journal coordination_partition_fences coordination_partition_migrations coordination_partition_claims core_schema_state coordination_transfer_state""".split()
+# Exact MariaDB inventory of the sealed v2.0.1 baseline.
+V2_TABLES = """access_users access_bootstrap access_credentials access_sessions access_groups access_grants
+files_objects files_memberships uploads_requests uploads_staged file_index_sets file_index_members
+data_records data_revision_seq coordination_runtime coordination_instances coordination_workflows
+coordination_tasks coordination_dependencies core_schema_state coordination_transfer_state""".split()
 IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
           "minio": "RELEASE.2025-09-07T16-13-09Z"}
 
@@ -166,9 +171,7 @@ def main():
             command([*init_command, "--destination-env", "CORE_QA_INIT", "--atlas", args.atlas,
                      "--timeout", "60s", "--confirm-new-offline"], env=init_env)
             sql = ""
-            for table in [*TABLES, "atlas_schema_revisions"]:
-                if args.compare_v2 and table in ("coordination_placements", "coordination_partition_streams", "coordination_partition_journal", "coordination_partition_fences", "coordination_partition_migrations", "coordination_partition_claims"):
-                    continue
+            for table in [*(V2_TABLES if args.compare_v2 else TABLES), "atlas_schema_revisions"]:
                 privileges = "SELECT" if table in ("core_schema_state", "coordination_transfer_state", "atlas_schema_revisions") else "SELECT, INSERT, UPDATE, DELETE"
                 sql += f" GRANT {privileges} ON {db}.{table} TO 'core_runtime'@'%';"
             docker("exec", "-i", "-e", "MYSQL_PWD=" + password, names[dbtype], "mariadb", "-uroot", data=sql)

@@ -589,25 +589,14 @@ func (f *Fixture) Execute(ctx context.Context, operation string) error {
 			return err
 		}
 		f.submitted.Add(1)
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			w, err := f.workflow.Get(ctx, receipt.WorkflowID)
-			if err != nil {
-				return err
-			}
-			if w.State == "succeeded" {
-				return nil
-			}
-			if w.State == "failed" || w.State == "cancelled" {
-				return fmt.Errorf("workflow %s", w.State)
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-ticker.C:
-			}
+		status, err := f.workflow.Wait(ctx, receipt.WorkflowID, 10*time.Millisecond)
+		if err != nil {
+			return err
 		}
+		if status.State != "succeeded" {
+			return fmt.Errorf("workflow %s", status.State)
+		}
+		return nil
 	default:
 		return errors.New("unknown operation")
 	}

@@ -199,20 +199,6 @@ func StartCoordinatorWorkflow(ctx context.Context, pool sqldb.Pool, request coor
 	if !errors.Is(err, sqldb.ErrNoRows) {
 		return coordination.Workflow{}, false, err
 	}
-	// Another writer may have inserted the same receipt while we waited.
-	workflow, err = getWorkflowByIdempotencyKey(ctx, tx, request.OwnerClassID, idempotencyKey)
-	if err == nil {
-		if !equalBytes(workflow.inputHash, request.InputHash) {
-			return coordination.Workflow{}, false, ErrCoordinatorConflict
-		}
-		if err = tx.Commit(ctx); err != nil {
-			return coordination.Workflow{}, false, err
-		}
-		return workflow.Workflow, false, nil
-	}
-	if !errors.Is(err, sqldb.ErrNoRows) {
-		return coordination.Workflow{}, false, err
-	}
 	if request.Admission.Mode == coordination.RequireExecutor {
 		var available bool
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM coordination.instances WHERE config_epoch=$1 AND lease_until>clock_timestamp() AND executor_classes LIKE $2)`, request.ConfigEpoch, "%,"+request.OwnerClassID+",%").Scan(&available); err != nil {

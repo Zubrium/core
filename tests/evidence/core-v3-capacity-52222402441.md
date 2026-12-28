@@ -1,9 +1,9 @@
 # Capacity discovery 52222402441
 
-[Run](https://github.com/Zubrium/core/actions/runs/52222402441), commit e5e912d. 
-Shared GitHub Ubuntu runners, four logical CPUs. Balanced workload, 3 resource slots, 
-12 database connections, 120 s per stage plus ramp. SLO p95 ≤ 100 ms, p99 ≤ 250 ms, 
-errors ≤ 0.1%, achieved ≥ 95% of target. Each job exited nonzero when a stage 
+[Run](https://github.com/Zubrium/core/actions/runs/52222402441), commit e5e912d.
+Shared GitHub Ubuntu runners, four logical CPUs. Balanced workload, 3 resource slots,
+12 database connections, 120 s per stage plus ramp. SLO p95 ≤ 100 ms, p99 ≤ 250 ms,
+errors ≤ 0.1%, achieved ≥ 95% of target. Each job exited nonzero when a stage
 failed. These are shared-runner observations, not physical capacity limits.
 
 | Backend | Highest passing target RPS | First failing target RPS | Actual RPS | p95 ms | p99 ms | Errors | Violations |
