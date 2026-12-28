@@ -37,13 +37,13 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	if replicas != nil && blocks == nil {
 		return uuid.Nil, objectdomain.ErrInvalid
 	}
-	var blockHasher *objectinfra.BlockHasher
+	var blockHasher *objectdomain.BlockHasher
 	if blocks != nil {
 		if !blocks.Valid() || size > int64(blocks.BlockBytes)*int64(blocks.MaxBlocks) {
 			return uuid.Nil, objectdomain.ErrInvalid
 		}
 		var err error
-		blockHasher, err = objectinfra.NewBlockHasher(blocks.BlockBytes, blocks.MaxBlocks)
+		blockHasher, err = objectdomain.NewBlockHasher(blocks.BlockBytes, blocks.MaxBlocks)
 		if err != nil {
 			return uuid.Nil, err
 		}

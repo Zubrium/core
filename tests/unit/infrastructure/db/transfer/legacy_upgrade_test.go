@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v3/domain/storage"
-	stream "github.com/Zubrium/core/v3/infrastructure/storage"
 )
 
 func newLegacyDestination(t *testing.T) OfflineEndpoint {
@@ -53,7 +52,7 @@ func TestLegacyUpgradeSQLite(t *testing.T) {
 		if m.Key != key || m.Size != int64(len(body)) || string(m.SHA256) != string(hash[:]) {
 			return storage.BlockManifest{}, errors.New("bad metadata")
 		}
-		h, e := stream.NewBlockHasher(4, 100)
+		h, e := storage.NewBlockHasher(4, 100)
 		if e != nil {
 			return storage.BlockManifest{}, e
 		}

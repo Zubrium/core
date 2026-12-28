@@ -35,7 +35,7 @@ func (s *blockReplica) ReadRange(ctx context.Context, key string, start, length 
 
 func TestBlockReaderVerifiesBeforeServingAndFailsOver(t *testing.T) {
 	data := []byte("abcdefghijk")
-	h, err := NewBlockHasher(4, 3)
+	h, err := domain.NewBlockHasher(4, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestBlockReaderVerifiesBeforeServingAndFailsOver(t *testing.T) {
 }
 
 func TestBlockReaderRejectsCorruptAndCancelledStreams(t *testing.T) {
-	h, _ := NewBlockHasher(2, 2)
+	h, _ := domain.NewBlockHasher(2, 2)
 	_, _ = h.Write([]byte("abcd"))
 	m, _ := h.Finish()
 	bad := &blockReplica{data: []byte("abcd"), brokenAt: 0, corrupt: true}

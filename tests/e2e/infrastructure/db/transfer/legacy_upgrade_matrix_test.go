@@ -21,7 +21,6 @@ import (
 	"github.com/Zubrium/core/v3/domain/storage"
 	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
-	stream "github.com/Zubrium/core/v3/infrastructure/storage"
 )
 
 func TestLegacyUpgradeMatrix(t *testing.T) {
@@ -135,7 +134,7 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 		if string(m.SHA256) != string(sum[:]) || m.Size != int64(len(body)) {
 			return storage.BlockManifest{}, fmt.Errorf("metadata mismatch")
 		}
-		h, _ := stream.NewBlockHasher(4, 100)
+		h, _ := storage.NewBlockHasher(4, 100)
 		_, err := h.Write(body)
 		if err != nil {
 			return storage.BlockManifest{}, err
