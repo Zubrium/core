@@ -66,3 +66,30 @@ func TestSQLitePersistentTimestampPortablePrecision(t *testing.T) {
 		t.Fatalf("timestamp = %s", got)
 	}
 }
+
+func BenchmarkSQLiteRewriteSQL(b *testing.B) {
+	const query = `SELECT s.id::text,c.id::text,p.id::text,p.name,p.active,p.can_manage_administrators,
+		s.created_at,s.last_seen_at,s.idle_expires_at,s.absolute_expires_at
+		FROM access.sessions s JOIN access.credentials c ON c.id=s.credential_id
+		JOIN access.users p ON p.id=c.user_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL`
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if _, _, err := rewriteSQL(query, []any{[]byte("digest")}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestSQLiteRewriteKeywordVariants(t *testing.T) {
+	for _, tc := range []struct{ query, want string }{
+		{"SELECT NoW(), CLOCK_TIMESTAMP()", "SELECT core_now(), core_now()"},
+		{"SELECT LeAsT(1,2), GrEaTeSt(1,2)", "SELECT MIN(1,2), MAX(1,2)"},
+		{"SELECT pg_notify('x','y')", "SELECT 1"},
+		{"SELECT 'now()' AS value, NoW()", "SELECT 'now()' AS value, core_now()"},
+	} {
+		got, args, err := rewriteSQL(tc.query, nil)
+		if err != nil || got != tc.want || len(args) != 0 {
+			t.Fatalf("%q: got %q %#v %v", tc.query, got, args, err)
+		}
+	}
+}

@@ -22,7 +22,13 @@ var (
 )
 
 func ProtectSQLLiterals(query string) (string, []string) {
+	// Most repository statements have no quoted literals. Preserve the
+	// original string in that case instead of copying it byte by byte.
+	if !strings.ContainsAny(query, "'\"\x60") {
+		return query, []string{}
+	}
 	var output strings.Builder
+	output.Grow(len(query))
 	literals := make([]string, 0)
 	for i := 0; i < len(query); {
 		quote := query[i]

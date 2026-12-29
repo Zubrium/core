@@ -15,6 +15,22 @@ import (
 
 type expandedArray struct{ values []any }
 
+// Dialect expressions are shared across queries.
+var (
+	sqliteArrayAggregate = regexp.MustCompile(`(?i)\barray_agg\s*\(`)
+	sqliteEmptyArray     = regexp.MustCompile(`(?i)ARRAY\s*\[\s*\]\s*::\s*(?:text|uuid)\[\]`)
+	sqliteGroupTargets   = regexp.MustCompile(`(?i)unnest\(s\.group_keys\)\s+AS\s+target\(group_key\)`)
+	sqliteTargetGroup    = regexp.MustCompile(`(?i)target\.group_key\b`)
+	sqliteLeast          = regexp.MustCompile(`(?i)\bLEAST\s*\(`)
+	sqliteGreatest       = regexp.MustCompile(`(?i)\bGREATEST\s*\(`)
+	sqliteUpdateAlias    = regexp.MustCompile(`(?i)\bUPDATE\s+([a-z_][a-z0-9_.]*)\s+([a-z_][a-z0-9_]*)\s+SET\b`)
+	sqliteClock          = regexp.MustCompile(`(?i)\bclock_timestamp\(\)|\bnow\(\)`)
+	sqliteNotify         = regexp.MustCompile(`(?i)SELECT\s+pg_notify\([^;]*\)`)
+	sqliteAdvisoryXact   = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_xact_lock\([^;]*\)`)
+	sqliteAdvisoryLock   = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_(?:try_)?lock\([^;]*\)`)
+	sqliteAdvisoryUnlock = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_unlock\([^;]*\)`)
+)
+
 func rewriteSQL(query string, args []any) (string, []any, error) {
 	if strings.TrimSpace(query) == "" {
 		return "", nil, errors.New("empty SQLite query")
@@ -48,19 +64,35 @@ func rewriteSQL(query string, args []any) (string, []any, error) {
 		parts := adapters.AllArrayPattern.FindStringSubmatch(match)
 		return parts[1] + " NOT IN (__SQLARRAY_" + parts[2] + "__)"
 	})
-	query = regexp.MustCompile(`(?i)\barray_agg\s*\(`).ReplaceAllString(query, "json_group_array(")
-	query = regexp.MustCompile(`(?i)ARRAY\s*\[\s*\]\s*::\s*(?:text|uuid)\[\]`).ReplaceAllString(query, "'[]'")
-	query = regexp.MustCompile(`(?i)unnest\(s\.group_keys\)\s+AS\s+target\(group_key\)`).ReplaceAllString(query, "json_each(s.group_keys) AS target")
-	query = regexp.MustCompile(`(?i)target\.group_key\b`).ReplaceAllString(query, "target.value")
+	// Most statements use none of these dialect constructs. Skip their
+	// regular expressions when an ASCII keyword cannot occur. For Unicode
+	// input run every expression to retain its case-folding semantics.
+	lower := strings.ToLower(query)
+	for i := 0; i < len(query); i++ {
+		if query[i] >= 128 {
+			lower = ""
+			break
+		}
+	}
+	replace := func(pattern *regexp.Regexp, keyword, replacement string) {
+		if lower == "" || strings.Contains(lower, keyword) {
+			query = pattern.ReplaceAllString(query, replacement)
+		}
+	}
+	replace(sqliteArrayAggregate, "array_agg", "json_group_array(")
+	replace(sqliteEmptyArray, "array", "'[]'")
+	replace(sqliteGroupTargets, "unnest", "json_each(s.group_keys) AS target")
+	replace(sqliteTargetGroup, "target", "target.value")
 	query = adapters.StrposPattern.ReplaceAllString(query, "instr(lower(CAST($1 AS TEXT)),lower($2))")
-	query = regexp.MustCompile(`(?i)\bLEAST\s*\(`).ReplaceAllString(query, "MIN(")
-	query = regexp.MustCompile(`(?i)\bGREATEST\s*\(`).ReplaceAllString(query, "MAX(")
-	query = regexp.MustCompile(`(?i)\bUPDATE\s+([a-z_][a-z0-9_.]*)\s+([a-z_][a-z0-9_]*)\s+SET\b`).ReplaceAllString(query, "UPDATE $1 AS $2 SET")
-	query = regexp.MustCompile(`(?i)\bclock_timestamp\(\)|\bnow\(\)`).ReplaceAllString(query, "core_now()")
-	query = regexp.MustCompile(`(?i)SELECT\s+pg_notify\([^;]*\)`).ReplaceAllString(query, "SELECT 1")
-	query = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_xact_lock\([^;]*\)`).ReplaceAllString(query, "SELECT 1")
-	query = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_(?:try_)?lock\([^;]*\)`).ReplaceAllString(query, "SELECT 1")
-	query = regexp.MustCompile(`(?is)SELECT\s+pg_advisory_unlock\([^;]*\)`).ReplaceAllString(query, "SELECT 1")
+	replace(sqliteLeast, "least", "MIN(")
+	replace(sqliteGreatest, "greatest", "MAX(")
+	replace(sqliteUpdateAlias, "update", "UPDATE $1 AS $2 SET")
+	replace(sqliteClock, "now", "core_now()")
+	replace(sqliteClock, "clock_timestamp", "core_now()")
+	replace(sqliteNotify, "pg_notify", "SELECT 1")
+	replace(sqliteAdvisoryXact, "pg_advisory_", "SELECT 1")
+	replace(sqliteAdvisoryLock, "pg_advisory_", "SELECT 1")
+	replace(sqliteAdvisoryUnlock, "pg_advisory_", "SELECT 1")
 	query = adapters.SchemaPattern.ReplaceAllString(query, "${1}_")
 	query = adapters.CastPattern.ReplaceAllString(query, "")
 	query = adapters.LockPattern.ReplaceAllString(query, "")
