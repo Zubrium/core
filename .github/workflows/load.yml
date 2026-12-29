@@ -99,7 +99,14 @@ jobs:
           FAULTS: ${{ github.event_name != 'workflow_dispatch' || inputs.faults }}
         run: |
           set -eu
-          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --workload "$WORKLOAD"
+          case "$BACKEND" in
+            postgres-*) slots=8; connections=16 ;;
+            sqlite-s3mock) slots=4; connections=12 ;;
+            sqlite-fs) slots=3; connections=12 ;;
+            *) exit 1 ;;
+          esac
+          set -- python3 tests/load/run.py --profile "$PROFILE" --backend "$BACKEND" --jmeter "$JMETER" --workload "$WORKLOAD" \
+            --resource-slots "$slots" --db-connections "$connections"
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           if [ "$FAULTS" = true ]; then set -- "$@" --faults; fi
           if [ "$PROFILE" = soak ]; then set -- "$@" --max-requests 10000000; fi

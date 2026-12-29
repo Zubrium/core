@@ -63,9 +63,17 @@ Separate 15-minute SQLite MinIO runs at 50 RPS passed with
 [4 slots](https://github.com/Zubrium/core/actions/runs/52472132640)
 (p95 13 ms, p99 15 ms) and
 [5 slots](https://github.com/Zubrium/core/actions/runs/52472136755)
-(p95 14 ms, p99 15 ms). Both recorded zero errors. The targeted
-two-hour repeat with four slots is pending. The CI resource setting for
-SQLite MinIO is now explicitly four slots.
+(p95 14 ms, p99 15 ms). Both recorded zero errors. The
+[targeted two-hour repeat](https://github.com/Zubrium/core/actions/runs/52475059062)
+with four slots passed at 40.000 RPS, p95 8 ms, p99 11 ms, 287976
+samples and zero errors. The CI resource setting for SQLite MinIO is now
+explicitly four slots.
+
+A separate [smoke run](https://github.com/Zubrium/core/actions/runs/52475114219)
+failed one of four backends after 18 PostgreSQL FS admission timeouts at
+three slots. Restart and PostgreSQL outage replay passed. The smoke workflow
+now uses the server profile's explicit eight-slot budget. The underlying
+stall was not established by the available diagnostics.
 
 Shared runners do not establish independent physical failure domains or
 dedicated-host capacity.
