@@ -2,7 +2,10 @@
 
 ## Current release decision
 
-**Open.** Runtime changes after 1c2b3c6 invalidate a blanket release claim.
+**Open.** See [current checks](../tests/evidence/core-v3-c3fc066.md).
+The paired PostgreSQL/FS comparison and one SQLite/FS peak run failed.
+Physical placement and dedicated capacity remain unverified. No Core RC has
+been issued.
 
 ## Current runtime checks
 
