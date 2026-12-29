@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zubrium/core/v3/application/balancing"
 	"github.com/Zubrium/core/v3/application/routing"
 )
 
@@ -125,4 +126,31 @@ func BenchmarkAttemptRecorderParallel(b *testing.B) {
 			r.ObserveAttempt(a)
 		}
 	})
+}
+
+func TestProjectActivityRequiresExactPartitionAttribution(t *testing.T) {
+	r, _ := NewAttemptRecorder(time.Second, 4, 10)
+	now := time.Unix(100, 0)
+	r.now = func() time.Time { return now }
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	a := routing.Attempt{Module: "m", Namespace: "n", Shard: "s", Generation: 2, Partition: 3, PartitionKnown: true, Elapsed: 250 * time.Millisecond}
+	r.ObserveAttempt(a)
+	r.ObserveAttempt(a)
+	now = time.Unix(101, 0)
+	projection, err := r.ProjectActivity(time.Unix(100, 0), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := Partition{Module: "m", Namespace: "n", Shard: "s", ID: 3, Generation: 2}
+	if projection.Partitions[key][balancing.Requests] != 2 || projection.Shards["s"][balancing.Latency] != .5 || ActivityMetrics == balancing.AllMetrics {
+		t.Fatal(projection)
+	}
+	a.PartitionKnown = false
+	r.ObserveAttempt(a)
+	now = time.Unix(102, 0)
+	if _, err = r.ProjectActivity(time.Unix(101, 0), now); !errors.Is(err, ErrIncomplete) {
+		t.Fatal("unattributed call accepted")
+	}
 }
