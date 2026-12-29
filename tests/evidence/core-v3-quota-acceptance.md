@@ -72,8 +72,9 @@ explicitly four slots.
 A separate [smoke run](https://github.com/Zubrium/core/actions/runs/52475114219)
 failed one of four backends after 18 PostgreSQL FS admission timeouts at
 three slots. Restart and PostgreSQL outage replay passed. The smoke workflow
-now uses the server profile's explicit eight-slot budget. The underlying
-stall was not established by the available diagnostics.
+now uses the server profile's explicit eight-slot budget. The
+[updated smoke matrix](https://github.com/Zubrium/core/actions/runs/52494761015)
+passed 4/4. The underlying stall was not established by the available diagnostics.
 
 Shared runners do not establish independent physical failure domains or
 dedicated-host capacity.
