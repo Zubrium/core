@@ -15,3 +15,13 @@ Local checks passed `go test ./...`, `go vet ./...`, `go build ./...`,
 `GOFLAGS=-race python3 tests/run.py e2e`. The real filesystem scenario uses
 temporary directories. The distinct-device case uses an injected device
 lookup. This is not a physical MultiDisk, MultiNode or MultiZone proof.
+
+## CI
+
+Commit 15eea58 passed [Go](https://github.com/Zubrium/core/actions/runs/52500870060),
+[Atlas](https://github.com/Zubrium/core/actions/runs/52500870034),
+[storage](https://github.com/Zubrium/core/actions/runs/52500869885) 6/6,
+[load smoke](https://github.com/Zubrium/core/actions/runs/52500869843) 4/4,
+[integration](https://github.com/Zubrium/core/actions/runs/52500869762) and
+[documentation](https://github.com/Zubrium/core/actions/runs/52500869866).
+The real-S3 integration job was skipped.
