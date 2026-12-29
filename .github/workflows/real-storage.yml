@@ -17,6 +17,10 @@ on:
         type: choice
         default: smoke
         options: [smoke, recovery, capacity, release-peak, release-endurance]
+      workload:
+        type: choice
+        default: balanced
+        options: [balanced, read-heavy, write-heavy, cdn]
       storage_timing:
         description: Measure runtime pools, object writes and SQLite service time
         type: boolean
@@ -64,6 +68,7 @@ jobs:
         env:
           BACKEND: ${{ matrix.backend }}
           PROFILE: ${{ inputs.profile || 'smoke' }}
+          WORKLOAD: ${{ inputs.workload || 'balanced' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
           TARGETS: ${{ inputs.targets || '{}' }}
           RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[3,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
@@ -71,6 +76,7 @@ jobs:
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
           case "$PROFILE" in smoke|recovery|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
+          case "$WORKLOAD" in balanced|read-heavy|write-heavy|cdn) ;; *) exit 1 ;; esac
           limits=$(python3 -c 'import json,os; a,b=json.loads(os.environ["RESOURCES"])[os.environ["BACKEND"]]; assert type(a) is int and type(b) is int and 3<=a<b<=256; print(a,b)')
           set -- $limits
           slots=$1
@@ -78,7 +84,7 @@ jobs:
           set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
-            --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections"
+            --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections" --workload "$WORKLOAD"
           if [ "$STORAGE_TIMING" = true ]; then
             set -- "$@" --storage-timing
           fi
