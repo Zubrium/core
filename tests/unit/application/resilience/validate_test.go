@@ -131,3 +131,46 @@ func TestResourceGuardIsolatesPlacementFailure(t *testing.T) {
 		t.Fatalf("removed resource: %v", err)
 	}
 }
+
+func TestPhysicalPlacementRejectsContradictoryFailureDomains(t *testing.T) {
+	now := time.Now()
+	resource := []topology.Resource{{Kind: "database", ID: "system", Identity: "db-config"}}
+	for name, copies := range map[string][]topology.Copy{
+		"one node in two zones": {
+			{Disk: "a", Node: "n1", Zone: "z1", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "n1", Zone: "z2", Durable: true, Synchronous: true},
+			{Disk: "c", Node: "n2", Zone: "z1", Durable: true, Synchronous: true},
+		},
+		"conflicting disk": {
+			{Disk: "a", Node: "n1", Zone: "z1", Durable: true, Synchronous: true},
+			{Disk: "a", Node: "n1", Zone: "z2", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "n2", Zone: "z1", Durable: true, Synchronous: true},
+		},
+		"missing zone": {
+			{Disk: "a", Node: "n1", Zone: "z1", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "n2", Zone: "z2", Durable: true, Synchronous: true},
+			{Disk: "c", Node: "n3", Durable: true, Synchronous: true},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := &proofAdapter{until: now.Add(time.Hour), fenced: true, copies: copies}
+			if _, err := Validate(t.Context(), topology.MultiZone, resource, a, now); !errors.Is(err, topology.ErrPlacementProof) {
+				t.Fatalf("contradictory proof accepted: %v", err)
+			}
+		})
+	}
+}
+
+func TestPhysicalPlacementHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	now := time.Now()
+	a := &proofAdapter{until: now.Add(time.Hour), fenced: true, copies: []topology.Copy{
+		{Disk: "a", Node: "n", Durable: true, Synchronous: true},
+		{Disk: "b", Node: "n", Durable: true, Synchronous: true},
+	}}
+	_, err := Validate(ctx, topology.MultiDisk, []topology.Resource{{Kind: "database", ID: "system", Identity: "db-config"}}, a, now)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled validation: %v", err)
+	}
+}

@@ -13,6 +13,9 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 	if ctx == nil || now.IsZero() || len(resources) == 0 {
 		return time.Time{}, topology.ErrPlacementProof
 	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
 	switch profile {
 	case topology.Standalone:
 		if verifier != nil {
@@ -29,16 +32,40 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 	seen := map[topology.Resource]bool{}
 	var validUntil time.Time
 	for _, resource := range resources {
+		if err := ctx.Err(); err != nil {
+			return time.Time{}, err
+		}
 		if resource.Kind == "" || resource.ID == "" || resource.Identity == "" || seen[resource] {
 			return time.Time{}, topology.ErrPlacementProof
 		}
 		seen[resource] = true
 		proof, err := verifier.VerifyPlacement(ctx, resource)
+		if ctx.Err() != nil {
+			return time.Time{}, ctx.Err()
+		}
 		if err != nil || proof.Resource != resource || proof.Generation == 0 || !proof.WriteFenced || !proof.ValidUntil.After(now) {
 			return time.Time{}, topology.ErrPlacementProof
 		}
 		disks, nodes, zones := map[[2]string]bool{}, map[string]bool{}, map[string]bool{}
+		copies := make(map[[2]string]topology.Copy)
+		nodeZones := make(map[string]string)
 		for _, copy := range proof.Copies {
+			if copy.Node != "" && copy.Zone != "" {
+				if zone, ok := nodeZones[copy.Node]; ok && zone != copy.Zone {
+					return time.Time{}, topology.ErrPlacementProof
+				}
+				nodeZones[copy.Node] = copy.Zone
+			}
+			if copy.Node != "" && copy.Disk != "" {
+				key := [2]string{copy.Node, copy.Disk}
+				if previous, ok := copies[key]; ok && previous != copy {
+					return time.Time{}, topology.ErrPlacementProof
+				}
+				copies[key] = copy
+			}
+			if profile == topology.MultiZone && copy.Durable && copy.Synchronous && copy.Zone == "" {
+				return time.Time{}, topology.ErrPlacementProof
+			}
 			if !copy.Durable || !copy.Synchronous || copy.Disk == "" || copy.Node == "" {
 				continue
 			}
