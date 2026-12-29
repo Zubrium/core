@@ -97,3 +97,23 @@ unproven. A [targeted repeat](https://github.com/Zubrium/core/actions/runs/52436
 and the full comparison passed. The new report includes resource admission
 counters collected after the measured interval. These counters include
 fixture warmup. A successful repeat does not erase the prior failure.
+
+## Two-hour endurance on 96d2872
+
+The [endurance matrix](https://github.com/Zubrium/core/actions/runs/52434183178)
+passed 6/6 at 80% of the peak targets. All stages recorded zero request and
+runtime errors, no SLO violations, and a cleanup record. The actual elapsed
+load interval was approximately 7,199 seconds per backend.
+
+| Backend | Target RPS | Actual RPS | Samples | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|
+| PostgreSQL FS | 200 | 199.999 | 1439840 | 9 | 16 |
+| PostgreSQL MinIO | 200 | 199.995 | 1439799 | 10 | 20 |
+| MariaDB FS | 60 | 60.000 | 431945 | 28 | 34 |
+| MariaDB MinIO | 60 | 59.995 | 431922 | 25 | 31 |
+| SQLite FS | 20 | 20.000 | 143988 | 9 | 10 |
+| SQLite MinIO | 40 | 40.000 | 287964 | 15 | 17 |
+
+The runtime was unchanged by later documentation and comparison-report
+commits. This shared-runner result establishes the tested offered rates,
+not a maximum on dedicated hardware or physical failure-zone isolation.
