@@ -4,7 +4,14 @@
 
 **Open.** Runtime changes after 1c2b3c6 invalidate a blanket release claim.
 
-## Current candidate checks
+## Current runtime checks
+
+Runtime `71fc528`, followed by test-only correction `c371bbc`.
+[Distributed quota evidence](../tests/evidence/core-v3-quota-acceptance.md)
+records the commands, server tests and release load results. Physical
+placement and dedicated capacity remain open. No Core RC has been issued.
+
+## Earlier candidate checks
 
 The following GitHub-hosted checks ran against
 `96d2872ee5849ab6ee6b619cd6c78c87b5b44925`.
@@ -153,7 +160,7 @@ The targeted SQLite suite covers three lost acknowledgement points in both
 directions, concurrent allocation, conservation, catalog outage, delayed
 reclaim and invalid configuration. PostgreSQL and MariaDB run the shared
 lost acknowledgement scenarios in the Atlas CI job. Server results and
-fresh release load evidence are pending for this revision.
+release load evidence are recorded in the linked quota acceptance report.
 
 ## Open release gates
 
