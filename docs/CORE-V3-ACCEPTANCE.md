@@ -3,6 +3,29 @@
 ## Current release decision
 
 **Open.** Runtime changes after 1c2b3c6 invalidate a blanket release claim.
+
+## Current candidate checks
+
+The following GitHub-hosted checks ran against
+`d12162cd97b315a1da77d9167db9978e6cdbe630`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Go | PASS | [Go](https://github.com/Zubrium/core/actions/runs/52422943020) |
+| Server integration | PASS | [Integration](https://github.com/Zubrium/core/actions/runs/52422942983) |
+| Atlas dialects | PASS | [Atlas](https://github.com/Zubrium/core/actions/runs/52422943054) |
+| Real storage smoke | 6/6 | [Storage](https://github.com/Zubrium/core/actions/runs/52422942980) |
+| Offline transfer | PASS | [Transfer](https://github.com/Zubrium/core/actions/runs/52422942965) |
+| Documentation | PASS | [Documentation](https://github.com/Zubrium/core/actions/runs/52422943030) |
+
+Local checks also passed `python3 tests/run.py lint`,
+`GOFLAGS=-race python3 tests/run.py unit`, `python3 tests/run.py e2e`,
+`go test ./...`, `go vet ./...` and `go build ./...`. The Linux process
+sampler was cross-compiled locally. Its live test runs on Linux CI.
+The process sampler supplies raw counters, not partition attribution or a
+complete physical measurement source. Signed placement verification uses a
+test authority in automated tests. Neither establishes physical zone isolation.
+Release load, comparison and deployment-specific acceptance remain separate.
 The [b8d758e comparison](../tests/evidence/core-v3-comparison-52275982049.md)
 failed on three of six backends. [Peak](https://github.com/Zubrium/core/actions/runs/52275957517)
 and [recovery](https://github.com/Zubrium/core/actions/runs/52275970140)
