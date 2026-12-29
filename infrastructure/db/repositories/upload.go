@@ -177,7 +177,7 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 		VALUES($1,$2,$3::jsonb,$4,$5,1,'pending')`, objectID, objectKey, string(metadataJSON), contentType, size); err != nil {
 		return uuid.Nil, err
 	}
-	for _, target := range replicas.TargetIDs() {
+	for _, target := range replicas.TargetIDsFor(objectKey.String()) {
 		if _, err := tx.Exec(ctx, `INSERT INTO files.replica_targets(object_id,target_id,confirmed,generation) VALUES($1,$2,false,1)`, objectID, target); err != nil {
 			return uuid.Nil, err
 		}
@@ -230,7 +230,7 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	if expectedDigest != nil && !bytes.Equal(bodyHash.Sum(nil), expectedDigest) {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if replicas != nil {
-			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDs())
+			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDsFor(objectKey.String()))
 		} else {
 			_ = store.Delete(cleanupCtx, objectKey.String())
 		}
@@ -254,7 +254,7 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 		_ = finalTx.Rollback(context.Background())
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if replicas != nil {
-			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDs())
+			_ = replicas.DeleteReplicas(cleanupCtx, objectKey.String(), replicas.TargetIDsFor(objectKey.String()))
 		} else {
 			_ = store.Delete(cleanupCtx, objectKey.String())
 		}

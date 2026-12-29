@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -347,6 +348,73 @@ func TestReplicatedFileUploadReadAndDeletionRecovery(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		if _, err := os.Stat(filepath.Join(root, name, obj.Key)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("target %s remains: %v", name, err)
+		}
+	}
+}
+
+func TestSQLiteShardedUploadPersistsExactPlacement(t *testing.T) {
+	db, ctx := openTestPool(t)
+	pool := db.RelationalPool()
+	user := uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO access.users(id,name,active,can_manage_administrators) VALUES($1,'Operator',true,false)`, []any{user}},
+		{`INSERT INTO access.groups(group_key,active) VALUES('admin',true)`, nil},
+		{`INSERT INTO access.grants(user_id,group_key,access_level) VALUES($1,'admin',2)`, []any{user}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	var targets []blockstore.ReplicaTarget
+	for _, name := range []string{"a", "b", "c"} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := localfs.NewFS(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fs.Close()
+		targets = append(targets, blockstore.ReplicaTarget{ID: name, FailureDomain: name, Store: fs})
+	}
+	writer, err := blockstore.NewShardedReplicaWriter(targets, blockstore.ReplicaPolicy{Copies: 2, Minimum: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	creator := repositories.Creator{Pool: pool, Store: targets[0].Store, Replicas: writer, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
+	actor := access.Principal{ID: user.String(), Active: true}
+	for range 8 {
+		id, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		obj, err := (repositories.Objects{Pool: pool}).Find(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := writer.TargetIDsFor(obj.Key)
+		sort.Strings(plan)
+		if len(obj.ReplicaIDs) != len(plan) {
+			t.Fatalf("placement %v, plan %v", obj.ReplicaIDs, plan)
+		}
+		for i := range plan {
+			if obj.ReplicaIDs[i] != plan[i] {
+				t.Fatalf("placement %v, plan %v", obj.ReplicaIDs, plan)
+			}
+		}
+		r, err := writer.ReadReplicated(ctx, obj.Key, *obj.BlockManifest, obj.ReplicaIDs, 0, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(r)
+		_ = r.Close()
+		if err != nil || string(body) != "abcdefgh" {
+			t.Fatalf("read %q: %v", body, err)
 		}
 	}
 }

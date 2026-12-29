@@ -1,12 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 
 	domain "github.com/Zubrium/core/v3/domain/storage"
 )
@@ -31,6 +33,7 @@ type ReplicaWriter struct {
 	targets []ReplicaTarget
 	policy  ReplicaPolicy
 	report  func(context.Context, string, string, error)
+	sharded bool
 }
 
 func NewReplicaWriter(targets []ReplicaTarget, policy ReplicaPolicy) (*ReplicaWriter, error) {
@@ -45,6 +48,17 @@ func NewReplicaWriter(targets []ReplicaTarget, policy ReplicaPolicy) (*ReplicaWr
 		ids[t.ID], domains[t.FailureDomain] = true, true
 	}
 	return &ReplicaWriter{targets: append([]ReplicaTarget(nil), targets...), policy: policy}, nil
+}
+
+// NewShardedReplicaWriter distributes new immutable objects by rendezvous
+// hashing. The selected target IDs must be persisted with each object.
+func NewShardedReplicaWriter(targets []ReplicaTarget, policy ReplicaPolicy) (*ReplicaWriter, error) {
+	writer, err := NewReplicaWriter(targets, policy)
+	if err != nil {
+		return nil, err
+	}
+	writer.sharded = true
+	return writer, nil
 }
 
 // Write streams to the configured independent targets with bounded buffers.
@@ -67,7 +81,7 @@ func (w *ReplicaWriter) Write(ctx context.Context, key string, body io.Reader, s
 		failed bool
 	}
 	pipes := make([]pipe, 0, w.policy.Copies)
-	for _, target := range w.targets[:w.policy.Copies] {
+	for _, target := range w.targetsForNewObject(key) {
 		r, p := io.Pipe()
 		item := pipe{r: r, w: p, done: make(chan error, 1), target: target}
 		pipes = append(pipes, item)
@@ -182,14 +196,42 @@ func equalDigest(a, b []byte) bool {
 	return diff == 0
 }
 
-// TargetIDs returns the immutable placement plan in preference order.
-func (w *ReplicaWriter) TargetIDs() []string {
+// targetsForNewObject returns the exact placement plan for a new object.
+// Existing objects always use their persisted target IDs for reads and repair.
+func (w *ReplicaWriter) targetsForNewObject(key string) []ReplicaTarget {
 	if w == nil {
 		return nil
 	}
-	ids := make([]string, 0, w.policy.Copies)
-	for _, t := range w.targets[:w.policy.Copies] {
-		ids = append(ids, t.ID)
+	if !w.sharded {
+		return w.targets[:w.policy.Copies]
+	}
+	type scored struct {
+		target ReplicaTarget
+		score  [32]byte
+	}
+	ranked := make([]scored, 0, len(w.targets))
+	for _, target := range w.targets {
+		ranked = append(ranked, scored{target, sha256.Sum256([]byte(key + "\x00" + target.ID))})
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		if cmp := bytes.Compare(ranked[i].score[:], ranked[j].score[:]); cmp != 0 {
+			return cmp > 0
+		}
+		return ranked[i].target.ID < ranked[j].target.ID
+	})
+	out := make([]ReplicaTarget, w.policy.Copies)
+	for i := range out {
+		out[i] = ranked[i].target
+	}
+	return out
+}
+
+// TargetIDsFor returns the immutable placement plan for the supplied object key.
+func (w *ReplicaWriter) TargetIDsFor(key string) []string {
+	targets := w.targetsForNewObject(key)
+	ids := make([]string, 0, len(targets))
+	for _, target := range targets {
+		ids = append(ids, target.ID)
 	}
 	return ids
 }

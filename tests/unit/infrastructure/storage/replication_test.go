@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -146,5 +148,38 @@ func TestReplicaAcknowledgementRequiresCurrentProof(t *testing.T) {
 		if !errors.Is(err, errPlacementLost) || len(ids) != 0 {
 			t.Errorf("checks=%d invalid repair acknowledgement: %v %v", n, ids, err)
 		}
+	}
+}
+
+func TestShardedReplicaPlacementIsStableAndDistributed(t *testing.T) {
+	targets := []ReplicaTarget{
+		{"a", "node-a", &memoryReplica{}}, {"b", "node-b", &memoryReplica{}},
+		{"c", "node-c", &memoryReplica{}}, {"d", "node-d", &memoryReplica{}},
+	}
+	w, err := NewShardedReplicaWriter(targets, ReplicaPolicy{Copies: 2, Minimum: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for i := 0; i < 1000; i++ {
+		key := fmt.Sprintf("%08d", i)
+		plan := w.TargetIDsFor(key)
+		if len(plan) != 2 || plan[0] == plan[1] || !reflect.DeepEqual(plan, w.TargetIDsFor(key)) {
+			t.Fatalf("unstable plan: %v", plan)
+		}
+		for _, id := range plan {
+			counts[id]++
+		}
+	}
+	for _, target := range targets {
+		if counts[target.ID] < 400 || counts[target.ID] > 600 {
+			t.Fatalf("unbalanced distribution: %v", counts)
+		}
+	}
+	key := "00000000-0000-0000-0000-000000000001"
+	data := []byte("immutable")
+	confirmed, err := w.Write(context.Background(), key, bytes.NewReader(data), int64(len(data)), "text/plain")
+	if err != nil || !reflect.DeepEqual(confirmed, w.TargetIDsFor(key)) {
+		t.Fatalf("write: %v %v", confirmed, err)
 	}
 }

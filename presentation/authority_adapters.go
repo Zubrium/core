@@ -24,5 +24,6 @@ func NewBalanceMeasurements(cfg BalanceMeasurementConfig) (*BalanceMeasurements,
 // placement and minimum acknowledgement policy before accepting writes.
 type FileBlockConfig = config.FileBlockConfig
 type FileReplicationConfig = config.FileReplicationConfig
+type FileShardingConfig = config.FileShardingConfig
 type FileReplicaTarget = config.FileReplicaTarget
 type FileRepairWorkerConfig = config.FileRepairWorkerConfig

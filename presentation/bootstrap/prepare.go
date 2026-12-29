@@ -159,7 +159,12 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			}
 			targets = append(targets, objectinfra.ReplicaTarget{ID: target.ID, FailureDomain: target.FailureDomain, Store: objectinfra.GuardedStore{Store: st, Guard: guard.ForResource(placementResources[1])}})
 		}
-		replicas, err = objectinfra.NewReplicaWriter(targets, objectinfra.ReplicaPolicy{Copies: cfg.FileReplication.Copies, Minimum: cfg.FileReplication.Minimum})
+		policy := objectinfra.ReplicaPolicy{Copies: cfg.FileReplication.Copies, Minimum: cfg.FileReplication.Minimum}
+		if cfg.FileReplication.Sharding != nil {
+			replicas, err = objectinfra.NewShardedReplicaWriter(targets, policy)
+		} else {
+			replicas, err = objectinfra.NewReplicaWriter(targets, policy)
+		}
 		if err != nil {
 			return nil, "", fmt.Errorf("configure file replicas: %w", err)
 		}

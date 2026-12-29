@@ -56,3 +56,17 @@ the stream on a failed check. `DrainActive` allows an already opened stream
 to finish until `MaxLifetime`. Both modes reject new reads after deletion
 or authorization revocation. The lifetime also bounds stalled reads.
 The current policy applies to all files in the Runtime.
+
+## File sharding
+
+File replication can explicitly opt into hash placement with
+`FileReplicationConfig.Sharding = &FileShardingConfig{Strategy: "hash"}`.
+Rendezvous hashing selects the configured number of distinct targets per new
+object. The selected IDs are recorded before writing bytes and remain the
+authoritative read, repair and deletion destinations. Changing the inventory
+affects new objects only. Retain old target IDs and locations until their
+objects have been removed or explicitly relocated. Failure-domain and minimum
+acknowledgement checks still apply to every selected copy.
+
+Omitting the optional sharding configuration retains fixed target ordering.
+The host must explicitly choose its placement policy in its own configuration.

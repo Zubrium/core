@@ -71,11 +71,15 @@ type FileRepairWorkerConfig struct {
 	LeaseDuration, TaskTimeout, PollInterval, ReportTimeout, RetryAfter time.Duration
 }
 
+// FileShardingConfig explicitly opts new objects into deterministic placement.
+type FileShardingConfig struct{ Strategy string }
+
 type FileReplicationConfig struct {
-	Worker  FileRepairWorkerConfig
-	Targets []FileReplicaTarget
-	Copies  int
-	Minimum int
+	Sharding *FileShardingConfig
+	Worker   FileRepairWorkerConfig
+	Targets  []FileReplicaTarget
+	Copies   int
+	Minimum  int
 }
 type FileReplicaTarget struct {
 	ID            string
@@ -208,6 +212,9 @@ func (cfg RuntimeConfig) validate(requireObserver bool) error {
 		r := cfg.FileReplication
 		if cfg.ResilienceProfile != Standalone && r.Minimum < 2 {
 			return errors.New("resilient file replication requires at least two verified copies")
+		}
+		if r.Sharding != nil && r.Sharding.Strategy != "hash" {
+			return errors.New("invalid file sharding strategy")
 		}
 		w := r.Worker
 		if w.Concurrency < 1 || w.Concurrency > 256 || w.ScanBatchSize < 1 || w.ScanBatchSize > 10000 || w.LeaseDuration < 3*time.Second || w.TaskTimeout <= 0 || w.PollInterval <= 0 || w.ReportTimeout <= 0 || w.RetryAfter <= 0 {
