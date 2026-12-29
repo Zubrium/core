@@ -184,6 +184,8 @@ release load evidence are recorded in the linked quota acceptance report.
 - **CDN.** Stage 7 is gated on an independently accepted immutable Core RC.
   CDN `dev_v2` has not been migrated or accepted against this candidate.
   Admin, product E2E and stable release remain open.
+  A [read-only API preflight](../tests/evidence/core-v3-cdn-api-preflight.md)
+  identifies integration areas. It does not replace RC compilation or acceptance.
 
 ## Required infrastructure for the remaining gates
 
