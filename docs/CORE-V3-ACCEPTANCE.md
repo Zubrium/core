@@ -122,4 +122,8 @@ skipped because disposable services were not configured on the host.
   collection of all eight metrics or multi-node operation.
 - Dedicated-host capacity and independent physical failure-zone tests have not
   been completed. Shared GitHub runners do not establish those guarantees.
+- Placement validation now rejects contradictory node/zone and disk evidence.
+  The signed verifier passed race tests for challenge replay, invalid
+  signatures, generation rollback, expiry, resource limits and concurrency.
+  These tests use a test signer and do not establish physical independence.
 - CDN v3 integration and its browser and product scenarios remain open.
