@@ -7,25 +7,34 @@
 ## Current candidate checks
 
 The following GitHub-hosted checks ran against
-`d12162cd97b315a1da77d9167db9978e6cdbe630`.
+`96d2872ee5849ab6ee6b619cd6c78c87b5b44925`.
 
 | Check | Result | Evidence |
 |---|---|---|
-| Go | PASS | [Go](https://github.com/Zubrium/core/actions/runs/52422943020) |
-| Server integration | PASS | [Integration](https://github.com/Zubrium/core/actions/runs/52422942983) |
-| Atlas dialects | PASS | [Atlas](https://github.com/Zubrium/core/actions/runs/52422943054) |
-| Real storage smoke | 6/6 | [Storage](https://github.com/Zubrium/core/actions/runs/52422942980) |
-| Offline transfer | PASS | [Transfer](https://github.com/Zubrium/core/actions/runs/52422942965) |
-| Documentation | PASS | [Documentation](https://github.com/Zubrium/core/actions/runs/52422943030) |
+| Go | PASS | [Go](https://github.com/Zubrium/core/actions/runs/52431214022) |
+| Server integration | PASS | [Integration](https://github.com/Zubrium/core/actions/runs/52431213949) |
+| Atlas dialects | PASS | [Atlas](https://github.com/Zubrium/core/actions/runs/52431213971) |
+| Real storage smoke | 6/6 | [Storage](https://github.com/Zubrium/core/actions/runs/52431213934) |
+| Offline transfer | PASS | [Transfer](https://github.com/Zubrium/core/actions/runs/52431213948) |
+| Documentation | PASS | [Documentation](https://github.com/Zubrium/core/actions/runs/52431214101) |
+| Load smoke | PASS | [Load](https://github.com/Zubrium/core/actions/runs/52431214109) |
+| 15-minute peak | 6/6 | [Peak](https://github.com/Zubrium/core/actions/runs/52431254183) |
+| Paired v2 comparison | In progress | [Comparison](https://github.com/Zubrium/core/actions/runs/52434179781) |
+| Two-hour endurance | In progress | [Endurance](https://github.com/Zubrium/core/actions/runs/52434183178) |
 
 Local checks also passed `python3 tests/run.py lint`,
 `GOFLAGS=-race python3 tests/run.py unit`, `python3 tests/run.py e2e`,
-`go test ./...`, `go vet ./...` and `go build ./...`. The Linux process
-sampler was cross-compiled locally. Its live test runs on Linux CI.
-The process sampler supplies raw counters, not partition attribution or a
-complete physical measurement source. Signed placement verification uses a
-test authority in automated tests. Neither establishes physical zone isolation.
-Release load, comparison and deployment-specific acceptance remain separate.
+`go test ./...`, `go vet ./...` and `go build ./...`.
+The Linux process sampler is tested on Linux CI. It supplies raw counters,
+not partition attribution or a complete physical measurement source.
+Signed placement verification uses a test authority in automated tests.
+Neither establishes physical zone isolation. Release load, comparison and
+deployment-specific acceptance remain separate.
+
+The [SQL diagnosis](../tests/evidence/core-v3-sql-diagnostics.md) records
+the failed comparisons, CPU profiles and subsequent optimizations.
+The [peak measurements](../tests/evidence/core-v3-sql-diagnostics.md#peak-on-96d2872)
+are lower bounds on shared runners. They do not establish maximum capacity.
 The [b8d758e comparison](../tests/evidence/core-v3-comparison-52275982049.md)
 failed on three of six backends. [Peak](https://github.com/Zubrium/core/actions/runs/52275957517)
 and [recovery](https://github.com/Zubrium/core/actions/runs/52275970140)
