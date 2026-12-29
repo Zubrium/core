@@ -36,23 +36,33 @@ type Attempt struct {
 // OperationObserver must be concurrency-safe and return promptly.
 type OperationObserver interface{ ObserveAttempt(Attempt) }
 
-func (s *Snapshot) observe(shard string, part uint32, known bool) func() {
-	if s.observer == nil {
-		return func() {}
-	}
-	start := time.Now()
-	return func() {
-		s.observer.ObserveAttempt(Attempt{Module: s.module, Namespace: s.namespace, Shard: shard, Partition: part, PartitionKnown: known, Generation: s.generation, Elapsed: time.Since(start)})
+type attemptTimer struct {
+	observer OperationObserver
+	attempt  Attempt
+	start    time.Time
+}
+
+func (t attemptTimer) finish() {
+	if t.observer != nil {
+		t.attempt.Elapsed = time.Since(t.start)
+		t.observer.ObserveAttempt(t.attempt)
 	}
 }
 
-func (s *Snapshot) observeKey(module string, key data.Key) func() {
+func (s *Snapshot) observe(shard string, part uint32, known bool) attemptTimer {
 	if s.observer == nil {
-		return func() {}
+		return attemptTimer{}
+	}
+	return attemptTimer{observer: s.observer, start: time.Now(), attempt: Attempt{Module: s.module, Namespace: s.namespace, Shard: shard, Partition: part, PartitionKnown: known, Generation: s.generation}}
+}
+
+func (s *Snapshot) observeKey(module string, key data.Key) attemptTimer {
+	if s.observer == nil {
+		return attemptTimer{}
 	}
 	part, err := s.resolve(module, key)
 	if err != nil {
-		return func() {}
+		return attemptTimer{}
 	}
 	return s.observe(s.owners[part], part, true)
 }
@@ -95,7 +105,7 @@ func (s *Snapshot) Get(ctx context.Context, m string, k data.Key) (data.Record, 
 		return data.Record{}, e
 	}
 	if s.observer != nil {
-		defer s.observeKey(m, k)()
+		defer s.observeKey(m, k).finish()
 	}
 	return r.Get(ctx, m, k)
 }
@@ -106,13 +116,13 @@ func (s *Snapshot) GetWithPolicy(ctx context.Context, m string, k data.Key, poli
 	}
 	if cr, ok := r.(data.ConsistentRepository); ok {
 		if s.observer != nil {
-			defer s.observeKey(m, k)()
+			defer s.observeKey(m, k).finish()
 		}
 		return cr.GetWithPolicy(ctx, m, k, policy)
 	}
 	if policy.Mode == data.ReadStrong && policy.Valid() {
 		if s.observer != nil {
-			defer s.observeKey(m, k)()
+			defer s.observeKey(m, k).finish()
 		}
 		return r.Get(ctx, m, k)
 	}
@@ -124,7 +134,7 @@ func (s *Snapshot) GetExpired(ctx context.Context, m string, k data.Key) (data.R
 		return data.Record{}, e
 	}
 	if s.observer != nil {
-		defer s.observeKey(m, k)()
+		defer s.observeKey(m, k).finish()
 	}
 	return r.GetExpired(ctx, m, k)
 }
@@ -134,7 +144,7 @@ func (s *Snapshot) Put(ctx context.Context, m string, k data.Key, v data.Value, 
 		return data.Record{}, e
 	}
 	if s.observer != nil {
-		defer s.observeKey(m, k)()
+		defer s.observeKey(m, k).finish()
 	}
 	return r.Put(ctx, m, k, v, rev, a, b)
 }
@@ -144,7 +154,7 @@ func (s *Snapshot) Delete(ctx context.Context, m string, k data.Key, rev data.Re
 		return e
 	}
 	if s.observer != nil {
-		defer s.observeKey(m, k)()
+		defer s.observeKey(m, k).finish()
 	}
 	return r.Delete(ctx, m, k, rev)
 }
@@ -161,7 +171,7 @@ func (s *Snapshot) Batch(ctx context.Context, m string, ops []data.Mutation, max
 		first = id
 	}
 	if s.observer != nil {
-		defer s.observe(s.owners[first], first, true)()
+		defer s.observe(s.owners[first], first, true).finish()
 	}
 	return s.stores[s.owners[first]].Batch(ctx, m, ops, maxOps, maxBytes, payload, index)
 }
@@ -271,7 +281,7 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 		} else {
 			keys, records, next, err = r.List(ctx, m, ns, t, id, after, selectors, limit)
 		}
-		finished()
+		finished.finish()
 		if err != nil {
 			return nil, nil, "", err
 		}

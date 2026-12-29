@@ -108,3 +108,21 @@ func TestAttemptRecorderConcurrentAndRollover(t *testing.T) {
 		t.Fatal("overwritten bucket accepted")
 	}
 }
+
+func BenchmarkAttemptRecorderParallel(b *testing.B) {
+	r, err := NewAttemptRecorder(time.Second, 4, 1024)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = r.Start(); err != nil {
+		b.Fatal(err)
+	}
+	defer r.Stop()
+	a := routing.Attempt{Module: "m", Namespace: "n", Shard: "s", Generation: 1, PartitionKnown: true, Elapsed: time.Microsecond}
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			r.ObserveAttempt(a)
+		}
+	})
+}

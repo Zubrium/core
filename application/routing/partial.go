@@ -28,7 +28,7 @@ func (s *Snapshot) ListPartial(ctx context.Context, module, ns, scope, id string
 	for owner, owned := range relevant {
 		finished := s.observe(owner, 0, false)
 		keys, records, next, e := s.stores[owner].List(ctx, module, ns, scope, id, "", selectors, limit)
-		finished()
+		finished.finish()
 		if e != nil {
 			if ctx.Err() != nil {
 				return data.PartialPage{}, ctx.Err()

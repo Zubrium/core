@@ -5,6 +5,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zubrium/core/v3/domain/data"
@@ -19,6 +20,43 @@ type failingAttemptStore struct{ data.Repository }
 
 func (f failingAttemptStore) Get(context.Context, string, data.Key) (data.Record, error) {
 	return data.Record{}, errors.New("unavailable")
+}
+
+type benchmarkAttemptObserver struct{ count atomic.Uint64 }
+
+func (o *benchmarkAttemptObserver) ObserveAttempt(Attempt) { o.count.Add(1) }
+
+type benchmarkAttemptStore struct{ data.Repository }
+
+func (benchmarkAttemptStore) Get(context.Context, string, data.Key) (data.Record, error) {
+	return data.Record{}, nil
+}
+
+func BenchmarkSnapshotAttemptObservation(b *testing.B) {
+	key := data.Key{Namespace: "n", ScopeType: "global", ScopeID: "global", RecordKey: "key"}
+	for _, enabled := range []bool{false, true} {
+		name := "disabled"
+		if enabled {
+			name = "enabled"
+		}
+		b.Run(name, func(b *testing.B) {
+			s, err := NewSnapshot("m", "n", 1, topology.Placement{Strategy: topology.Single, Partitions: 1}, []string{"one"}, map[string]data.Repository{"one": benchmarkAttemptStore{}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			if enabled {
+				s.observer = &benchmarkAttemptObserver{}
+			}
+			b.ReportAllocs()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					if _, err := s.Get(context.Background(), "m", key); err != nil {
+						b.Error(err)
+					}
+				}
+			})
+		})
+	}
 }
 func (f failingAttemptStore) List(context.Context, string, string, string, string, string, []data.ContainmentSelector, int) ([]data.Key, []data.Record, string, error) {
 	return nil, nil, "", nil
