@@ -37,7 +37,7 @@ type ContentTypeWriter = files.ContentTypeWriter
 type Deleter = files.Deleter
 
 type Service struct {
-	readPolicy           *files.ReadPolicy
+	readPolicies         map[files.Class]files.ReadPolicy
 	metadata             MetadataReader
 	bytes                ByteReader
 	verified             files.VerifiedByteReader
@@ -101,15 +101,18 @@ func (s Service) WithAuthorizationCache(store *appcache.Store, authorizer appcac
 	return s
 }
 
-func (s Service) Create(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	return s.create(ctx, actor, requestKey, groups, metadata, contentType, size, "", body)
+func (s Service) Create(ctx context.Context, actor access.Principal, class files.Class, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+	return s.create(ctx, actor, class, requestKey, groups, metadata, contentType, size, "", body)
 }
 
-func (s Service) CreateVerified(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	return s.create(ctx, actor, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
+func (s Service) CreateVerified(ctx context.Context, actor access.Principal, class files.Class, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+	return s.create(ctx, actor, class, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
 }
 
-func (s Service) create(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+func (s Service) create(ctx context.Context, actor access.Principal, class files.Class, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+	if !class.Valid() {
+		return "", files.ErrInvalid
+	}
 	if s.creator == nil || s.metadata == nil {
 		return "", ErrUnavailable
 	}
@@ -136,22 +139,18 @@ func (s Service) create(ctx context.Context, actor access.Principal, requestKey 
 		}
 	}
 	if expectedSHA256 == "" {
-		return s.creator.Create(ctx, current, requestKey, groups, cloneMetadata(metadata), contentType, size, body)
+		return s.creator.Create(ctx, current, class, requestKey, groups, cloneMetadata(metadata), contentType, size, body)
 	}
 	verifiedCreator, ok := s.creator.(VerifiedCreator)
 	if !ok {
 		return "", ErrUnavailable
 	}
-	return verifiedCreator.CreateVerified(ctx, current, requestKey, groups, cloneMetadata(metadata), contentType, size, expectedSHA256, body)
+	return verifiedCreator.CreateVerified(ctx, current, class, requestKey, groups, cloneMetadata(metadata), contentType, size, expectedSHA256, body)
 }
 
-func (s Service) read(ctx context.Context, actor access.Principal, id string) (io.ReadCloser, Object, error) {
+func (s Service) read(ctx context.Context, actor access.Principal, object Object) (io.ReadCloser, Object, error) {
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
-	}
-	object, err := s.Stat(ctx, actor, id)
-	if err != nil {
-		return nil, Object{}, err
 	}
 	if object.BlockManifest == nil && object.Size <= s.maxCachedObjectBytes && s.cacheStore != nil {
 		if view, ok := s.cacheStore.GetBytes(ctx, object.ID); ok {
@@ -183,7 +182,7 @@ func (s Service) read(ctx context.Context, actor access.Principal, id string) (i
 			// Invalidation may clear metadata while the object is being read.
 			// Recheck authorization and the exact object before returning the
 			// already-read bytes without caching them.
-			current, checkErr := s.Stat(ctx, actor, id)
+			current, checkErr := s.Stat(ctx, actor, object.ID)
 			if checkErr != nil {
 				return nil, Object{}, checkErr
 			}
@@ -203,13 +202,9 @@ func (s Service) read(ctx context.Context, actor access.Principal, id string) (i
 	return reader, object, nil
 }
 
-func (s Service) readRange(ctx context.Context, actor access.Principal, id string, start, end int64) (io.ReadCloser, Object, error) {
+func (s Service) readRange(ctx context.Context, actor access.Principal, object Object, start, end int64) (io.ReadCloser, Object, error) {
 	if s.bytes == nil || s.metadata == nil {
 		return nil, Object{}, ErrUnavailable
-	}
-	object, err := s.Stat(ctx, actor, id)
-	if err != nil {
-		return nil, Object{}, err
 	}
 	if start < 0 || end < start || end >= object.Size {
 		return nil, Object{}, errors.New("invalid file range")
@@ -376,6 +371,9 @@ func (s Service) authorizedObjectCached(ctx context.Context, principalID, id str
 	}
 	if cached, ok := s.cacheStore.GetMetadata(ctx, id); ok {
 		object := objectFromCachedMetadata(cached)
+		if !object.Class.Valid() {
+			return Object{}, ErrUnavailable
+		}
 		object.Groups = filterGroups(object.Groups, auth.Groups)
 		return object, nil
 	}
@@ -391,7 +389,7 @@ func (s Service) authorizedObjectCached(ctx context.Context, principalID, id str
 		return Object{}, ErrNotFound
 	}
 	cached := appcache.Metadata{
-		FileID: object.ID, Key: object.Key, Revision: object.Revision, Size: int(object.Size),
+		FileClass: string(object.Class), FileID: object.ID, Key: object.Key, Revision: object.Revision, Size: int(object.Size),
 		Ready: object.Ready, Groups: object.Groups, Metadata: cloneMetadata(object.Metadata),
 		SHA256: object.SHA256, ContentType: object.ContentType, State: object.State,
 	}
@@ -408,7 +406,7 @@ func (s Service) authorizedObjectCached(ctx context.Context, principalID, id str
 
 func objectFromCachedMetadata(cached appcache.Metadata) Object {
 	return Object{
-		ID: cached.FileID, Key: cached.Key, Groups: append([]string(nil), cached.Groups...),
+		Class: files.Class(cached.FileClass), ID: cached.FileID, Key: cached.Key, Groups: append([]string(nil), cached.Groups...),
 		Metadata: cloneMetadata(cached.Metadata), SHA256: cached.SHA256, Revision: cached.Revision,
 		Size: int64(cached.Size), ContentType: cached.ContentType, Ready: cached.Ready, State: cached.State,
 	}

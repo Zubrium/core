@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -120,7 +121,7 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 
 	t.Run("COM-05", func(t *testing.T) {
 		request := uuid.NewString()
-		_, err := repositories.UploadNew(ctx, failingUploadPool{rt.database, 3}, rt.objects, actor, request,
+		_, err := repositories.UploadNew(ctx, failingUploadPool{rt.database, 3}, rt.objects, actor, corefiles.Critical, request,
 			[]string{"content"}, map[string]string{}, 1024, "text/plain", int64(len(body)), checksum, strings.NewReader(body))
 		if !errors.Is(err, errInjectedDatabaseUnavailable) {
 			t.Fatalf("expected commit outage, got %v", err)
@@ -133,12 +134,12 @@ func exerciseInterruptedPersistence(t *testing.T, ctx context.Context, rt *Runti
 			_ = stream.Close()
 			t.Fatal("uncommitted file became readable")
 		}
-		id, err := rt.createFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
+		id, err := rt.createFileVerified(ctx, corefiles.Critical, session, request, []string{"content"}, map[string]string{}, "text/plain",
 			int64(len(body)), checksum, strings.NewReader(body))
 		if err != nil {
 			t.Fatalf("retry interrupted upload: %v", err)
 		}
-		replay, err := rt.createFileVerified(ctx, session, request, []string{"content"}, map[string]string{}, "text/plain",
+		replay, err := rt.createFileVerified(ctx, corefiles.Critical, session, request, []string{"content"}, map[string]string{}, "text/plain",
 			int64(len(body)), checksum, strings.NewReader(body))
 		if err != nil || replay != id {
 			t.Fatalf("replay: %s %v", replay, err)

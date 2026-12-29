@@ -34,6 +34,13 @@ const (
 )
 
 type FileReadPolicy = config.FileReadPolicy
+type FileClass = config.FileClass
+
+const (
+	FileCritical    = config.FileCritical
+	FileRebuildable = config.FileRebuildable
+	FileEphemeral   = config.FileEphemeral
+)
 
 const RevokeActive = config.RevokeActive
 const DrainActive = config.DrainActive

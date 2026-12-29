@@ -16,7 +16,7 @@ func TestReplicaDeviceCapacity(t *testing.T) {
 	target := func(kind, path string) config.FileReplicaTarget {
 		return config.FileReplicaTarget{ID: path, Store: config.ObjectStoreConfig{Type: kind, Directory: path}}
 	}
-	cfg := &config.FileReplicationConfig{Copies: 2, Minimum: 2,
+	cfg := &config.FileReplicationConfig{Policies: classPolicies(2, 2),
 		Targets: []config.FileReplicaTarget{target("fs", "a"), target("fs", "b"), target("s3", "c")}}
 	devices := map[string]uint64{"a": 1, "b": 1}
 	inspect := func(path string) (uint64, error) {
@@ -41,7 +41,7 @@ func TestReplicaDeviceCapacity(t *testing.T) {
 	if err := checkReplicaFilesystems(cfg, inspect); err != nil {
 		t.Fatalf("remote target should remain subject to authority: %v", err)
 	}
-	cfg.Copies = 1
+	cfg.Policies = classPolicies(1, 2)
 	if err := checkReplicaFilesystems(cfg, inspect); !errors.Is(err, topology.ErrPlacementProof) {
 		t.Fatalf("invalid policy accepted: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestReplicaDeviceCheckRejectsRealSameFilesystem(t *testing.T) {
 		}
 	}
 	cfg := config.RuntimeConfig{ResilienceProfile: topology.MultiDisk, FileReplication: &config.FileReplicationConfig{
-		Copies: 2, Minimum: 2, Targets: []config.FileReplicaTarget{
+		Policies: classPolicies(2, 2), Targets: []config.FileReplicaTarget{
 			{ID: "a", Store: config.ObjectStoreConfig{Type: "fs", Directory: a}},
 			{ID: "b", Store: config.ObjectStoreConfig{Type: "fs", Directory: b}},
 		}}}
@@ -70,7 +70,7 @@ func TestReplicaDeviceCheckRejectsRealSameFilesystem(t *testing.T) {
 }
 
 func TestReplicaDeviceQuorumAfterThirdTargetLoss(t *testing.T) {
-	cfg := &config.FileReplicationConfig{Copies: 3, Minimum: 2, Targets: []config.FileReplicaTarget{
+	cfg := &config.FileReplicationConfig{Policies: classPolicies(3, 2), Targets: []config.FileReplicaTarget{
 		{ID: "first", Store: config.ObjectStoreConfig{Type: "fs", Directory: "a"}},
 		{ID: "second", Store: config.ObjectStoreConfig{Type: "fs", Directory: "b"}},
 		{ID: "third", Store: config.ObjectStoreConfig{Type: "fs", Directory: "c"}},
@@ -88,8 +88,13 @@ func TestReplicaDeviceQuorumAfterThirdTargetLoss(t *testing.T) {
 		}
 	}
 	cfg.Targets[1], cfg.Targets[2] = cfg.Targets[2], cfg.Targets[1]
-	cfg.Copies = 2
+	cfg.Policies = classPolicies(2, 2)
 	if err := checkReplicaFilesystems(cfg, device); err != nil {
 		t.Fatalf("unselected historical target: %v", err)
 	}
+}
+
+func classPolicies(copies, minimum int) map[config.FileClass]config.FileReplicaPolicy {
+	p := config.FileReplicaPolicy{Copies: copies, Minimum: minimum}
+	return map[config.FileClass]config.FileReplicaPolicy{config.FileCritical: p, config.FileRebuildable: p, config.FileEphemeral: p}
 }

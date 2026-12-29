@@ -43,6 +43,7 @@ type Authorization struct {
 
 // Metadata is the small value-copy metadata-cache entry.
 type Metadata struct {
+	FileClass   string
 	FileID      string
 	Key         string
 	Revision    int64

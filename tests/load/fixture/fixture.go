@@ -151,7 +151,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	cfg := core.RuntimeConfig{
 		ExecutionProfile:      core.Full,
 		ResilienceProfile:     core.Standalone,
-		FileReadPolicy:        core.FileReadPolicy{Mode: core.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:      map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileRebuildable: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileEphemeral: {Mode: core.DrainActive, MaxLifetime: time.Minute}},
 		Resources:             core.ResourceConfig{Total: slots, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
@@ -462,7 +462,7 @@ var content = bytes.Repeat([]byte("core-load-"), 100)
 var digest = func() string { sum := sha256.Sum256(content); return hex.EncodeToString(sum[:]) }()
 
 func (f *Fixture) createFile(ctx context.Context, key string) (string, error) {
-	return f.rt.Files().CreateFileVerified(ctx, f.session, key, []string{"content"}, map[string]string{"source": "load"},
+	return f.rt.Files().CreateFileVerified(ctx, core.FileCritical, f.session, key, []string{"content"}, map[string]string{"source": "load"},
 		"application/octet-stream", int64(len(content)), digest, bytes.NewReader(content))
 }
 

@@ -23,12 +23,12 @@ import (
 
 // UploadNew reserves a new immutable object row, streams its bytes to private
 // object storage, then publishes the object and idempotency result atomically.
-func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
-	return uploadNew(ctx, pool, store, actor, requestKey, groups, metadata, maxMetadataBytes, contentType, size, expectedSHA256, body, nil, nil)
+func UploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, class storage.Class, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader) (uuid.UUID, error) {
+	return uploadNew(ctx, pool, store, actor, class, requestKey, groups, metadata, maxMetadataBytes, contentType, size, expectedSHA256, body, nil, nil)
 }
 
-func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader, blocks *objectdomain.BlockConfig, replicas *objectinfra.ReplicaWriter) (uuid.UUID, error) {
-	if pool == nil || store == nil || !actor.Active || body == nil || size < 0 || !appstorage.ValidUUID(requestKey) || !appstorage.ValidGroups(groups) || !appstorage.ValidContentType(contentType) {
+func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor access.Principal, class storage.Class, requestKey string, groups []string, metadata map[string]string, maxMetadataBytes int64, contentType string, size int64, expectedSHA256 string, body io.Reader, blocks *objectdomain.BlockConfig, replicas *objectinfra.ReplicaWriter) (uuid.UUID, error) {
+	if !class.Valid() || pool == nil || store == nil || !actor.Active || body == nil || size < 0 || !appstorage.ValidUUID(requestKey) || !appstorage.ValidGroups(groups) || !appstorage.ValidContentType(contentType) {
 		return uuid.Nil, errors.New("invalid upload")
 	}
 	if !appstorage.ValidMetadata(metadata, maxMetadataBytes) {
@@ -68,12 +68,13 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	groupCopy := append([]string(nil), groups...)
 	sort.Strings(groupCopy)
 	descriptor, err := json.Marshal(struct {
+		Class          storage.Class     `json:"class"`
 		Groups         []string          `json:"groups"`
 		Metadata       map[string]string `json:"metadata"`
 		ContentType    string            `json:"contentType"`
 		Size           int64             `json:"size"`
 		ExpectedSHA256 string            `json:"expectedSha256,omitempty"`
-	}{groupCopy, metadata, contentType, size, expectedSHA256})
+	}{class, groupCopy, metadata, contentType, size, expectedSHA256})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -173,8 +174,8 @@ func uploadNew(ctx context.Context, pool sqldb.Pool, store ObjectWriter, actor a
 	if err := requireUploadAccess(ctx, tx, principalID, groups); err != nil {
 		return uuid.Nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO files.objects(id,object_key,metadata,content_type,size_bytes,revision,state)
-		VALUES($1,$2,$3::jsonb,$4,$5,1,'pending')`, objectID, objectKey, string(metadataJSON), contentType, size); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO files.objects(id,object_key,metadata,content_type,size_bytes,file_class,revision,state)
+		VALUES($1,$2,$3::jsonb,$4,$5,$6,1,'pending')`, objectID, objectKey, string(metadataJSON), contentType, size, string(class)); err != nil {
 		return uuid.Nil, err
 	}
 	for _, target := range replicas.TargetIDsFor(objectKey.String()) {

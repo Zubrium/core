@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/Zubrium/core/v3/domain/files"
 	"os"
 	"os/signal"
 	"syscall"
@@ -22,6 +23,7 @@ func RunUpgrade() {
 	destinationDB := flag.String("destination-db-env", "", "empty v3 database endpoint JSON environment variable")
 	sourceStore := flag.String("source-store-env", "", "v2 object store JSON environment variable")
 	targetsEnv := flag.String("targets-env", "", "JSON array of v3 replica targets with id, failure_domain and store")
+	class := flag.String("file-class", "", "explicit class for all legacy files: critical, rebuildable or ephemeral")
 	adoptionEnv := flag.String("workflow-adoption-env", "", "optional JSON environment variable with explicit compatible workflow contracts")
 	minimum := flag.Int("min-copies", 0, "required minimum number of independent copies")
 	blockBytes := flag.Int("block-bytes", 0, "v3 block size in bytes")
@@ -30,7 +32,7 @@ func RunUpgrade() {
 	offline := flag.Bool("confirm-offline", false, "confirm writers stopped and destination isolated")
 	timeout := flag.Duration("timeout", 0, "operation timeout")
 	flag.Parse()
-	if flag.NArg() != 0 || (*mode != "plan" && *mode != "copy") || !*offline || *timeout <= 0 {
+	if !files.Class(*class).Valid() || flag.NArg() != 0 || (*mode != "plan" && *mode != "copy") || !*offline || *timeout <= 0 {
 		fail(errors.New("mode, offline confirmation and positive timeout required"))
 	}
 	blocks := storage.BlockConfig{BlockBytes: *blockBytes, MaxBlocks: *maxBlocks}
@@ -109,7 +111,7 @@ func RunUpgrade() {
 			fail(err)
 		}
 	}
-	report, err := transfer.UpgradeLegacyDatabase(ctx, a, b, targetIDs, prepare, *mode == "plan", *offline, adoption)
+	report, err := transfer.UpgradeLegacyDatabase(ctx, a, b, targetIDs, files.Class(*class), prepare, *mode == "plan", *offline, adoption)
 	if err != nil {
 		fail(err)
 	}

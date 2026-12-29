@@ -37,7 +37,7 @@ func TestCacheStoreWiringInjectsDeployedObserver(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
 		ExecutionProfile:  hostconfig.Full,
 		ResilienceProfile: hostconfig.Standalone,
-		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:  map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		CacheEnabled:      true,
 		CacheObserver:     observer,
 		CacheStore: appcache.StoreConfig{
@@ -81,7 +81,7 @@ func validCacheEnabledRuntimeConfig(observer appcache.Observer) hostconfig.Runti
 	return hostconfig.RuntimeConfig{
 		ExecutionProfile:  hostconfig.Full,
 		ResilienceProfile: hostconfig.Standalone,
-		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:  map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database: hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",

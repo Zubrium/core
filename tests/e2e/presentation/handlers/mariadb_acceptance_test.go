@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"os"
 	"path/filepath"
@@ -52,7 +53,7 @@ func TestDisposableMariaDBRuntimeAcceptance(t *testing.T) {
 	digest := sha256.Sum256(data)
 	request := uuid.NewString()
 	create := func() (string, error) {
-		return rt.createFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"test": "mariadb"}, "text/plain", int64(len(data)), hex.EncodeToString(digest[:]), strings.NewReader(string(data)))
+		return rt.createFileVerified(ctx, corefiles.Critical, actor, request, []string{"content"}, map[string]string{"test": "mariadb"}, "text/plain", int64(len(data)), hex.EncodeToString(digest[:]), strings.NewReader(string(data)))
 	}
 	id, err := create()
 	if err != nil {
@@ -155,7 +156,7 @@ func TestDisposableBackendRuntimeMatrix(t *testing.T) {
 				digest := sha256.Sum256(body)
 				request := uuid.NewString()
 				upload := func() (string, error) {
-					return rt.createFileVerified(ctx, actor, request, []string{"content"}, map[string]string{"matrix": database + "-" + objects}, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body)))
+					return rt.createFileVerified(ctx, corefiles.Critical, actor, request, []string{"content"}, map[string]string{"matrix": database + "-" + objects}, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(string(body)))
 				}
 				id, err := upload()
 				if err != nil {

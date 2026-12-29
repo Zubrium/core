@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"net"
 	"net/url"
@@ -154,7 +155,7 @@ func TestPostgresDatabaseOutageRecovery(t *testing.T) {
 	digest := sha256.Sum256([]byte(body))
 	key := uuid.NewString()
 	upload := func(callCtx context.Context) (string, error) {
-		return rt.createFileVerified(callCtx, handle, key, []string{"content"}, nil, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(body))
+		return rt.createFileVerified(callCtx, corefiles.Critical, handle, key, []string{"content"}, nil, "text/plain", int64(len(body)), hex.EncodeToString(digest[:]), strings.NewReader(body))
 	}
 	proxy.setOffline(true)
 	outageCtx, stop := context.WithTimeout(ctx, 3*time.Second)

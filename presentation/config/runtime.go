@@ -45,6 +45,14 @@ type ResourceLane = resource.Lane
 
 type FileBlockConfig = blockdomain.BlockConfig
 type FileReadPolicy = files.ReadPolicy
+type FileClass = files.Class
+
+const (
+	FileCritical    = files.Critical
+	FileRebuildable = files.Rebuildable
+	FileEphemeral   = files.Ephemeral
+)
+
 type PlacementResource = topology.Resource
 type PlacementProof = topology.PlacementProof
 type PlacementCopy = topology.Copy
@@ -78,9 +86,9 @@ type FileReplicationConfig struct {
 	Sharding *FileShardingConfig
 	Worker   FileRepairWorkerConfig
 	Targets  []FileReplicaTarget
-	Copies   int
-	Minimum  int
+	Policies map[files.Class]FileReplicaPolicy
 }
+type FileReplicaPolicy struct{ Copies, Minimum int }
 type FileReplicaTarget struct {
 	ID            string
 	FailureDomain string
@@ -90,7 +98,7 @@ type RuntimeConfig struct {
 	ExecutionProfile         ExecutionProfile
 	ResilienceProfile        ResilienceProfile
 	PlacementVerifier        PlacementVerifier
-	FileReadPolicy           FileReadPolicy
+	FileReadPolicies         map[files.Class]FileReadPolicy
 	FileBlocks               *FileBlockConfig
 	FileReplication          *FileReplicationConfig
 	Sharding                 *ShardingConfig
@@ -206,13 +214,25 @@ func (cfg RuntimeConfig) validate(requireObserver bool) error {
 		return errors.New("explicit resilience profile is required")
 	}
 
-	if !cfg.FileReadPolicy.Valid() {
-		return errors.New("explicit valid file read policy is required")
+	if len(cfg.FileReadPolicies) != len(files.Classes()) {
+		return errors.New("explicit file class read policies are required")
+	}
+	for _, class := range files.Classes() {
+		if policy, ok := cfg.FileReadPolicies[class]; !ok || !policy.Valid() {
+			return errors.New("invalid file class read policy")
+		}
 	}
 	if cfg.FileReplication != nil {
 		r := cfg.FileReplication
-		if cfg.ResilienceProfile != Standalone && r.Minimum < 2 {
-			return errors.New("resilient file replication requires at least two verified copies")
+		if len(r.Policies) != len(files.Classes()) {
+			return errors.New("explicit file class replication policies are required")
+		}
+		for _, class := range files.Classes() {
+			p, ok := r.Policies[class]
+			if !ok || p.Minimum < 1 || p.Copies < p.Minimum || p.Copies > len(r.Targets) ||
+				(class == files.Critical && cfg.ResilienceProfile != Standalone && p.Minimum < 2) {
+				return errors.New("invalid file class replication policy")
+			}
 		}
 		if r.Sharding != nil && r.Sharding.Strategy != "hash" {
 			return errors.New("invalid file sharding strategy")
@@ -221,7 +241,7 @@ func (cfg RuntimeConfig) validate(requireObserver bool) error {
 		if w.Concurrency < 1 || w.Concurrency > 256 || w.ScanBatchSize < 1 || w.ScanBatchSize > 10000 || w.LeaseDuration < 3*time.Second || w.TaskTimeout <= 0 || w.PollInterval <= 0 || w.ReportTimeout <= 0 || w.RetryAfter <= 0 {
 			return errors.New("invalid file repair worker configuration")
 		}
-		if cfg.FileBlocks == nil || r.Minimum < 1 || r.Copies < r.Minimum || r.Copies > len(r.Targets) || len(r.Targets) > 256 {
+		if cfg.FileBlocks == nil || len(r.Targets) > 256 {
 			return errors.New("invalid file replication configuration")
 		}
 	}

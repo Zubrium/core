@@ -1,4 +1,4 @@
-h1:KdFf9z9sNUJeblQghOyxnd13gdCdwj2WYXJs5lSyJdY=
+h1:SBC21NYdq95ipcyiMA6tDTE1l0maZzcy1eTBwZiJ3BE=
 001_init.sql h1:DioLONIBBsmj8VNEyIDEN9cSwLaR4vXxi6CLer1OIDw=
 002_block_manifests.sql h1:yBsw3hkkjXyb6VnGepHzpxaNdVLwgWKQyrXdVywlRy0=
 003_replica_targets.sql h1:G3f/etFLWcDwHLUyc0d+1EY+2QHDADHVIdPMsoZrv3g=
@@ -8,3 +8,4 @@ h1:KdFf9z9sNUJeblQghOyxnd13gdCdwj2WYXJs5lSyJdY=
 007_latest_workflow.sql h1:8XttDg/kLRhk8EslTSnWG8i7hZZdVmLgkQGT2mdKz20=
 008_admission_locks.sql h1:66Q4DGwU0CME94UbM27HJt95CZ4+G8uK50Ajs07I45I=
 009_shards.sql h1:iERKs1oP+GhcRNTLX822ftEZhzkvI2lcqqYsAyxf334=
+010_file_classes.sql h1:Ttnbx3KZgllYEknNixIzWwDIrslSXWi+udQXmKtwmXw=

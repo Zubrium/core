@@ -56,7 +56,7 @@ func TestRuntimeRejectsCacheEntryLargerThanTotalCacheBudget(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
 		ExecutionProfile:     hostconfig.Full,
 		ResilienceProfile:    hostconfig.Standalone,
-		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:     map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 3},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,
@@ -75,7 +75,7 @@ func TestRuntimeRejectsPoolTooSmallForStagedStreaming(t *testing.T) {
 	cfg := hostconfig.RuntimeConfig{
 		ExecutionProfile:     hostconfig.Full,
 		ResilienceProfile:    hostconfig.Standalone,
-		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:     map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit", MaxConnections: 2},
 		MigrationDatabaseURL: "postgres://migrator:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 		AtlasBinary:          "atlas", MigrationLockTimeout: time.Second,

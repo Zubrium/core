@@ -4,6 +4,7 @@ package handlers
 
 import (
 	"context"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"time"
 
@@ -42,11 +43,11 @@ func (r testRuntime) ReadStagedObject(ctx context.Context, session Session, id s
 func (r testRuntime) DeleteStagedObject(ctx context.Context, session Session, id string) error {
 	return r.Runtime.StagedFiles().DeleteStagedObject(ctx, session, id)
 }
-func (r testRuntime) CreateFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	return r.Runtime.Files().CreateFile(ctx, session, requestKey, groups, metadata, contentType, size, body)
+func (r testRuntime) CreateFile(ctx context.Context, class corefiles.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+	return r.Runtime.Files().CreateFile(ctx, class, session, requestKey, groups, metadata, contentType, size, body)
 }
-func (r testRuntime) CreateFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	return r.Runtime.Files().CreateFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
+func (r testRuntime) CreateFileVerified(ctx context.Context, class corefiles.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+	return r.Runtime.Files().CreateFileVerified(ctx, class, session, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
 }
 func (r testRuntime) ReadFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {
 	return r.Runtime.Files().ReadFile(ctx, session, id)

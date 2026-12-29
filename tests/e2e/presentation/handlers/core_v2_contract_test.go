@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"net"
 	"net/url"
@@ -50,8 +51,8 @@ type coreV2RuntimeContract interface {
 	PutStagedObject(context.Context, Session, string, []string, int64, string, io.Reader) error
 	ReadStagedObject(context.Context, Session, string) (io.ReadCloser, int64, string, error)
 	DeleteStagedObject(context.Context, Session, string) error
-	CreateFile(context.Context, Session, string, []string, map[string]string, string, int64, io.Reader) (string, error)
-	CreateFileVerified(context.Context, Session, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
+	CreateFile(context.Context, corefiles.Class, Session, string, []string, map[string]string, string, int64, io.Reader) (string, error)
+	CreateFileVerified(context.Context, corefiles.Class, Session, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
 	ReadFile(context.Context, Session, string) (io.ReadCloser, File, error)
 	ReadFileRange(context.Context, Session, string, int64, int64) (io.ReadCloser, File, error)
 	StatFile(context.Context, Session, string) (File, error)
@@ -834,7 +835,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		err error
 	}, 1)
 	go func() {
-		id, err := activeUploadCreator.Create(ctx, managerActor, activeUploadKey, []string{"assets"},
+		id, err := activeUploadCreator.Create(ctx, managerActor, corefiles.Critical, activeUploadKey, []string{"assets"},
 			map[string]string{"name": "active-upload.bin"}, "application/octet-stream", int64(len(activeUploadBody)), bytes.NewReader(activeUploadBody))
 		activeUploadResult <- struct {
 			id  string
@@ -882,7 +883,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	retryMetadata := map[string]string{"name": "retry-after-storage-error.txt"}
 	failedWriter := &controlledObjectWriter{ObjectWriter: first.objects, putFailure: errors.New("simulated S3 outage")}
 	failedCreator := repositories.Creator{Pool: first.database, Store: failedWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
-	if _, err := failedCreator.Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry")); err == nil {
+	if _, err := failedCreator.Create(ctx, managerActor, corefiles.Critical, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry")); err == nil {
 		t.Fatal("Core reported success after the object store rejected a write")
 	}
 	var failedState string
@@ -894,7 +895,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	writeCtx, cancelWrite := context.WithCancel(ctx)
 	uncertainWriter := &controlledObjectWriter{ObjectWriter: first.objects, putFailure: errors.New("simulated canceled S3 request"), cancelOnPutFailure: cancelWrite}
 	uncertainCreator := repositories.Creator{Pool: first.database, Store: uncertainWriter, MaxMetadataBytes: cfg.MaxMetadataBytes}
-	if _, err := uncertainCreator.Create(writeCtx, managerActor, uncertainKey, []string{"assets"}, retryMetadata,
+	if _, err := uncertainCreator.Create(writeCtx, managerActor, corefiles.Critical, uncertainKey, []string{"assets"}, retryMetadata,
 		"text/plain", 5, strings.NewReader("retry")); err == nil {
 		t.Fatal("Core reported success after the request was canceled")
 	}
@@ -906,12 +907,12 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	cancelWrite()
 	// A canceled response cannot establish whether the object was stored.
 	// Retrying the same key reconciles the pending reservation under its lock.
-	uncertainID, err := (repositories.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, uncertainKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
+	uncertainID, err := (repositories.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, corefiles.Critical, uncertainKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
 	if err != nil {
 		t.Fatalf("retry canceled upload: %v", err)
 	}
 	fileIDs = append(fileIDs, uncertainID)
-	retriedID, err := (repositories.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
+	retriedID, err := (repositories.Creator{Pool: first.database, Store: first.objects, MaxMetadataBytes: cfg.MaxMetadataBytes}).Create(ctx, managerActor, corefiles.Critical, retryKey, []string{"assets"}, retryMetadata, "text/plain", 5, strings.NewReader("retry"))
 	if err != nil {
 		t.Fatalf("retry failed upload with the same idempotency key: %v", err)
 	}
@@ -953,7 +954,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 
 	// If S3 deletion succeeds but PostgreSQL finalization is canceled, recovery
 	// must tolerate the already-absent S3 key and finish the database cleanup.
-	databaseFailureID, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "finalize-after-db-error.txt"}, "text/plain", 4, strings.NewReader("done"))
+	databaseFailureID, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "finalize-after-db-error.txt"}, "text/plain", 4, strings.NewReader("done"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1028,14 +1029,14 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	}
 	sharedRequest := newRequestKey(t)
 	sharedMetadata := map[string]string{"name": "shared.txt", "caption": "original"}
-	managerFile, err := core.CreateFile(ctx, manager, sharedRequest, []string{"assets", "features"}, sharedMetadata, "text/plain", 3, strings.NewReader("one"))
+	managerFile, err := core.CreateFile(ctx, corefiles.Critical, manager, sharedRequest, []string{"assets", "features"}, sharedMetadata, "text/plain", 3, strings.NewReader("one"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	fileIDs = append(fileIDs, managerFile)
 	verifiedBytes := []byte("verified object")
 	verifiedDigest := sha256.Sum256(verifiedBytes)
-	verifiedID, err := core.CreateFileVerified(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "verified.txt"}, "text/plain", int64(len(verifiedBytes)), hex.EncodeToString(verifiedDigest[:]), bytes.NewReader(verifiedBytes))
+	verifiedID, err := core.CreateFileVerified(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "verified.txt"}, "text/plain", int64(len(verifiedBytes)), hex.EncodeToString(verifiedDigest[:]), bytes.NewReader(verifiedBytes))
 	if err != nil {
 		t.Fatalf("verified upload rejected: %v", err)
 	}
@@ -1047,7 +1048,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	objectBytes := []byte("staged file capability")
 	objectDigest := sha256.Sum256(objectBytes)
 	requestKey := newRequestKey(t)
-	stagedFileID, err := stagedFiles.CreateFileVerified(ctx, managerSession, requestKey, []string{"assets"},
+	stagedFileID, err := stagedFiles.CreateFileVerified(ctx, corefiles.Critical, managerSession, requestKey, []string{"assets"},
 		map[string]string{"name": "staged-file-capability.txt"}, "text/plain", int64(len(objectBytes)), hex.EncodeToString(objectDigest[:]), bytes.NewReader(objectBytes))
 	if err != nil {
 		t.Fatalf("staged-file capability could not create a verified Core object: %v", err)
@@ -1108,20 +1109,20 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := stagedFiles.DeleteFile(ctx, managerSession, stagedFileID, stagedFile.Revision); err != nil {
 		t.Fatalf("Core capability could not delete a Core object: %v", err)
 	}
-	if _, err := core.CreateFileVerified(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "bad-checksum.txt"}, "text/plain", int64(len(verifiedBytes)), strings.Repeat("0", 64), bytes.NewReader(verifiedBytes)); err == nil {
+	if _, err := core.CreateFileVerified(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "bad-checksum.txt"}, "text/plain", int64(len(verifiedBytes)), strings.Repeat("0", 64), bytes.NewReader(verifiedBytes)); err == nil {
 		t.Fatal("file with mismatched expected checksum was published")
 	}
-	replayedID, err := core.CreateFile(ctx, manager, sharedRequest, []string{"assets", "features"}, sharedMetadata, "text/plain", 3, strings.NewReader("one"))
+	replayedID, err := core.CreateFile(ctx, corefiles.Critical, manager, sharedRequest, []string{"assets", "features"}, sharedMetadata, "text/plain", 3, strings.NewReader("one"))
 	if err != nil || replayedID != managerFile {
 		t.Fatalf("idempotent retry: id=%s want=%s err=%v", replayedID, managerFile, err)
 	}
-	if _, err := core.CreateFile(ctx, manager, sharedRequest, []string{"assets"}, map[string]string{"name": "different.txt"}, "text/plain", 3, strings.NewReader("one")); !errors.Is(err, ErrRequestConflict) {
+	if _, err := core.CreateFile(ctx, corefiles.Critical, manager, sharedRequest, []string{"assets"}, map[string]string{"name": "different.txt"}, "text/plain", 3, strings.NewReader("one")); !errors.Is(err, ErrRequestConflict) {
 		t.Fatalf("idempotency key reused for a different request: %v", err)
 	}
-	if _, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "short.txt"}, "text/plain", 4, strings.NewReader("one")); err == nil {
+	if _, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "short.txt"}, "text/plain", 4, strings.NewReader("one")); err == nil {
 		t.Fatal("short upload was accepted")
 	}
-	if _, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "oversized-metadata", "notes": strings.Repeat("x", 1<<20)}, "text/plain", 0, strings.NewReader("")); err == nil {
+	if _, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "oversized-metadata", "notes": strings.Repeat("x", 1<<20)}, "text/plain", 0, strings.NewReader("")); err == nil {
 		t.Fatal("metadata beyond the configured limit was accepted")
 	}
 	listed, _, err := core.ListFiles(ctx, manager, "assets", "", 20)
@@ -1158,7 +1159,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 		}
 	}
 	largePayload := strings.Repeat("L", 16)
-	largeFileID, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "streamed.bin"}, "application/octet-stream", int64(len(largePayload)), strings.NewReader(largePayload))
+	largeFileID, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "streamed.bin"}, "application/octet-stream", int64(len(largePayload)), strings.NewReader(largePayload))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1315,7 +1316,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Core capability could not restore Core file-set membership: %v", err)
 	}
-	hiddenFile, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"restricted"}, map[string]string{"name": "internal.txt"}, "text/plain", 6, strings.NewReader("secret"))
+	hiddenFile, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"restricted"}, map[string]string{"name": "internal.txt"}, "text/plain", 6, strings.NewReader("secret"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1399,7 +1400,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err := core.SetGroupAccess(ctx, manager, deleteUserID, "assets", access.LevelWrite); err != nil {
 		t.Fatal(err)
 	}
-	deleteCandidate, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets", "restricted"}, map[string]string{"name": "delete-through-one-group.txt"}, "text/plain", 1, strings.NewReader("x"))
+	deleteCandidate, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets", "restricted"}, map[string]string{"name": "delete-through-one-group.txt"}, "text/plain", 1, strings.NewReader("x"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1437,7 +1438,7 @@ func TestDisposableCoreV2FileGroupSetAndCacheAcceptance(t *testing.T) {
 	if err != nil || string(data) != "one" || fileMetadataValue(t, renamed, "name") != "renamed.txt" || fileMetadataValue(t, renamed, "caption") != "updated" {
 		t.Fatalf("metadata update changed immutable bytes: bytes=%q file=%+v err=%v", data, renamed, err)
 	}
-	newID, err := core.CreateFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "renamed.txt"}, "text/plain", 3, strings.NewReader("two"))
+	newID, err := core.CreateFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "renamed.txt"}, "text/plain", 3, strings.NewReader("two"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1602,7 +1603,7 @@ func newCoreV2TestConfig(t *testing.T, dsn, migrationDSN, endpoint, bucket, acce
 	cfg := hostconfig.RuntimeConfig{
 		ExecutionProfile:     hostconfig.Full,
 		ResilienceProfile:    hostconfig.Standalone,
-		FileReadPolicy:       hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:     map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		Resources:            hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database:             hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres, URL: dsn, MinConnections: 1, MaxConnections: 5, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second},
 		MigrationDatabaseURL: migrationDSN,
@@ -1677,7 +1678,7 @@ func testCacheListenerReconnect(t *testing.T, ctx context.Context, runtime *Runt
 	t.Cleanup(adminPool.Close)
 
 	listenerPID := waitForCacheListener(t, ctx, adminPool, "core-v2-primary", 0)
-	key, err := runtime.createFile(ctx, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "listener.txt"}, "text/plain", 3, strings.NewReader("abc"))
+	key, err := runtime.createFile(ctx, corefiles.Critical, manager, newRequestKey(t), []string{"assets"}, map[string]string{"name": "listener.txt"}, "text/plain", 3, strings.NewReader("abc"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/Zubrium/core/v3/application/storage"
+	"github.com/Zubrium/core/v3/domain/files"
 )
 
 // PutStagedObject stores opaque temporary bytes before they become a file.
@@ -46,6 +47,7 @@ var ErrChecksumMismatch = storage.ErrChecksumMismatch
 var ErrInvalidSearch = storage.ErrInvalidSearch
 
 type File struct {
+	Class       files.Class
 	ID          string
 	Groups      []string
 	Metadata    map[string]string
@@ -61,25 +63,25 @@ type UploadRequestStatus = storage.UploadRequestStatus
 
 func exposeFile(object storage.Object) File {
 	return File{
-		ID: object.ID, Groups: append([]string(nil), object.Groups...), Metadata: cloneMap(object.Metadata),
+		Class: object.Class, ID: object.ID, Groups: append([]string(nil), object.Groups...), Metadata: cloneMap(object.Metadata),
 		ContentType: object.ContentType, SHA256: object.SHA256, Revision: object.Revision, Size: object.Size,
 	}
 }
 
-func (r *Runtime) createFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+func (r *Runtime) createFile(ctx context.Context, class files.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return "", err
 	}
-	return r.files.Create(ctx, actor, requestKey, groups, metadata, contentType, size, body)
+	return r.files.Create(ctx, actor, class, requestKey, groups, metadata, contentType, size, body)
 }
 
-func (r *Runtime) createFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+func (r *Runtime) createFileVerified(ctx context.Context, class files.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
 	actor, err := r.actor(ctx, session)
 	if err != nil {
 		return "", err
 	}
-	return r.files.CreateVerified(ctx, actor, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
+	return r.files.CreateVerified(ctx, actor, class, requestKey, groups, metadata, contentType, size, expectedSHA256, body)
 }
 
 func (r *Runtime) readFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {

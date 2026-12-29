@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"reflect"
 	"sort"
@@ -14,7 +15,7 @@ import (
 )
 
 type coreV2StorageContract interface {
-	Create(context.Context, access.Principal, string, []string, map[string]string, string, int64, io.Reader) (string, error)
+	Create(context.Context, access.Principal, files.Class, string, []string, map[string]string, string, int64, io.Reader) (string, error)
 	Read(context.Context, access.Principal, string) (io.ReadCloser, Object, error)
 	ReadRange(context.Context, access.Principal, string, int64, int64) (io.ReadCloser, Object, error)
 	Stat(context.Context, access.Principal, string) (Object, error)

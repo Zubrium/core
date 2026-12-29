@@ -54,7 +54,7 @@ func (r Objects) searchVisible(ctx context.Context, actor access.Principal, quer
 			return nil, "", storage.ErrInvalidSearch
 		}
 	}
-	rows, err := r.Pool.Query(ctx, `SELECT o.id::text,o.object_key::text,o.metadata,o.content_type,o.size_bytes,o.sha256,o.revision,o.state,
+	rows, err := r.Pool.Query(ctx, `SELECT o.id::text,o.object_key::text,o.metadata,o.content_type,o.file_class,o.size_bytes,o.sha256,o.revision,o.state,
 		COALESCE(array_agg(fg.group_key ORDER BY fg.group_key) FILTER (WHERE fg.group_key IS NOT NULL AND EXISTS(
 			SELECT 1 FROM access.groups visible_group JOIN access.grants visible_access
 			ON visible_access.group_key=visible_group.group_key
@@ -83,8 +83,11 @@ func (r Objects) searchVisible(ctx context.Context, actor access.Principal, quer
 	for rows.Next() {
 		var object storage.Object
 		var rawMetadata, checksum []byte
-		if err := rows.Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Size, &checksum, &object.Revision, &object.State, &object.Groups); err != nil {
+		if err := rows.Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Class, &object.Size, &checksum, &object.Revision, &object.State, &object.Groups); err != nil {
 			return nil, "", err
+		}
+		if !object.Class.Valid() {
+			return nil, "", storage.ErrUnavailable
 		}
 		if err := json.Unmarshal(rawMetadata, &object.Metadata); err != nil {
 			return nil, "", err

@@ -72,7 +72,7 @@ var transferTables = []transferTable{
 	transferDefinition("access.sessions", "id:u credential_id:u token_hash:x created_at:t last_seen_at:t idle_expires_at:t absolute_expires_at:t revoked_at:t"),
 	transferDefinition("access.groups", "group_key:s active:b"),
 	transferDefinition("access.grants", "user_id:u group_key:s access_level:i"),
-	transferDefinition("files.objects", "id:u object_key:u metadata:j content_type:s size_bytes:i sha256:x revision:i state:s updated_at:t"),
+	transferDefinition("files.objects", "id:u object_key:u metadata:j content_type:s file_class:s size_bytes:i sha256:x revision:i state:s updated_at:t"),
 	transferDefinition("files.memberships", "object_id:u group_key:s"),
 	transferDefinition("files.block_manifests", "object_id:u block_bytes:i hashes:x"),
 	transferDefinition("files.replica_targets", "object_id:u target_id:s confirmed:b generation:i"),
@@ -490,6 +490,9 @@ func transferSelect(table transferTable, dialect string) string {
 }
 
 func transferRows(src, dst *gorm.DB, table transferTable, from, to string) (TransferTableResult, error) {
+	return transferRowsWithClass(src, dst, table, from, to, "")
+}
+func transferRowsWithClass(src, dst *gorm.DB, table transferTable, from, to string, legacyClass string) (TransferTableResult, error) {
 	result := TransferTableResult{Table: table.name}
 	rows, err := src.Raw(transferSelect(table, from)).Rows()
 	if err != nil {
@@ -543,6 +546,11 @@ func transferRows(src, dst *gorm.DB, table transferTable, from, to string) (Tran
 			if table.name == "coordination.tasks" && (col.name == "parent_task_id" || col.name == "emission_key") {
 				bound[i] = nil
 			}
+		}
+		if table.name == "files.objects" && legacyClass != "" {
+			cols = append(cols, "file_class")
+			params = append(params, "?")
+			bound = append(bound, legacyClass)
 		}
 		q := "INSERT INTO " + transferName(table.name, to) + " (" + strings.Join(cols, ",") + ") VALUES (" + strings.Join(params, ",") + ")"
 		if err := dst.Exec(q, bound...).Error; err != nil {

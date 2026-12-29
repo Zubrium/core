@@ -19,13 +19,27 @@ func checkReplicaDevices(cfg config.RuntimeConfig) error {
 }
 
 func checkReplicaFilesystems(replication *config.FileReplicationConfig, device func(string) (uint64, error)) error {
-	if replication == nil || device == nil || replication.Minimum < 1 ||
-		replication.Copies < replication.Minimum || replication.Copies > len(replication.Targets) {
+	if replication == nil || device == nil {
 		return topology.ErrPlacementProof
+	}
+	maxCopies := 0
+	for _, p := range replication.Policies {
+		if p.Minimum < 1 || p.Copies < p.Minimum || p.Copies > len(replication.Targets) {
+			return topology.ErrPlacementProof
+		}
+		if p.Copies > maxCopies {
+			maxCopies = p.Copies
+		}
+	}
+	if maxCopies == 0 {
+		return topology.ErrPlacementProof
+	}
+	if replication.Sharding != nil {
+		maxCopies = len(replication.Targets)
 	}
 	devices := make(map[uint64]bool)
 	// ReplicaWriter writes only the first Copies targets.
-	for _, target := range replication.Targets[:replication.Copies] {
+	for _, target := range replication.Targets[:maxCopies] {
 		if target.Store.Type != string(TypeFS) {
 			continue
 		}

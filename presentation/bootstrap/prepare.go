@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zubrium/core/v3/application/routing"
+	"github.com/Zubrium/core/v3/domain/files"
 	"path/filepath"
 
 	appcache "github.com/Zubrium/core/v3/application/cache"
@@ -129,6 +130,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 		return errors.Join(errs...)
 	}
 	var replicas *objectinfra.ReplicaWriter
+	var replicaClasses map[files.Class]*objectinfra.ReplicaWriter
 	objectStoreStarted := false
 	defer func() {
 		if !objectStoreStarted {
@@ -137,6 +139,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 		}
 	}()
 	if cfg.FileReplication != nil {
+		replicaClasses = make(map[files.Class]*objectinfra.ReplicaWriter)
 		var targets []objectinfra.ReplicaTarget
 		for _, target := range cfg.FileReplication.Targets {
 			sc := target.Store
@@ -159,15 +162,19 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 			}
 			targets = append(targets, objectinfra.ReplicaTarget{ID: target.ID, FailureDomain: target.FailureDomain, Store: objectinfra.GuardedStore{Store: st, Guard: guard.ForResource(placementResources[1])}})
 		}
-		policy := objectinfra.ReplicaPolicy{Copies: cfg.FileReplication.Copies, Minimum: cfg.FileReplication.Minimum}
-		if cfg.FileReplication.Sharding != nil {
-			replicas, err = objectinfra.NewShardedReplicaWriter(targets, policy)
-		} else {
-			replicas, err = objectinfra.NewReplicaWriter(targets, policy)
+		for _, class := range files.Classes() {
+			p := cfg.FileReplication.Policies[class]
+			policy := objectinfra.ReplicaPolicy{Copies: p.Copies, Minimum: p.Minimum}
+			if cfg.FileReplication.Sharding != nil {
+				replicaClasses[class], err = objectinfra.NewShardedReplicaWriter(targets, policy)
+			} else {
+				replicaClasses[class], err = objectinfra.NewReplicaWriter(targets, policy)
+			}
+			if err != nil {
+				return nil, "", fmt.Errorf("configure file replicas for %s: %w", class, err)
+			}
 		}
-		if err != nil {
-			return nil, "", fmt.Errorf("configure file replicas: %w", err)
-		}
+		replicas = replicaClasses[files.Critical]
 	}
 	if recovery, ok := objects.(interface{ Recover(context.Context) error }); ok {
 		if err := recovery.Recover(ctx); err != nil {
@@ -243,21 +250,24 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if replicas != nil {
 		repairRepo := repositories.FileRepairs{Pool: database}
 		timeout := cfg.FileReplication.Worker.ReportTimeout
-		replicas = replicas.WithFailureReporter(func(ctx context.Context, key, target string, _ error) {
-			reportCtx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			_ = repairRepo.MarkSuspect(reportCtx, key, target)
-		})
+		for class, writer := range replicaClasses {
+			replicaClasses[class] = writer.WithFailureReporter(func(ctx context.Context, key, target string, _ error) {
+				reportCtx, cancel := context.WithTimeout(ctx, timeout)
+				defer cancel()
+				_ = repairRepo.MarkSuspect(reportCtx, key, target)
+			})
+		}
+		replicas = replicaClasses[files.Critical]
 	}
 	metadata := repositories.Objects{Pool: database}
-	writer := repositories.Creator{Pool: database, Blocks: cfg.FileBlocks, Replicas: replicas,
+	writer := repositories.Creator{Pool: database, Blocks: cfg.FileBlocks, Replicas: replicaClasses,
 		Store:            objects,
 		MaxMetadataBytes: cfg.MaxMetadataBytes}
 
 	files := storage.NewService(metadata, objects, writer, writer, writer,
 		cfg.MaxObjectBytes, cfg.MaxMetadataBytes, cfg.MaxCachedObjectBytes)
 	files = files.WithBlockVerification(objectinfra.VerifiedStoreReader{Store: objects})
-	files, err = files.WithReadPolicy(cfg.FileReadPolicy)
+	files, err = files.WithReadPolicies(cfg.FileReadPolicies)
 	if err != nil {
 		return nil, "", err
 	}

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"github.com/Zubrium/core/v3/domain/files"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,10 +64,10 @@ func TestLegacyUpgradeSQLite(t *testing.T) {
 		}
 		return h.Finish()
 	}
-	if _, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, prepare, true, true, nil); err != nil {
+	if _, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, files.Critical, prepare, true, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary", "secondary"}, prepare, false, true, nil)
+	plan, err := UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary", "secondary"}, files.Critical, prepare, false, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestLegacyUpgradeSQLite(t *testing.T) {
 	if err = out.QueryRow("SELECT count(*) FROM files_replica_targets WHERE object_id=? AND confirmed=1", id).Scan(&replicas); err != nil || replicas != 2 {
 		t.Fatalf("replicas=%d error=%v", replicas, err)
 	}
-	if _, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, prepare, false, true, nil); err == nil {
+	if _, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, files.Critical, prepare, false, true, nil); err == nil {
 		t.Fatal("occupied destination accepted")
 	}
 }
@@ -111,7 +112,7 @@ func TestLegacyUpgradeFailureQuarantinesDestination(t *testing.T) {
 	}
 	raw.Close()
 	dst := newLegacyDestination(t)
-	_, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, func(context.Context, storage.ObjectMetadata) (storage.BlockManifest, error) {
+	_, err = UpgradeLegacyDatabase(context.Background(), src, dst, []string{"primary"}, files.Critical, func(context.Context, storage.ObjectMetadata) (storage.BlockManifest, error) {
 		return storage.BlockManifest{}, errors.New("corrupt")
 	}, false, true, nil)
 	if err == nil {
@@ -161,15 +162,15 @@ func TestLegacyWorkflowAdoptionRequiresExactContracts(t *testing.T) {
 	prepare := func(context.Context, storage.ObjectMetadata) (storage.BlockManifest, error) {
 		return storage.BlockManifest{}, errors.New("unexpected object")
 	}
-	if _, err = UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, prepare, true, true, nil); err == nil {
+	if _, err = UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, files.Critical, prepare, true, true, nil); err == nil {
 		t.Fatal("unmapped workflow accepted")
 	}
 	adoption := &LegacyWorkflowAdoption{TargetFingerprint: strings.Repeat("c", 64), Operations: []LegacyOperationContract{{Class: "engine.test", Operation: "engine.test/other", Version: 1}}}
-	if _, err = UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, prepare, true, true, adoption); err == nil {
+	if _, err = UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, files.Critical, prepare, true, true, adoption); err == nil {
 		t.Fatal("wrong operation accepted")
 	}
 	adoption.Operations[0].Operation = "engine.test/run"
-	plan, err := UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, prepare, false, true, adoption)
+	plan, err := UpgradeLegacyDatabase(ctx, src, dst, []string{"primary"}, files.Critical, prepare, false, true, adoption)
 	if err != nil || plan.AdoptedWorkflows != 1 {
 		t.Fatalf("adoption %+v %v", plan, err)
 	}

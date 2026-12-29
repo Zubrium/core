@@ -209,7 +209,20 @@ table "objects" {
       type    = "datetime(6)"
     }
   }
+  column "file_class" {
+    null = "false"
+    postgres { type = "text" }
+    sqlite { type = "text" }
+    mariadb {
+      charset = "\"ascii\""
+      collate = "\"ascii_bin\""
+      type = "varchar(16)"
+    }
+  }
   postgres {
+    check "files_objects_class" {
+      expr = "file_class IN ('critical', 'rebuildable', 'ephemeral')"
+    }
     primary_key {
       columns = [column.id]
     }
@@ -254,6 +267,9 @@ table "objects" {
     }
   }
   sqlite {
+    check "files_objects_class" {
+      expr = "file_class IN ('critical', 'rebuildable', 'ephemeral')"
+    }
     primary_key {
       columns = [column.id]
     }
@@ -298,6 +314,9 @@ table "objects" {
     }
   }
   mariadb {
+    check "files_objects_class" {
+      expr = "file_class IN ('critical', 'rebuildable', 'ephemeral')"
+    }
     primary_key {
       columns = [column.id]
     }

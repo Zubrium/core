@@ -1,0 +1,1 @@
+ALTER TABLE `files_objects` ADD COLUMN `file_class` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, ADD CONSTRAINT `files_objects_class` CHECK (`file_class` IN ('critical','rebuildable','ephemeral'));

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"os"
 	"path/filepath"
@@ -90,7 +91,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 			defer wg.Done()
 			u := &uploads[i]
 			id, err := retryTestStorageBusy(ctx, func() (string, error) {
-				return runtime.createFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
+				return runtime.createFileVerified(ctx, corefiles.Critical, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
 			})
 			if err != nil {
 				errs <- fmt.Errorf("synthetic upload %d: %w", i, err)
@@ -161,7 +162,7 @@ func TestSQLiteFilesystemConcurrentUploadsAndWorkflowRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, u := range uploads {
-		id, err := restarted.createFileVerified(ctx, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
+		id, err := restarted.createFileVerified(ctx, corefiles.Critical, session, u.key, []string{"content"}, nil, "video/mp4", int64(len(u.body)), u.hash, strings.NewReader(u.body))
 		if err != nil || id != u.id {
 			t.Fatalf("upload %d retry id=%s original=%s err=%v", i, id, u.id, err)
 		}

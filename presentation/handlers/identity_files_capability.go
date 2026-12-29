@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"github.com/Zubrium/core/v3/domain/files"
 	"io"
 )
 
@@ -15,8 +16,8 @@ type IdentityCapability interface {
 // FilesCapability exposes authorized file and FileSet operations without
 // giving a caller access to Runtime, SQL, S3, or identity administration.
 type FilesCapability interface {
-	CreateFile(context.Context, Session, string, []string, map[string]string, string, int64, io.Reader) (string, error)
-	CreateFileVerified(context.Context, Session, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
+	CreateFile(context.Context, files.Class, Session, string, []string, map[string]string, string, int64, io.Reader) (string, error)
+	CreateFileVerified(context.Context, files.Class, Session, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
 	ReadFile(context.Context, Session, string) (io.ReadCloser, File, error)
 	ReadFileRange(context.Context, Session, string, int64, int64) (io.ReadCloser, File, error)
 	StatFile(context.Context, Session, string) (File, error)
@@ -67,20 +68,20 @@ func (c *filesCapability) runtimeOrError() (*Runtime, error) {
 	return c.runtime, nil
 }
 
-func (c *filesCapability) CreateFile(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+func (c *filesCapability) CreateFile(ctx context.Context, class files.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
 	r, err := c.runtimeOrError()
 	if err != nil {
 		return "", err
 	}
-	return r.createFile(ctx, session, requestKey, groups, metadata, contentType, size, body)
+	return r.createFile(ctx, class, session, requestKey, groups, metadata, contentType, size, body)
 }
 
-func (c *filesCapability) CreateFileVerified(ctx context.Context, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
+func (c *filesCapability) CreateFileVerified(ctx context.Context, class files.Class, session Session, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, checksum string, body io.Reader) (string, error) {
 	r, err := c.runtimeOrError()
 	if err != nil {
 		return "", err
 	}
-	return r.createFileVerified(ctx, session, requestKey, groups, metadata, contentType, size, checksum, body)
+	return r.createFileVerified(ctx, class, session, requestKey, groups, metadata, contentType, size, checksum, body)
 }
 
 func (c *filesCapability) ReadFile(ctx context.Context, session Session, id string) (io.ReadCloser, File, error) {

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"github.com/Zubrium/core/v3/domain/files"
 	"net"
 	"net/url"
 	"os"
@@ -155,11 +156,11 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 				if err := InitializeOfflineDestination(ctx, dst, atlasPath, time.Minute, busy, true); err != nil {
 					t.Fatal(err)
 				}
-				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, true, true, nil)
+				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, files.Critical, prepare, true, true, nil)
 				if err != nil {
 					t.Fatalf("plan: %v", err)
 				}
-				actual, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, nil)
+				actual, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, files.Critical, prepare, false, true, nil)
 				if err != nil {
 					t.Fatalf("copy: %v", err)
 				}
@@ -171,7 +172,7 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 						t.Fatalf("table %s differs", plan.Tables[i].Table)
 					}
 				}
-				if _, err = UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, nil); err == nil {
+				if _, err = UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, files.Critical, prepare, false, true, nil); err == nil {
 					t.Fatal("occupied destination accepted")
 				}
 			})
@@ -194,7 +195,7 @@ func TestLegacyUpgradeMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				adoption := &LegacyWorkflowAdoption{TargetFingerprint: strings.Repeat("c", 64), Operations: []LegacyOperationContract{{Class: "engine.test", Operation: "engine.test/run", Version: 1}}}
-				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, prepare, false, true, adoption)
+				plan, err := UpgradeLegacyDatabase(ctx, sources[from], dst, []string{"primary"}, files.Critical, prepare, false, true, adoption)
 				if err != nil || plan.AdoptedWorkflows != 1 {
 					t.Fatalf("adoption %+v %v", plan, err)
 				}

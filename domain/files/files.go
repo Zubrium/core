@@ -25,6 +25,7 @@ var (
 )
 
 type Object struct {
+	Class         Class
 	BlockManifest *storage.BlockManifest `json:"-"`
 	ReplicaIDs    []string               `json:"-"`
 	ID            string
@@ -77,11 +78,11 @@ type ReplicatedByteReader interface {
 }
 
 type Creator interface {
-	Create(context.Context, access.Principal, string, []string, map[string]string, string, int64, io.Reader) (string, error)
+	Create(context.Context, access.Principal, Class, string, []string, map[string]string, string, int64, io.Reader) (string, error)
 }
 
 type VerifiedCreator interface {
-	CreateVerified(context.Context, access.Principal, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
+	CreateVerified(context.Context, access.Principal, Class, string, []string, map[string]string, string, int64, string, io.Reader) (string, error)
 }
 
 type MetadataWriter interface {

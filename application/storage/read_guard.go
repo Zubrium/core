@@ -10,13 +10,20 @@ import (
 	"github.com/Zubrium/core/v3/domain/files"
 )
 
-// WithReadPolicy installs a bounded policy for active streams. A missing or
-// invalid policy is rejected at composition time.
-func (s Service) WithReadPolicy(policy files.ReadPolicy) (Service, error) {
-	if !policy.Valid() {
+// WithReadPolicies installs a complete, immutable set of class policies.
+func (s Service) WithReadPolicies(policies map[files.Class]files.ReadPolicy) (Service, error) {
+	if len(policies) != len(files.Classes()) {
 		return Service{}, files.ErrInvalid
 	}
-	s.readPolicy = &policy
+	copy := make(map[files.Class]files.ReadPolicy, len(policies))
+	for _, class := range files.Classes() {
+		policy, ok := policies[class]
+		if !ok || !policy.Valid() {
+			return Service{}, files.ErrInvalid
+		}
+		copy[class] = policy
+	}
+	s.readPolicies = copy
 	return s, nil
 }
 
@@ -47,16 +54,21 @@ func (r *guardedRead) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s Service) guarded(ctx context.Context, actor access.Principal, id string, open func(context.Context) (io.ReadCloser, Object, error)) (io.ReadCloser, Object, error) {
-	if s.readPolicy == nil {
-		return open(ctx)
-	}
+func (s Service) guarded(ctx context.Context, actor access.Principal, id string, open func(context.Context, Object) (io.ReadCloser, Object, error)) (io.ReadCloser, Object, error) {
 	if ctx == nil {
 		return nil, Object{}, ErrUnavailable
 	}
-	policy := *s.readPolicy
+	// Resolve the authoritative class before opening the stream.
+	obj, err := s.Stat(ctx, actor, id)
+	if err != nil {
+		return nil, Object{}, err
+	}
+	policy, ok := s.readPolicies[obj.Class]
+	if !ok || !policy.Valid() {
+		return nil, Object{}, ErrUnavailable
+	}
 	streamCtx, cancel := context.WithTimeout(ctx, policy.MaxLifetime)
-	body, obj, err := open(streamCtx)
+	body, obj, err := open(streamCtx, obj)
 	if err != nil {
 		cancel()
 		return nil, Object{}, err
@@ -94,11 +106,11 @@ func (s Service) guarded(ctx context.Context, actor access.Principal, id string,
 }
 
 func (s Service) Read(ctx context.Context, actor access.Principal, id string) (io.ReadCloser, Object, error) {
-	return s.guarded(ctx, actor, id, func(ctx context.Context) (io.ReadCloser, Object, error) { return s.read(ctx, actor, id) })
+	return s.guarded(ctx, actor, id, func(ctx context.Context, obj Object) (io.ReadCloser, Object, error) { return s.read(ctx, actor, obj) })
 }
 
 func (s Service) ReadRange(ctx context.Context, actor access.Principal, id string, start, end int64) (io.ReadCloser, Object, error) {
-	return s.guarded(ctx, actor, id, func(ctx context.Context) (io.ReadCloser, Object, error) {
-		return s.readRange(ctx, actor, id, start, end)
+	return s.guarded(ctx, actor, id, func(ctx context.Context, obj Object) (io.ReadCloser, Object, error) {
+		return s.readRange(ctx, actor, obj, start, end)
 	})
 }

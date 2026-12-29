@@ -8,8 +8,9 @@ not silently moved to new targets.
 ## Placement and acknowledgements
 
 Each target has a stable ID, an object-store configuration and an operator
-supplied failure-domain identifier. The first `Copies` targets form the
-placement for a new file. `Minimum` is the required number of independently
+supplied failure-domain identifier. Each file has an explicit immutable class: critical, rebuildable or ephemeral.
+`FileReplicationConfig.Policies` specifies copies and minimum confirmations for
+each class. Fixed placement uses the first class-specific number of targets. `Minimum` is the required number of independently
 verified copies before the file and upload request become ready. A successful
 write reads each copy back and checks its length and SHA-256. A lost write
 acknowledgement is resolved by verification. The threshold is never reduced
@@ -43,19 +44,20 @@ responsible for staging objects.
 
 ## Limits
 
-The current configuration defines one policy for all newly created files.
-It does not verify physical failure domains through infrastructure adapters.
-An unread file has no periodic full integrity audit. Active-stream revocation
-and per-class drain policies require separate acceptance coverage.
+Physical failure domains require independent infrastructure verification.
+An unread file has no periodic full integrity audit. A missing class policy is
+rejected. Migration 010 requires an empty files table; use the offline v2
+upgrade with an explicit `--file-class` when importing legacy files.
 
 ## Active streams
 
-Every Runtime requires an explicit `FileReadPolicy`. `RevokeActive`
+Every Runtime requires explicit `FileReadPolicies` for all three classes. `RevokeActive`
 rechecks authorization at `RecheckInterval` with `CheckTimeout` and closes
 the stream on a failed check. `DrainActive` allows an already opened stream
 to finish until `MaxLifetime`. Both modes reject new reads after deletion
 or authorization revocation. The lifetime also bounds stalled reads.
-The current policy applies to all files in the Runtime.
+The policy is selected from the class stored with the file. Changing a class
+while replaying an upload request is a conflict.
 
 ## File sharding
 

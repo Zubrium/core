@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
+	corefiles "github.com/Zubrium/core/v3/domain/files"
 	"io"
 	"os"
 	"path/filepath"
@@ -53,13 +54,13 @@ func TestSQLiteFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	content := []byte("local object bytes")
 	checksum := sha256.Sum256(content)
 	requestKey := uuid.NewString()
-	fileID, err := runtime.createFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
+	fileID, err := runtime.createFileVerified(ctx, corefiles.Critical, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
 		t.Fatalf("create file: %v", err)
 	}
-	replayedID, err := runtime.createFileVerified(ctx, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
+	replayedID, err := runtime.createFileVerified(ctx, corefiles.Critical, bootstrap, requestKey, []string{"content"}, map[string]string{"purpose": "acceptance"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil || replayedID != fileID {
 		_ = runtime.Close()
@@ -188,7 +189,7 @@ func TestSQLiteS3RuntimeAcceptanceSurvivesRestart(t *testing.T) {
 	}
 	content := []byte("sqlite database with S3 object")
 	checksum := sha256.Sum256(content)
-	fileID, err := runtime.createFileVerified(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "s3"},
+	fileID, err := runtime.createFileVerified(ctx, corefiles.Critical, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "s3"},
 		"application/octet-stream", int64(len(content)), hex.EncodeToString(checksum[:]), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
@@ -358,7 +359,7 @@ func TestPostgresFilesystemRuntimeAcceptanceSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	content := []byte("PostgreSQL database with local objects")
-	fileID, err := runtime.createFile(ctx, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "fs"},
+	fileID, err := runtime.createFile(ctx, corefiles.Critical, bootstrap, uuid.NewString(), []string{"content"}, map[string]string{"backend": "fs"},
 		"application/octet-stream", int64(len(content)), strings.NewReader(string(content)))
 	if err != nil {
 		_ = runtime.Close()
@@ -406,7 +407,7 @@ func localStorageRuntimeConfig(databasePath string, objectStore hostconfig.Objec
 	return hostconfig.RuntimeConfig{
 		ExecutionProfile:  hostconfig.Full,
 		ResilienceProfile: hostconfig.Standalone,
-		FileReadPolicy:    hostconfig.FileReadPolicy{Mode: hostconfig.DrainActive, MaxLifetime: time.Minute},
+		FileReadPolicies:  map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
 		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database:          hostconfig.DatabaseConfig{PrimaryMode: hostconfig.LocalPrimary, Type: hostconfig.DatabaseTypeSQLite, SQLitePath: databasePath, SQLiteBusyTimeout: 2 * time.Second, MaxConnections: 8},
 		ObjectStore:       objectStore,

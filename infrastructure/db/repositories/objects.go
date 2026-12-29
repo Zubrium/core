@@ -98,14 +98,14 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 	var rawMetadata, checksum, hashes []byte
 	var blockBytes sql.NullInt64
 	var replicated bool
-	err = r.Pool.QueryRow(ctx, `SELECT o.id::text,o.object_key::text,o.metadata,o.content_type,o.size_bytes,o.sha256,o.revision,o.state,
+	err = r.Pool.QueryRow(ctx, `SELECT o.id::text,o.object_key::text,o.metadata,o.content_type,o.file_class,o.size_bytes,o.sha256,o.revision,o.state,
 		EXISTS(SELECT 1 FROM files.replica_targets rt WHERE rt.object_id=o.id),
   (SELECT block_bytes FROM files.block_manifests b WHERE b.object_id=o.id),
 		(SELECT hashes FROM files.block_manifests b WHERE b.object_id=o.id),
 		COALESCE(array_agg(fg.group_key ORDER BY fg.group_key) FILTER (WHERE fg.group_key IS NOT NULL),ARRAY[]::text[])
 		FROM files.objects o LEFT JOIN files.memberships fg ON fg.object_id=o.id
 		WHERE o.id=$1 AND o.state='ready' GROUP BY o.id`, id).
-		Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Size, &checksum, &object.Revision, &object.State, &replicated, &blockBytes, &hashes, &object.Groups)
+		Scan(&object.ID, &object.Key, &rawMetadata, &object.ContentType, &object.Class, &object.Size, &checksum, &object.Revision, &object.State, &replicated, &blockBytes, &hashes, &object.Groups)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return storage.Object{}, storage.ErrNotFound
 	}
@@ -114,6 +114,9 @@ func (r Objects) Find(ctx context.Context, value string) (storage.Object, error)
 	}
 	if err := json.Unmarshal(rawMetadata, &object.Metadata); err != nil {
 		return storage.Object{}, fmt.Errorf("decode file metadata: %w", err)
+	}
+	if !object.Class.Valid() {
+		return storage.Object{}, storage.ErrUnavailable
 	}
 	if object.Metadata == nil {
 		object.Metadata = map[string]string{}
@@ -162,23 +165,35 @@ type ObjectWriter interface {
 }
 
 type Creator struct {
-	Replicas         *objectinfra.ReplicaWriter
+	Replicas         map[storage.Class]*objectinfra.ReplicaWriter
 	Blocks           *objectstorage.BlockConfig
 	Pool             sqldb.Pool
 	Store            ObjectWriter
 	MaxMetadataBytes int64
 }
 
-func (c Creator) Create(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
-	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body, c.Blocks, c.Replicas)
+func (c Creator) Create(ctx context.Context, actor access.Principal, class storage.Class, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, body io.Reader) (string, error) {
+	if !class.Valid() {
+		return "", storage.ErrInvalid
+	}
+	if c.Replicas != nil && c.Replicas[class] == nil {
+		return "", storage.ErrUnavailable
+	}
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, class, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, "", body, c.Blocks, c.Replicas[class])
 	if err != nil {
 		return "", err
 	}
 	return id.String(), nil
 }
 
-func (c Creator) CreateVerified(ctx context.Context, actor access.Principal, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
-	id, err := uploadNew(ctx, c.Pool, c.Store, actor, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body, c.Blocks, c.Replicas)
+func (c Creator) CreateVerified(ctx context.Context, actor access.Principal, class storage.Class, requestKey string, groups []string, metadata map[string]string, contentType string, size int64, expectedSHA256 string, body io.Reader) (string, error) {
+	if !class.Valid() {
+		return "", storage.ErrInvalid
+	}
+	if c.Replicas != nil && c.Replicas[class] == nil {
+		return "", storage.ErrUnavailable
+	}
+	id, err := uploadNew(ctx, c.Pool, c.Store, actor, class, requestKey, groups, metadata, c.MaxMetadataBytes, contentType, size, expectedSHA256, body, c.Blocks, c.Replicas[class])
 	if err != nil {
 		return "", err
 	}
@@ -324,7 +339,7 @@ func (c Creator) Delete(ctx context.Context, actor access.Principal, objectValue
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if err := deleteFileBytes(ctx, conn, c.Store, c.Replicas, id, key); err != nil {
+	if err := deleteFileBytes(ctx, conn, c.Store, c.Replicas[storage.Critical], id, key); err != nil {
 		return fmt.Errorf("delete stored file: %w", err)
 	}
 	return c.finalizeDelete(ctx, conn, id)

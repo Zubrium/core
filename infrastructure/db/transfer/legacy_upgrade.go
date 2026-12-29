@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/Zubrium/core/v3/domain/files"
 	"github.com/Zubrium/core/v3/domain/storage"
 	"gorm.io/gorm"
 )
@@ -22,9 +23,9 @@ type LegacyObjectPreparer func(context.Context, storage.ObjectMetadata) (storage
 // installation. A durable quarantine marker prevents startup until database and
 // object verification have completed. A failed run leaves the destination
 // quarantined and never changes the source.
-func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpoint, targetIDs []string, prepare LegacyObjectPreparer, dryRun, offlineConfirmed bool, adoption *LegacyWorkflowAdoption) (LegacyPlan, error) {
+func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpoint, targetIDs []string, class files.Class, prepare LegacyObjectPreparer, dryRun, offlineConfirmed bool, adoption *LegacyWorkflowAdoption) (LegacyPlan, error) {
 	plan := LegacyPlan{Format: legacyFormat, Dialect: source.Type, Tables: []TransferTableResult{}}
-	if ctx == nil || !offlineConfirmed || len(targetIDs) == 0 || len(targetIDs) > 256 || prepare == nil {
+	if ctx == nil || !class.Valid() || !offlineConfirmed || len(targetIDs) == 0 || len(targetIDs) > 256 || prepare == nil {
 		return plan, errors.New("explicit offline confirmation, target ID and object preparer are required")
 	}
 	seen := map[string]bool{}
@@ -112,7 +113,7 @@ func UpgradeLegacyDatabase(ctx context.Context, source, destination OfflineEndpo
 	}
 	defer dt.Rollback()
 	for _, table := range legacyTables {
-		r, e := transferRows(st, dt, table, source.Type, destination.Type)
+		r, e := transferRowsWithClass(st, dt, table, source.Type, destination.Type, string(class))
 		if e != nil {
 			return plan, fmt.Errorf("copy legacy table %s failed; destination quarantined", table.name)
 		}

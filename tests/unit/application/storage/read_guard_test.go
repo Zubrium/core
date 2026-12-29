@@ -30,10 +30,11 @@ func TestActiveReadPoliciesBoundRevocationAndDrain(t *testing.T) {
 	_, meta, body, _, _, _, _ := testService()
 	revocable := &revocableMetadata{MetadataReader: meta}
 	service := NewService(revocable, body, nil, nil, nil, 100, 128, 0)
-	if _, err := service.WithReadPolicy(files.ReadPolicy{}); err == nil {
+	if _, err := service.WithReadPolicies(nil); err == nil {
 		t.Fatal("missing policy accepted")
 	}
-	revoke, err := service.WithReadPolicy(files.ReadPolicy{Mode: files.RevokeActive, MaxLifetime: time.Second, RecheckInterval: 5 * time.Millisecond, CheckTimeout: 50 * time.Millisecond})
+	rp := files.ReadPolicy{Mode: files.RevokeActive, MaxLifetime: time.Second, RecheckInterval: 5 * time.Millisecond, CheckTimeout: 50 * time.Millisecond}
+	revoke, err := service.WithReadPolicies(map[files.Class]files.ReadPolicy{files.Critical: rp, files.Rebuildable: rp, files.Ephemeral: rp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,8 @@ func TestActiveReadPoliciesBoundRevocationAndDrain(t *testing.T) {
 		t.Fatalf("new range: %v", err)
 	}
 	revocable.denied.Store(false)
-	drain, err := service.WithReadPolicy(files.ReadPolicy{Mode: files.DrainActive, MaxLifetime: 40 * time.Millisecond})
+	dp := files.ReadPolicy{Mode: files.DrainActive, MaxLifetime: 40 * time.Millisecond}
+	drain, err := service.WithReadPolicies(map[files.Class]files.ReadPolicy{files.Critical: dp, files.Rebuildable: rp, files.Ephemeral: dp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,3 +87,36 @@ func TestActiveReadPoliciesBoundRevocationAndDrain(t *testing.T) {
 }
 
 var _ io.ReadCloser = (*guardedRead)(nil)
+
+func TestReadPolicyIsSelectedFromAuthoritativeFileClass(t *testing.T) {
+	_, meta, body, _, _, _, _ := testService()
+	revoke := files.ReadPolicy{Mode: files.RevokeActive, MaxLifetime: time.Second, RecheckInterval: 5 * time.Millisecond, CheckTimeout: 50 * time.Millisecond}
+	drain := files.ReadPolicy{Mode: files.DrainActive, MaxLifetime: 40 * time.Millisecond}
+	revocable := &revocableMetadata{MetadataReader: meta}
+	service, err := NewService(revocable, body, nil, nil, nil, 100, 128, 0).WithReadPolicies(map[files.Class]files.ReadPolicy{
+		files.Critical: revoke, files.Rebuildable: revoke, files.Ephemeral: drain,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.object.Class = files.Ephemeral
+	stream, _, err := service.Read(context.Background(), meta.principal, meta.object.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	revocable.denied.Store(true)
+	time.Sleep(15 * time.Millisecond)
+	b := make([]byte, 1)
+	if n, err := stream.Read(b); n != 1 || err != nil {
+		t.Fatalf("ephemeral drain: %d %v", n, err)
+	}
+	revocable.denied.Store(false)
+	meta.object.Class = "unknown"
+	if _, _, err := service.Read(context.Background(), meta.principal, meta.object.ID); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("unknown class: %v", err)
+	}
+	if _, err := service.WithReadPolicies(map[files.Class]files.ReadPolicy{files.Critical: revoke}); err == nil {
+		t.Fatal("incomplete policies accepted")
+	}
+}

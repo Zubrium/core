@@ -74,24 +74,24 @@ func TestInterruptedUploadCanBeRetriedWithSameKey(t *testing.T) {
 	actor := access.Principal{ID: user.String(), Active: true}
 	key := uuid.NewString()
 	interrupted, cancel := context.WithCancel(ctx)
-	_, err = repositories.UploadNew(interrupted, pool, cancelAfterUpload{store, cancel}, actor, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
+	_, err = repositories.UploadNew(interrupted, pool, cancelAfterUpload{store, cancel}, actor, files.Critical, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
 	cancel()
 	if err == nil {
 		t.Fatal("interrupted upload unexpectedly succeeded")
 	}
-	_, err = repositories.UploadNew(ctx, pool, store, actor, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 5, "", strings.NewReader("other"))
+	_, err = repositories.UploadNew(ctx, pool, store, actor, files.Critical, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 5, "", strings.NewReader("other"))
 	if !errors.Is(err, files.ErrRequestConflict) {
 		t.Fatalf("changed request = %v, want conflict", err)
 	}
-	id, err := repositories.UploadNew(ctx, pool, store, actor, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
+	id, err := repositories.UploadNew(ctx, pool, store, actor, files.Critical, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
 	if err != nil {
 		t.Fatalf("retry interrupted upload: %v", err)
 	}
-	again, err := repositories.UploadNew(ctx, pool, store, actor, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
+	again, err := repositories.UploadNew(ctx, pool, store, actor, files.Critical, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("data"))
 	if err != nil || again != id {
 		t.Fatalf("replay id=%s original=%s err=%v", again, id, err)
 	}
-	_, err = repositories.UploadNew(ctx, pool, store, actor, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("evil"))
+	_, err = repositories.UploadNew(ctx, pool, store, actor, files.Critical, key, []string{"admin"}, map[string]string{}, 65536, "video/mp4", 4, "", strings.NewReader("evil"))
 	if !errors.Is(err, files.ErrRequestConflict) {
 		t.Fatalf("changed completed body = %v, want conflict", err)
 	}
@@ -110,7 +110,7 @@ func TestInterruptedUploadCanBeRetriedWithSameKey(t *testing.T) {
 	}
 	t.Run("lost-object-acknowledgement", func(t *testing.T) {
 		unreliable := lostObjectAcknowledgement{store}
-		id, err := repositories.UploadNew(ctx, pool, unreliable, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, 65536, "text/plain", 4, "", strings.NewReader("data"))
+		id, err := repositories.UploadNew(ctx, pool, unreliable, actor, files.Critical, uuid.NewString(), []string{"admin"}, map[string]string{}, 65536, "text/plain", 4, "", strings.NewReader("data"))
 		if err != nil || id == uuid.Nil {
 			t.Fatalf("reconcile upload: %v", err)
 		}
@@ -160,11 +160,11 @@ func TestBlockManifestUploadAndVerifiedRead(t *testing.T) {
 	actor := access.Principal{ID: user.String(), Active: true}
 	data := "abcdefghijk"
 	key := uuid.NewString()
-	id, err := creator.Create(ctx, actor, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
+	id, err := creator.Create(ctx, actor, files.Critical, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := creator.Create(ctx, actor, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
+	again, err := creator.Create(ctx, actor, files.Critical, key, []string{"admin"}, map[string]string{}, "text/plain", int64(len(data)), strings.NewReader(data))
 	if err != nil || again != id {
 		t.Fatalf("replay %s: %v", again, err)
 	}
@@ -182,7 +182,7 @@ func TestBlockManifestUploadAndVerifiedRead(t *testing.T) {
 	if err != nil || string(got) != "cdefghi" {
 		t.Fatalf("range %q: %v", got, err)
 	}
-	emptyID, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 0, strings.NewReader(""))
+	emptyID, err := creator.Create(ctx, actor, files.Critical, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 0, strings.NewReader(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,15 +278,38 @@ func TestReplicatedFileUploadReadAndDeletionRecovery(t *testing.T) {
 		}
 	})
 	repairs.Replicas = writer
-	creator := repositories.Creator{Pool: pool, Store: stores[0], Replicas: writer, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
+	temporary, err := blockstore.NewReplicaWriter(targets, blockstore.ReplicaPolicy{Copies: 1, Minimum: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	creator := repositories.Creator{Pool: pool, Store: stores[0], Replicas: map[files.Class]*blockstore.ReplicaWriter{files.Critical: writer, files.Ephemeral: temporary}, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
 	actor := access.Principal{ID: user.String(), Active: true}
-	id, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
+	id, err := creator.Create(ctx, actor, files.Critical, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	obj, err := (repositories.Objects{Pool: pool}).Find(ctx, id)
-	if err != nil || len(obj.ReplicaIDs) != 3 || obj.BlockManifest == nil {
+	if err != nil || obj.Class != files.Critical || len(obj.ReplicaIDs) != 3 || obj.BlockManifest == nil {
 		t.Fatalf("placement %+v: %v", obj, err)
+	}
+	// Different classes retain their independent placement and idempotency contract.
+	key := uuid.NewString()
+	tempID, err := creator.Create(ctx, actor, files.Ephemeral, key, []string{"admin"}, map[string]string{}, "text/plain", 4, strings.NewReader("temp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp, err := (repositories.Objects{Pool: pool}).Find(ctx, tempID)
+	if err != nil || temp.Class != files.Ephemeral || len(temp.ReplicaIDs) != 1 {
+		t.Fatalf("ephemeral placement %+v: %v", temp, err)
+	}
+	if _, err := creator.Create(ctx, actor, files.Critical, key, []string{"admin"}, map[string]string{}, "text/plain", 4, strings.NewReader("temp")); !errors.Is(err, files.ErrRequestConflict) {
+		t.Fatalf("class change reused key: %v", err)
+	}
+	if _, err := creator.Create(ctx, actor, files.Rebuildable, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 4, strings.NewReader("temp")); !errors.Is(err, files.ErrUnavailable) {
+		t.Fatalf("missing policy fell back: %v", err)
+	}
+	if err := creator.Delete(ctx, actor, tempID, temp.Revision); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "a", obj.Key), []byte("abXdefgh"), 0600); err != nil {
 		t.Fatal(err)
@@ -386,10 +409,10 @@ func TestSQLiteShardedUploadPersistsExactPlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	creator := repositories.Creator{Pool: pool, Store: targets[0].Store, Replicas: writer, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
+	creator := repositories.Creator{Pool: pool, Store: targets[0].Store, Replicas: map[files.Class]*blockstore.ReplicaWriter{files.Critical: writer}, Blocks: &objects.BlockConfig{BlockBytes: 4, MaxBlocks: 8}, MaxMetadataBytes: 65536}
 	actor := access.Principal{ID: user.String(), Active: true}
 	for range 8 {
-		id, err := creator.Create(ctx, actor, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
+		id, err := creator.Create(ctx, actor, files.Critical, uuid.NewString(), []string{"admin"}, map[string]string{}, "text/plain", 8, strings.NewReader("abcdefgh"))
 		if err != nil {
 			t.Fatal(err)
 		}

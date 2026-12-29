@@ -13,6 +13,7 @@ import (
 	appaccess "github.com/Zubrium/core/v3/application/access"
 	appcache "github.com/Zubrium/core/v3/application/cache"
 	"github.com/Zubrium/core/v3/domain/access"
+	"github.com/Zubrium/core/v3/domain/files"
 	blockdomain "github.com/Zubrium/core/v3/domain/storage"
 	"github.com/Zubrium/core/v3/infrastructure/cache"
 )
@@ -109,7 +110,7 @@ type fakeCreator struct {
 	err     error
 }
 
-func (c *fakeCreator) Create(_ context.Context, _ access.Principal, key string, groups []string, metadata map[string]string, _ string, _ int64, _ io.Reader) (string, error) {
+func (c *fakeCreator) Create(_ context.Context, _ access.Principal, _ files.Class, key string, groups []string, metadata map[string]string, _ string, _ int64, _ io.Reader) (string, error) {
 	c.calls++
 	c.request = key
 	c.groups = groups
@@ -178,7 +179,7 @@ func (testCacheObserver) SetGauge(context.Context, string, float64, ...appcache.
 func (testCacheObserver) ObserveHistogram(context.Context, string, float64, ...appcache.Label) {}
 func testService() (Service, *fakeMetadata, *fakeBytes, *fakeCreator, *fakeWriter, *fakeDeleter, *appcache.Store) {
 	metadata := &fakeMetadata{
-		object:      Object{ID: "file-id", Key: "object-key", Groups: []string{"assets"}, Metadata: map[string]string{"name": "asset.txt"}, Revision: 3, Size: 3, ContentType: "text/plain", Ready: true, State: "ready"},
+		object:      Object{Class: files.Critical, ID: "file-id", Key: "object-key", Groups: []string{"assets"}, Metadata: map[string]string{"name": "asset.txt"}, Revision: 3, Size: 3, ContentType: "text/plain", Ready: true, State: "ready"},
 		principal:   access.Principal{ID: "user-id", Active: true},
 		assignments: []access.GroupAssignment{{Group: "assets", Level: access.LevelWrite, Active: true}, {Group: "archive", Level: access.LevelWrite, Active: true}},
 	}
@@ -195,6 +196,11 @@ func testService() (Service, *fakeMetadata, *fakeBytes, *fakeCreator, *fakeWrite
 		panic(err)
 	}
 	service := NewService(metadata, bytes, creator, writer, deleter, 100, 128, 8).WithAuthorizationCache(store, adapter)
+	policy := files.ReadPolicy{Mode: files.DrainActive, MaxLifetime: time.Minute}
+	service, err = service.WithReadPolicies(map[files.Class]files.ReadPolicy{files.Critical: policy, files.Rebuildable: policy, files.Ephemeral: policy})
+	if err != nil {
+		panic(err)
+	}
 	return service, metadata, bytes, creator, writer, deleter, store
 }
 
@@ -202,7 +208,7 @@ func TestCreateRequiresEveryConfiguredGroupAndPassesCopiedMetadata(t *testing.T)
 	service, _, _, creator, _, _, _ := testService()
 	actor := access.Principal{ID: "user-id", Active: true}
 	metadata := map[string]string{"name": "new.txt"}
-	id, err := service.Create(context.Background(), actor, "00000000-0000-4000-8000-000000000001", []string{"assets", "archive"}, metadata, "text/plain", 1, strings.NewReader("x"))
+	id, err := service.Create(context.Background(), actor, files.Critical, "00000000-0000-4000-8000-000000000001", []string{"assets", "archive"}, metadata, "text/plain", 1, strings.NewReader("x"))
 	if err != nil || id != "new-file" || creator.calls != 1 {
 		t.Fatalf("create: id=%q calls=%d err=%v", id, creator.calls, err)
 	}
@@ -215,7 +221,7 @@ func TestCreateRequiresEveryConfiguredGroupAndPassesCopiedMetadata(t *testing.T)
 	}
 	deniedMetadata := map[string]string{"name": "denied.txt"}
 	service.metadata.(*fakeMetadata).assignments[1].Level = access.LevelRead
-	if _, err := service.Create(context.Background(), actor, "00000000-0000-4000-8000-000000000002", []string{"assets", "archive"}, deniedMetadata, "text/plain", 1, strings.NewReader("x")); !errors.Is(err, ErrForbidden) {
+	if _, err := service.Create(context.Background(), actor, files.Critical, "00000000-0000-4000-8000-000000000002", []string{"assets", "archive"}, deniedMetadata, "text/plain", 1, strings.NewReader("x")); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("upload without level 2 in all groups: %v", err)
 	}
 	if creator.calls != 1 {
@@ -243,7 +249,7 @@ func TestCreateRejectsUnauthorizedInvalidAndOversizedRequests(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := service.Create(context.Background(), tc.actor, tc.key, tc.groups, tc.metadata, tc.contentType, tc.size, tc.body); err == nil {
+			if _, err := service.Create(context.Background(), tc.actor, files.Critical, tc.key, tc.groups, tc.metadata, tc.contentType, tc.size, tc.body); err == nil {
 				t.Fatal("invalid request accepted")
 			}
 		})
