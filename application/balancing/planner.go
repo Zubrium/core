@@ -214,6 +214,7 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 		ns string
 		id uint32
 	}]bool{}
+	demandBySource := make(map[string]Vector)
 	for _, p := range partitions {
 		src, ok := byID[p.Owner]
 		key := struct {
@@ -225,13 +226,17 @@ func Plan(now time.Time, cfg Config, shards []Shard, samples []Sample, partition
 		}
 		seen[key] = true
 		latest := windows[p.Owner][cfg.Window-1]
+		assigned := demandBySource[p.Owner]
 		for metric, v := range p.Demand {
 			// Shared resource totals contain other shards. A partition cannot
-			// account for more than its own source shard contribution.
-			if !finite(v) || v > latest.Usage[metric] {
+			// account for more than its own source shard contribution. The
+			// sum of its partitions must also fit that contribution.
+			assigned[metric] += v
+			if !finite(v) || !finite(assigned[metric]) || assigned[metric] > latest.Usage[metric] {
 				return nil, ErrMeasurements
 			}
 		}
+		demandBySource[p.Owner] = assigned
 		if !sustained[p.Owner] || !p.LastMoved.IsZero() && now.Sub(p.LastMoved) < cfg.Cooldown {
 			continue
 		}

@@ -4,6 +4,7 @@ package balancing
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -231,5 +232,22 @@ func TestPlanRejectsMissingMetricDeclarations(t *testing.T) {
 	parts[0].Present &^= 1 << Memory
 	if p, err := Plan(now, cfg, shards, samples, parts); !errors.Is(err, ErrMeasurements) || p != nil {
 		t.Fatalf("missing partition metric: %+v %v", p, err)
+	}
+}
+
+func TestPlanRejectsOverlappingPartitionDemand(t *testing.T) {
+	now, cfg, shards, samples, parts := fixturePlan()
+	for metric := Metric(0); metric < metricCount; metric++ {
+		t.Run(fmt.Sprint(metric), func(t *testing.T) {
+			p := append([]Partition(nil), parts...)
+			// Each partition fits on its own, but their sum exceeds the
+			// source shard's measured contribution of 90.
+			p[0].Demand[metric] = 60
+			p[1].Demand[metric] = 40
+			move, err := Plan(now, cfg, shards, samples, p)
+			if move != nil || !errors.Is(err, ErrMeasurements) {
+				t.Fatalf("overlapping demand: move=%+v err=%v", move, err)
+			}
+		})
 	}
 }
