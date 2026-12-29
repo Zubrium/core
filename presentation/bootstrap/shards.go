@@ -400,6 +400,11 @@ func openShards(ctx context.Context, cfg config.RuntimeConfig, system db.Pool, s
 	if err != nil {
 		return fail(err)
 	}
+	if cfg.Sharding.OperationObserver != nil {
+		if err = d.SetOperationObserver(cfg.Sharding.OperationObserver); err != nil {
+			return fail(err)
+		}
+	}
 	m.directory = d
 	m.pools = repositories.NewShardPools(pools)
 	w := cfg.Sharding.MigrationWorker

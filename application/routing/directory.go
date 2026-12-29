@@ -134,6 +134,7 @@ func (d *Directory) refresh(ctx context.Context, key location) error {
 	if err != nil {
 		return err
 	}
+	snapshot.observer = old.observer
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -149,6 +150,27 @@ func (d *Directory) refresh(ctx context.Context, key location) error {
 		return topology.ErrStaleMap
 	}
 	d.routes[key] = snapshot
+	return nil
+}
+
+// SetOperationObserver installs an observer on existing and future snapshots.
+// Published snapshots remain immutable while in use by concurrent requests.
+func (d *Directory) SetOperationObserver(observer OperationObserver) error {
+	if observer == nil {
+		return ErrPlacement
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, snapshot := range d.routes {
+		if snapshot == nil || snapshot.observer != nil {
+			return ErrPlacement
+		}
+	}
+	for key, snapshot := range d.routes {
+		copy := *snapshot
+		copy.observer = observer
+		d.routes[key] = &copy
+	}
 	return nil
 }
 

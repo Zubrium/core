@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Zubrium/core/v3/domain/data"
 	"github.com/Zubrium/core/v3/domain/topology"
@@ -19,6 +20,41 @@ type Snapshot struct {
 	owners            []string
 	stores            map[string]data.Repository
 	all               []string
+	observer          OperationObserver
+}
+
+// Attempt describes one completed call to a physical owner. Lists may span
+// partitions, in which case PartitionKnown is false. No keys or values are sent.
+type Attempt struct {
+	Module, Namespace, Shard string
+	Partition                uint32
+	PartitionKnown           bool
+	Generation               uint64
+	Elapsed                  time.Duration
+}
+
+// OperationObserver must be concurrency-safe and return promptly.
+type OperationObserver interface{ ObserveAttempt(Attempt) }
+
+func (s *Snapshot) observe(shard string, part uint32, known bool) func() {
+	if s.observer == nil {
+		return func() {}
+	}
+	start := time.Now()
+	return func() {
+		s.observer.ObserveAttempt(Attempt{Module: s.module, Namespace: s.namespace, Shard: shard, Partition: part, PartitionKnown: known, Generation: s.generation, Elapsed: time.Since(start)})
+	}
+}
+
+func (s *Snapshot) observeKey(module string, key data.Key) func() {
+	if s.observer == nil {
+		return func() {}
+	}
+	part, err := s.resolve(module, key)
+	if err != nil {
+		return func() {}
+	}
+	return s.observe(s.owners[part], part, true)
 }
 
 func NewSnapshot(module, namespace string, generation uint64, p topology.Placement, owners []string, stores map[string]data.Repository) (*Snapshot, error) {
@@ -58,6 +94,9 @@ func (s *Snapshot) Get(ctx context.Context, m string, k data.Key) (data.Record, 
 	if e != nil {
 		return data.Record{}, e
 	}
+	if s.observer != nil {
+		defer s.observeKey(m, k)()
+	}
 	return r.Get(ctx, m, k)
 }
 func (s *Snapshot) GetWithPolicy(ctx context.Context, m string, k data.Key, policy data.ReadPolicy) (data.Record, error) {
@@ -66,9 +105,15 @@ func (s *Snapshot) GetWithPolicy(ctx context.Context, m string, k data.Key, poli
 		return data.Record{}, err
 	}
 	if cr, ok := r.(data.ConsistentRepository); ok {
+		if s.observer != nil {
+			defer s.observeKey(m, k)()
+		}
 		return cr.GetWithPolicy(ctx, m, k, policy)
 	}
 	if policy.Mode == data.ReadStrong && policy.Valid() {
+		if s.observer != nil {
+			defer s.observeKey(m, k)()
+		}
 		return r.Get(ctx, m, k)
 	}
 	return data.Record{}, data.ErrInvalid
@@ -78,6 +123,9 @@ func (s *Snapshot) GetExpired(ctx context.Context, m string, k data.Key) (data.R
 	if e != nil {
 		return data.Record{}, e
 	}
+	if s.observer != nil {
+		defer s.observeKey(m, k)()
+	}
 	return r.GetExpired(ctx, m, k)
 }
 func (s *Snapshot) Put(ctx context.Context, m string, k data.Key, v data.Value, rev data.Revision, a, b int) (data.Record, error) {
@@ -85,12 +133,18 @@ func (s *Snapshot) Put(ctx context.Context, m string, k data.Key, v data.Value, 
 	if e != nil {
 		return data.Record{}, e
 	}
+	if s.observer != nil {
+		defer s.observeKey(m, k)()
+	}
 	return r.Put(ctx, m, k, v, rev, a, b)
 }
 func (s *Snapshot) Delete(ctx context.Context, m string, k data.Key, rev data.Revision) error {
 	r, e := s.store(m, k)
 	if e != nil {
 		return e
+	}
+	if s.observer != nil {
+		defer s.observeKey(m, k)()
 	}
 	return r.Delete(ctx, m, k, rev)
 }
@@ -105,6 +159,9 @@ func (s *Snapshot) Batch(ctx context.Context, m string, ops []data.Mutation, max
 			return data.ErrInvalid
 		}
 		first = id
+	}
+	if s.observer != nil {
+		defer s.observe(s.owners[first], first, true)()
 	}
 	return s.stores[s.owners[first]].Batch(ctx, m, ops, maxOps, maxBytes, payload, index)
 }
@@ -208,11 +265,13 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 		var records []data.Record
 		var next string
 		var err error
+		finished := s.observe(owner, 0, false)
 		if expired {
 			keys, records, next, err = r.ListExpired(ctx, m, ns, t, id, after, limit)
 		} else {
 			keys, records, next, err = r.List(ctx, m, ns, t, id, after, selectors, limit)
 		}
+		finished()
 		if err != nil {
 			return nil, nil, "", err
 		}

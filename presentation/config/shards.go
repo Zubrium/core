@@ -5,6 +5,7 @@ import (
 	"errors"
 	appaccess "github.com/Zubrium/core/v3/application/access"
 	"github.com/Zubrium/core/v3/application/balancing"
+	"github.com/Zubrium/core/v3/application/routing"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"path/filepath"
 	"reflect"
@@ -46,6 +47,7 @@ type DynamicShardsConfig struct {
 }
 
 type ShardingConfig struct {
+	OperationObserver     routing.OperationObserver `json:"-"`
 	Dynamic               *DynamicShardsConfig
 	Access                ShardingAccess
 	MigrationWorker       MigrationWorkerConfig
