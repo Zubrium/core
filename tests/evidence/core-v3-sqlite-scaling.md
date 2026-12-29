@@ -43,3 +43,35 @@ Balanced RPS, server failover capacity or cross-version regression.
 
 The measurements above used the original one-second queue budget (749e16b).
 [Linux CI](https://github.com/Zubrium/core/actions/runs/52277377440) rejected requests during saturation. The conservation fixture now allows 10 seconds for admission and SQLite busy waits and records maximum latency. Production settings are unchanged. The earlier numbers do not establish latency under the new budget.
+
+## Extended run on 68939ae
+
+Apple M4, 10 logical CPUs, Go 1.26.4, macOS arm64. The command above
+passed all 18 cells and verified 73,728 successful increments. Each cell
+used eight clients and 4,096 cycles. The private root
+`/tmp/zubrium-core-v3-scale-iyd0r3l_` was removed and its absence verified.
+No external database, network listener or existing data was used.
+
+| Files | Distribution | Cycles/s | p50 µs | p95 µs | p99 µs | CAS conflicts |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | uniform | 2818.5 | 2839 | 3058 | 3573 | 0 |
+| 1 | hot-group | 2838.8 | 2779 | 3019 | 3148 | 0 |
+| 1 | hot-key | 634.5 | 11017 | 22277 | 35849 | 19186 |
+| 2 | uniform | 3437.4 | 2304 | 2663 | 2955 | 0 |
+| 2 | hot-group | 2866.5 | 2741 | 2980 | 3071 | 0 |
+| 2 | hot-key | 644.5 | 10974 | 22690 | 40169 | 18939 |
+| 4 | uniform | 3410.7 | 2281 | 2733 | 3750 | 0 |
+| 4 | hot-group | 2770.6 | 2777 | 3024 | 3178 | 0 |
+| 4 | hot-key | 631.3 | 11069 | 21931 | 33926 | 19338 |
+| 8 | uniform | 3385.9 | 2281 | 2815 | 4093 | 0 |
+| 8 | hot-group | 2813.3 | 2755 | 3022 | 3133 | 0 |
+| 8 | hot-key | 631.5 | 11041 | 22333 | 44075 | 19313 |
+| 16 | uniform | 3355.0 | 2319 | 2736 | 3887 | 0 |
+| 16 | hot-group | 2854.5 | 2738 | 3016 | 3125 | 0 |
+| 16 | hot-key | 636.7 | 11022 | 22149 | 36971 | 19246 |
+| 32 | uniform | 3390.8 | 2307 | 2660 | 2991 | 0 |
+| 32 | hot-group | 2839.3 | 2740 | 3027 | 3167 | 0 |
+| 32 | hot-key | 642.6 | 11005 | 22274 | 40224 | 19021 |
+
+This short local closed-loop run does not establish a sustained production
+RPS limit. The shared disk and single hot key limit scaling.
