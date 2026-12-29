@@ -25,6 +25,10 @@ on:
         description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
         type: string
         default: '{}'
+      resources:
+        description: 'JSON map of backend to [resource slots, database connections]'
+        type: string
+        default: '{"sqlite-fs":[3,12],"sqlite-minio":[3,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}'
 
 permissions:
   contents: read
@@ -62,14 +66,19 @@ jobs:
           PROFILE: ${{ inputs.profile || 'smoke' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
           TARGETS: ${{ inputs.targets || '{}' }}
+          RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[3,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
           case "$PROFILE" in smoke|recovery|capacity|release-peak|release-endurance) ;; *) exit 1 ;; esac
+          limits=$(python3 -c 'import json,os; a,b=json.loads(os.environ["RESOURCES"])[os.environ["BACKEND"]]; assert type(a) is int and type(b) is int and 3<=a<b<=256; print(a,b)')
+          set -- $limits
+          slots=$1
+          connections=$2
           set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
-            --report-root "$RUNNER_TEMP/core-real-evidence"
+            --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections"
           if [ "$STORAGE_TIMING" = true ]; then
             set -- "$@" --storage-timing
           fi

@@ -52,6 +52,8 @@ def main():
     parser.add_argument("--report-root", type=Path, required=True)
     parser.add_argument("--storage-timing", action="store_true")
     parser.add_argument("--target-rps", type=int)
+    parser.add_argument("--resource-slots", type=int, default=3)
+    parser.add_argument("--db-connections", type=int, default=12)
     parser.add_argument("--minio-binary", type=Path)
     parser.add_argument("--compare-binary", type=Path)
     parser.add_argument("--compare-v2", action="store_true")
@@ -59,6 +61,8 @@ def main():
     parser.add_argument("--compare-rps", type=int)
     parser.add_argument("--compare-seconds", type=int)
     args = parser.parse_args()
+    if not 3 <= args.resource_slots < args.db_connections <= 256:
+        parser.error("resource slots must be at least 3 and fewer than database connections (max 256)")
     if args.storage_timing and args.profile == "compare":
         parser.error("timing is not supported on baseline comparison")
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
@@ -85,7 +89,8 @@ def main():
                 "database": f"zubrium_core_load_{run}" if dbtype != "sqlite" else "fixture SQLite",
                 "bucket": f"zubrium-core-load-{run}" if storage == "minio" else None,
                 "volumes": [], "storage": "container tmpfs and private fixture temporary directory",
-                "report": str(report), "target_rps": args.target_rps}
+                "report": str(report), "target_rps": args.target_rps,
+                "resource_slots": args.resource_slots, "db_connections": args.db_connections}
     (report / "preflight.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest), flush=True)
     # Refuse to take over any listener, container or network.
@@ -102,7 +107,9 @@ def main():
     password = secrets.token_hex(24)
     runtime_password = secrets.token_hex(24)
     REDACTIONS.update((password, runtime_password))
-    env = {**os.environ, "CORE_LOAD_RUN_ID": run, "CORE_LOAD_CONFIRM": run}
+    env = {**os.environ, "CORE_LOAD_RUN_ID": run, "CORE_LOAD_CONFIRM": run,
+           "CORE_LOAD_RESOURCE_SLOTS": str(args.resource_slots),
+           "CORE_LOAD_DB_CONNECTIONS": str(args.db_connections)}
     try:
         if names:
             net_id = docker("network", "create", "--label", "zubrium.qa.run=" + run, network).stdout.strip()
@@ -202,7 +209,8 @@ def main():
             return
         cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", "smoke" if args.profile == "recovery" else args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
-               "--max-requests", "20000000", "--workload", args.workload]
+               "--max-requests", "20000000", "--workload", args.workload,
+               "--resource-slots", str(args.resource_slots), "--db-connections", str(args.db_connections)]
         if args.storage_timing:
             cmd.append("--storage-timing")
         if args.profile == "recovery":
