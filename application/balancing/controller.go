@@ -133,9 +133,9 @@ func (c Controller) ShouldCancel(ctx context.Context, scope Scope, m topology.Mi
 	return p.Partition != m.Partition || p.Generation != m.Generation || p.Source != m.Source || p.Target != m.Target, nil
 }
 
-// validateObservedPlacement verifies all current owners for this namespace and
-// every supplied partition against the authoritative map. It cannot prove the
-// measurement source included unrelated namespaces sharing physical resources.
+// validateObservedPlacement verifies all current owners and partitions for
+// this namespace against the authoritative map. It cannot prove the source
+// included unrelated namespaces sharing physical resources.
 func validateObservedPlacement(snapshot Snapshot, placement topology.Map) error {
 	if !placement.Valid() {
 		return topology.ErrStaleMap
@@ -149,10 +149,18 @@ func validateObservedPlacement(snapshot Snapshot, placement topology.Map) error 
 			return ErrMeasurements
 		}
 	}
+	if len(snapshot.Partitions) != len(placement.Owners) {
+		return ErrMeasurements
+	}
+	seen := make([]bool, len(placement.Owners))
 	for _, part := range snapshot.Partitions {
 		if part.Generation != placement.Generation || uint64(part.ID) >= uint64(len(placement.Owners)) || placement.Owners[part.ID] != part.Owner {
 			return topology.ErrStaleMap
 		}
+		if seen[part.ID] {
+			return ErrMeasurements
+		}
+		seen[part.ID] = true
 	}
 	return nil
 }

@@ -112,6 +112,10 @@ skipped because disposable services were not configured on the host.
 
 - Bounded per-key admission has local race-tested queue coverage; load and
   multi-process fairness acceptance remain open (local queues are not shared).
+- A regression test reproduced migration admission with an omitted partition.
+  The controller now checks complete, unique partition coverage against the
+  catalog. Targeted controller unit tests and the three SQLite replan scenarios
+  passed under the race detector.
 - [Local paired SQLite routing-observer load](../tests/evidence/core-v3-routing-observation-load.md) completed 6/6 short runs with zero errors. This is not the full physical collector or a release performance gate.
 - Automatic balancing still requires a trusted measurement provider. The
   SQLite tests use controlled inputs and do not establish production

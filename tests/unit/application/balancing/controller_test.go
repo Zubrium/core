@@ -311,7 +311,7 @@ func TestControllerRejectsIncompleteAndStalePlacementObservations(t *testing.T) 
 	})
 	t.Run("stale other partition", func(t *testing.T) {
 		observed := append([]Partition(nil), parts...)
-		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2, Present: AllMetrics})
+		observed[1].Owner = "b"
 		submit := &submitStub{}
 		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Submitter: submit, Now: func() time.Time { return now }}
 		move, err := c.Tick(context.Background(), scope)
@@ -337,7 +337,7 @@ func TestControllerRecheckRejectsIncompleteAndStalePlacementObservations(t *test
 	})
 	t.Run("stale other partition", func(t *testing.T) {
 		observed := append([]Partition(nil), parts...)
-		observed = append(observed, Partition{Namespace: "content", ID: 0, Owner: "b", Generation: 2, Present: AllMetrics})
+		observed[1].Owner = "b"
 		c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: observed}}, Catalog: catalogStub{placement: base}, Now: func() time.Time { return now }}
 		_, err := c.ShouldCancel(context.Background(), scope, m)
 		if !errors.Is(err, topology.ErrStaleMap) {
@@ -486,5 +486,17 @@ func TestAssessSQLiteCapacityValidatesInventoryAndFreshness(t *testing.T) {
 	c.Inventory = advancingInventory{ids: []string{"a", "b"}, advance: func() { clock = clock.Add(2 * policy.MaxSampleAge) }}
 	if d, err := c.AssessSQLiteCapacity(context.Background(), scope); err != nil || d.Needed {
 		t.Fatalf("stale after inventory: %+v %v", d, err)
+	}
+}
+
+func TestControllerRejectsOmittedPartition(t *testing.T) {
+	now, policy, shards, samples, parts := fixturePlan()
+	scope := Scope{Module: "engine", Namespace: "content", Policy: policy}
+	placement := topology.Map{Generation: 2, Policy: topology.Placement{Strategy: topology.Hash, Partitions: 2}, Owners: []string{"a", "a"}}
+	submit := &submitStub{}
+	c := Controller{Inventory: inventoryStub{ids: []string{"a", "b"}}, Measurements: measurementStub{snapshot: Snapshot{Shards: shards, Samples: samples, Partitions: parts[:1]}}, Catalog: catalogStub{placement: placement}, Submitter: submit, Now: func() time.Time { return now }}
+	move, err := c.Tick(context.Background(), scope)
+	if !errors.Is(err, ErrMeasurements) || move != nil || len(submit.moves) != 0 {
+		t.Fatalf("omitted partition: move=%+v err=%v submissions=%d", move, err, len(submit.moves))
 	}
 }

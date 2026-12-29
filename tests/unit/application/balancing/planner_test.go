@@ -24,7 +24,7 @@ func fixturePlan() (time.Time, Config, []Shard, []Sample, []Partition) {
 		demand[i] = 30
 	}
 	samples := []Sample{{At: now.Add(-time.Second), Shard: "a", Usage: x, Present: AllMetrics}, {At: now, Shard: "a", Usage: x, Present: AllMetrics}, {At: now.Add(-time.Second), Shard: "b", Usage: y, Present: AllMetrics}, {At: now, Shard: "b", Usage: y, Present: AllMetrics}}
-	return now, cfg, []Shard{a, b}, samples, []Partition{{Namespace: "content", ID: 1, Owner: "a", Generation: 2, Demand: demand, Present: AllMetrics}}
+	return now, cfg, []Shard{a, b}, samples, []Partition{{Namespace: "content", ID: 1, Owner: "a", Generation: 2, Demand: demand, Present: AllMetrics}, {Namespace: "content", ID: 0, Owner: "a", Generation: 2, Present: AllMetrics}}
 }
 func TestPlanSustainedPressure(t *testing.T) {
 	now, cfg, s, samples, parts := fixturePlan()
