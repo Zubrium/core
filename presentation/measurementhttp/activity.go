@@ -113,7 +113,7 @@ type ClientConfig struct {
 	Certificate          tls.Certificate
 	Timeout              time.Duration
 	MaxBytes             int64
-	MaxSeries            int
+	MaxSeries            int // Required by NewClient for activity reports only.
 	MaxConnections       int
 }
 
@@ -126,10 +126,17 @@ type Client struct {
 }
 
 func NewClient(cfg ClientConfig) (*Client, error) {
+	if cfg.MaxSeries < 1 {
+		return nil, ErrTransport
+	}
+	return newClient(cfg)
+}
+
+func newClient(cfg ClientConfig) (*Client, error) {
 	u, err := url.Parse(cfg.Endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 		cfg.ServerName == "" || cfg.Roots == nil || len(cfg.Certificate.Certificate) == 0 || cfg.Timeout <= 0 ||
-		cfg.MaxBytes < 1 || cfg.MaxBytes > 16<<20 || cfg.MaxSeries < 1 || cfg.MaxConnections < 1 {
+		cfg.MaxBytes < 1 || cfg.MaxBytes > 16<<20 || cfg.MaxConnections < 1 {
 		return nil, ErrTransport
 	}
 	tr := &http.Transport{
