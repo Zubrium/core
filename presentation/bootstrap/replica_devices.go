@@ -24,21 +24,21 @@ func checkReplicaFilesystems(replication *config.FileReplicationConfig, device f
 		return topology.ErrPlacementProof
 	}
 	devices := make(map[uint64]bool)
-	remote := 0
 	// ReplicaWriter writes only the first Copies targets.
 	for _, target := range replication.Targets[:replication.Copies] {
 		if target.Store.Type != string(TypeFS) {
-			remote++
 			continue
 		}
 		id, err := device(target.Store.Directory)
 		if err != nil {
 			return fmt.Errorf("inspect local replica %s: %w", target.ID, topology.ErrPlacementProof)
 		}
+		// Any subset may acknowledge a write when other targets fail.
+		// Duplicate local devices must never count as separate copies.
+		if devices[id] {
+			return topology.ErrPlacementProof
+		}
 		devices[id] = true
-	}
-	if len(devices)+remote < replication.Minimum {
-		return topology.ErrPlacementProof
 	}
 	return nil
 }

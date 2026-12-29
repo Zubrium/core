@@ -174,3 +174,46 @@ func TestPhysicalPlacementHonorsCancellation(t *testing.T) {
 		t.Fatalf("canceled validation: %v", err)
 	}
 }
+
+type placementProbe func(topology.Resource) topology.PlacementProof
+
+func (p placementProbe) VerifyPlacement(_ context.Context, r topology.Resource) (topology.PlacementProof, error) {
+	return p(r), nil
+}
+
+func TestPlacementMustStillBeValidAtInstallation(t *testing.T) {
+	db := topology.Resource{Kind: "database", ID: "one", Identity: "a"}
+	files := topology.Resource{Kind: "files", ID: "two", Identity: "b"}
+	probe := placementProbe(func(r topology.Resource) topology.PlacementProof {
+		until := time.Now().Add(time.Hour)
+		if r == files {
+			until = time.Now()
+			time.Sleep(time.Millisecond)
+		}
+		return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true, ValidUntil: until, Copies: []topology.Copy{
+			{Disk: "a", Node: "n1", Zone: "z1", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "n2", Zone: "z2", Durable: true, Synchronous: true},
+		}}
+	})
+	if _, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{db, files}, probe); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Errorf("startup accepted expired proof: %v", err)
+	}
+	g, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{db}, probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = g.AddResource(t.Context(), files); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Errorf("registration accepted expired proof: %v", err)
+	}
+	contradiction := placementProbe(func(r topology.Resource) topology.PlacementProof {
+		p := probe(db)
+		p.Resource = r
+		if r == files {
+			p.Copies[0].Zone = "z3"
+		}
+		return p
+	})
+	if _, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{db, files}, contradiction); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Errorf("inconsistent node zones accepted: %v", err)
+	}
+}

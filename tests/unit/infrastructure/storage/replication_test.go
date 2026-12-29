@@ -106,3 +106,45 @@ func TestReplicaWriterRejectsTruncatedAndCancelledInput(t *testing.T) {
 		t.Fatalf("cancel: %v", err)
 	}
 }
+
+type expiringWriteGuard struct {
+	calls       int
+	validChecks int
+}
+
+func (g *expiringWriteGuard) Check(context.Context) error {
+	g.calls++
+	if g.calls > g.validChecks {
+		return errPlacementLost
+	}
+	return nil
+}
+
+var errPlacementLost = errors.New("placement lost")
+
+func TestReplicaAcknowledgementRequiresCurrentProof(t *testing.T) {
+	key := "00000000-0000-0000-0000-000000000001"
+	data := []byte("verified")
+	h, _ := domain.NewBlockHasher(8, 1)
+	_, _ = h.Write(data)
+	m, _ := h.Finish()
+	for _, n := range []int{0, 1} {
+		store := &memoryReplica{}
+		if n == 0 {
+			store.data = data
+		}
+		guard := &expiringWriteGuard{validChecks: n}
+		w, err := NewReplicaWriter([]ReplicaTarget{{"a", "one", GuardedStore{Store: store, Guard: guard}}}, ReplicaPolicy{1, 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := w.Write(t.Context(), key, bytes.NewReader(data), int64(len(data)), "text/plain")
+		if !errors.Is(err, errPlacementLost) || len(ids) != 0 {
+			t.Errorf("checks=%d invalid write acknowledgement: %v %v", n, ids, err)
+		}
+		ids, err = w.Repair(t.Context(), key, m, []string{"a"}, []string{"a"}, "text/plain")
+		if !errors.Is(err, errPlacementLost) || len(ids) != 0 {
+			t.Errorf("checks=%d invalid repair acknowledgement: %v %v", n, ids, err)
+		}
+	}
+}

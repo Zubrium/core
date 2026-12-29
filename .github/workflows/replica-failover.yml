@@ -1,0 +1,43 @@
+name: Controlled SQL failover
+
+on:
+  push:
+    paths:
+      - 'infrastructure/db/**'
+      - 'application/resilience/**'
+      - 'tests/replica/**'
+      - 'tests/e2e/infrastructure/db/**'
+      - '.github/workflows/replica-failover.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  failover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: postgres:16-alpine
+            script: postgres-failover.sh
+          - image: mariadb:11.4
+            script: mariadb-failover.sh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run isolated failover on hosted runner
+        env:
+          IMAGE: ${{ matrix.image }}
+          SCRIPT: ${{ matrix.script }}
+          GOFLAGS: -race
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          docker pull "$IMAGE"
+          bash "tests/replica/$SCRIPT"

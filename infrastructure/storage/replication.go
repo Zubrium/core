@@ -78,8 +78,8 @@ func (w *ReplicaWriter) Write(ctx context.Context, key string, body io.Reader, s
 		}(target, r, item.done)
 	}
 	stop := context.AfterFunc(ctx, func() {
-		for _, p := range pipes {
-			_ = p.w.CloseWithError(ctx.Err())
+		for i := range pipes {
+			_ = pipes[i].w.CloseWithError(ctx.Err())
 		}
 	})
 	defer stop()
@@ -125,7 +125,11 @@ func (w *ReplicaWriter) Write(ctx context.Context, key string, body io.Reader, s
 	confirmed := make([]string, 0, len(pipes))
 	var failures []error
 	for _, p := range pipes {
-		if err := verifyReplica(ctx, p.target.Store, key, size, expected); err != nil {
+		err := verifyReplica(ctx, p.target.Store, key, size, expected)
+		if err == nil {
+			err = confirmReplica(ctx, p.target.Store)
+		}
+		if err != nil {
 			failures = append(failures, fmt.Errorf("target %s: %w", p.target.ID, err))
 		} else {
 			confirmed = append(confirmed, p.target.ID)
@@ -153,6 +157,16 @@ func verifyReplica(ctx context.Context, store domain.Store, key string, size int
 	}
 	if n != size || !equalDigest(h.Sum(nil), expected) {
 		return domain.ErrIntegrity
+	}
+	return ctx.Err()
+}
+
+func confirmReplica(ctx context.Context, store domain.Store) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if guarded, ok := store.(interface{ ConfirmWrite(context.Context) error }); ok {
+		return guarded.ConfirmWrite(ctx)
 	}
 	return nil
 }
@@ -278,7 +292,11 @@ func (w *ReplicaWriter) Repair(ctx context.Context, key string, m domain.BlockMa
 		}
 		target := byID[id]
 		if verifyReplica(ctx, target.Store, key, m.Size, m.SHA256[:]) == nil {
-			confirmed = append(confirmed, id)
+			if err := confirmReplica(ctx, target.Store); err != nil {
+				failures = append(failures, fmt.Errorf("confirm target %s: %w", id, err))
+			} else {
+				confirmed = append(confirmed, id)
+			}
 			continue
 		}
 		var sources []Replica
@@ -309,6 +327,9 @@ func (w *ReplicaWriter) Repair(ctx context.Context, key string, m domain.BlockMa
 		if err = target.Store.Delete(ctx, key); err == nil || errors.Is(err, domain.ErrNotFound) {
 			_ = target.Store.Put(ctx, key, source, m.Size, contentType)
 			err = verifyReplica(ctx, target.Store, key, m.Size, m.SHA256[:])
+			if err == nil {
+				err = confirmReplica(ctx, target.Store)
+			}
 		}
 		_ = source.Close()
 		if err != nil {

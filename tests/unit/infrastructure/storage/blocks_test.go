@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	domain "github.com/Zubrium/core/v3/domain/storage"
 )
@@ -97,5 +99,131 @@ func TestBlockReaderRejectsCorruptAndCancelledStreams(t *testing.T) {
 	}
 	if _, err = r.Read(buf); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel: %v", err)
+	}
+}
+
+type stalledReplica struct {
+	domain.Store
+	entered chan struct{}
+	release chan struct{}
+	opening bool
+	closes  atomic.Int32
+	data    *bytes.Reader
+}
+
+func (s *stalledReplica) ReadRange(ctx context.Context, _ string, _, _ int64) (io.ReadCloser, error) {
+	if s.opening {
+		close(s.entered)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-s.release:
+			return nil, io.ErrUnexpectedEOF
+		}
+	}
+	return &stalledBody{s}, nil
+}
+
+type stalledBody struct{ *stalledReplica }
+
+func (s *stalledBody) Read(buf []byte) (int, error) {
+	if s.data.Len() > 0 {
+		close(s.entered)
+		<-s.release
+	}
+	// A completed network read may still deliver valid bytes after close.
+	return s.data.Read(buf)
+}
+
+func (s *stalledReplica) Close() error {
+	if s.closes.Add(1) == 1 {
+		close(s.release)
+	}
+	return nil
+}
+
+func TestBlockReaderCloseInterruptsInFlightRead(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		opening, parentCancel bool
+	}{
+		{"opening range", true, false},
+		{"reading range", false, false},
+		{"parent revoked", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			h, err := domain.NewBlockHasher(4, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := []byte("abcd")
+			if _, err := h.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			m, err := h.Finish()
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &stalledReplica{entered: make(chan struct{}), release: make(chan struct{}), opening: tc.opening, data: bytes.NewReader(data)}
+			r, err := NewBlockReader(ctx, m, []Replica{{Store: s, Key: "00000000-0000-0000-0000-000000000001"}}, 0, m.Size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expiry, stop := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stop()
+			buf := make([]byte, len(data))
+			type result struct {
+				n   int
+				err error
+			}
+			done := make(chan result, 1)
+			go func() { n, err := r.Read(buf); done <- result{n, err} }()
+			select {
+			case <-s.entered:
+			case <-expiry.Done():
+				_ = s.Close()
+				t.Fatal("read did not reach replica")
+			}
+			closed := make(chan error, 1)
+			if tc.parentCancel {
+				cancel()
+			} else {
+				go func() { closed <- r.Close() }()
+			}
+			select {
+			case got := <-done:
+				if got.n != 0 || !errors.Is(got.err, context.Canceled) || !bytes.Equal(buf, make([]byte, len(data))) {
+					t.Fatalf("cancelled read returned %d bytes, buffer %q, err %v", got.n, buf, got.err)
+				}
+			case <-expiry.Done():
+				_ = s.Close()
+				t.Fatal("cancelled read remained blocked")
+			}
+			if !tc.parentCancel {
+				select {
+				case err := <-closed:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-expiry.Done():
+					t.Fatal("Close did not return")
+				}
+			}
+			if err := r.Close(); err != nil {
+				t.Fatal(err)
+			}
+			want := int32(1)
+			if tc.opening {
+				want = 0
+			}
+			if n := s.closes.Load(); n != want {
+				t.Fatalf("range Close called %d times, want %d", n, want)
+			}
+			if !tc.parentCancel && ctx.Err() != nil {
+				t.Fatal("reader closed its caller's context")
+			}
+		})
 	}
 }

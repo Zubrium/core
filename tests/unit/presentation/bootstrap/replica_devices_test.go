@@ -68,3 +68,28 @@ func TestReplicaDeviceCheckRejectsRealSameFilesystem(t *testing.T) {
 		t.Fatalf("standalone rejected: %v", err)
 	}
 }
+
+func TestReplicaDeviceQuorumAfterThirdTargetLoss(t *testing.T) {
+	cfg := &config.FileReplicationConfig{Copies: 3, Minimum: 2, Targets: []config.FileReplicaTarget{
+		{ID: "first", Store: config.ObjectStoreConfig{Type: "fs", Directory: "a"}},
+		{ID: "second", Store: config.ObjectStoreConfig{Type: "fs", Directory: "b"}},
+		{ID: "third", Store: config.ObjectStoreConfig{Type: "fs", Directory: "c"}},
+	}}
+	device := func(p string) (uint64, error) {
+		if p == "c" {
+			return 2, nil
+		}
+		return 1, nil
+	}
+	for _, kind := range []string{"fs", "s3"} {
+		cfg.Targets[2].Store.Type = kind
+		if err := checkReplicaFilesystems(cfg, device); !errors.Is(err, topology.ErrPlacementProof) {
+			t.Fatalf("two acknowledgements on the same filesystem allowed when %s is lost", kind)
+		}
+	}
+	cfg.Targets[1], cfg.Targets[2] = cfg.Targets[2], cfg.Targets[1]
+	cfg.Copies = 2
+	if err := checkReplicaFilesystems(cfg, device); err != nil {
+		t.Fatalf("unselected historical target: %v", err)
+	}
+}

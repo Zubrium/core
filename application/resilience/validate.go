@@ -29,6 +29,8 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 	if verifier == nil {
 		return time.Time{}, topology.ErrPlacementProof
 	}
+	started := time.Now()
+	nodeZones := make(map[string]string)
 	seen := map[topology.Resource]bool{}
 	var validUntil time.Time
 	for _, resource := range resources {
@@ -48,7 +50,6 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 		}
 		disks, nodes, zones := map[[2]string]bool{}, map[string]bool{}, map[string]bool{}
 		copies := make(map[[2]string]topology.Copy)
-		nodeZones := make(map[string]string)
 		for _, copy := range proof.Copies {
 			if copy.Node != "" && copy.Zone != "" {
 				if zone, ok := nodeZones[copy.Node]; ok && zone != copy.Zone {
@@ -82,6 +83,12 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 		if validUntil.IsZero() || proof.ValidUntil.Before(validUntil) {
 			validUntil = proof.ValidUntil
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return time.Time{}, err
+	}
+	if !now.Add(time.Since(started)).Before(validUntil) {
+		return time.Time{}, topology.ErrPlacementProof
 	}
 	return validUntil, nil
 }

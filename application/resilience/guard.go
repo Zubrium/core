@@ -142,6 +142,12 @@ func (g *Guard) AddResource(ctx context.Context, r topology.Resource) error {
 			return nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if g.profile != topology.Standalone && !time.Now().Before(until) {
+		return topology.ErrPlacementProof
+	}
 	g.resources[r] = &attestation{gate: make(chan struct{}, 1), until: until}
 	return nil
 }
