@@ -138,29 +138,40 @@ run failed during provisioning because the Atlas user lacked MariaDB database
 permissions; that grant was corrected before this run. Local server cases were
 skipped because disposable services were not configured on the host.
 
-## Open implementation and verification work
+## Open release gates
 
-- PostgreSQL/FS load smoke `fd0ef86` reported a fatal instance heartbeat before fault injection; root cause remains open. See [diagnostic evidence](../tests/evidence/core-v3-load-fd0ef86-heartbeat.md).
-- The [integration run](https://github.com/Zubrium/core/actions/runs/52413237811) passed the explicit PostgreSQL heartbeat contention test under `-race`. A short row lock recovered and a prolonged lock caused the instance to fail closed. This controlled experiment does not establish the cause of the earlier failure.
-- Automatic workflow admission now checks the observed shard set under the same database lock as registry changes. `GOFLAGS=-race python3 tests/run.py e2e --run '^TestSQLiteBalanceInventorySerializesRegistryChanges$' --verbose` passed on a disposable SQLite database. This covers admission, not physical resource attribution or a lock held throughout migration.
-- [Atlas CI](https://github.com/Zubrium/core/actions/runs/52414352016) passed the PostgreSQL and MariaDB catalog lock scenarios on `27aa810`. The [integration](https://github.com/Zubrium/core/actions/runs/52414879325) and [load matrix](https://github.com/Zubrium/core/actions/runs/52414879293) passed on `3f653a6`.
-- `GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestSQLiteRuntimeRecordsRoutingAttempts$'` passed with a disposable runtime. It observed two keyed calls and one list without partition attribution. Physical measurements and cross-process aggregation remain unverified.
-- The 40 RPS SQLite/MinIO two-hour repeat passed on `72f12e5`; the earlier p99 failure and current-head acceptance remain open. See [repeat evidence](../tests/evidence/core-v3-sqlite-minio-52388377888.md).
+- **Physical resilience.** No independent MultiNode/MultiZone deployment or
+  trusted infrastructure authority was available for acceptance. The signed
+  verifier tests use a test signer. The PostgreSQL fenced failover uses a
+  controlled local fence and does not prove production placement or MariaDB
+  failover. See [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
+  [controlled failover](../tests/evidence/core-v3-fenced-failover.md).
+- **Physical balancing measurements.** Routing observations, the Linux
+  process sampler, mTLS transport and evidence validation are tested.
+  A trusted source of all eight metrics, physical resource identities and
+  verified partition attribution across every runtime is still required.
+  The source must pass the eight scenarios in
+  [the measurement contract](spec/SPEC-core-v3-balancing-measurements.md).
+- **Dedicated capacity.** Shared GitHub runners passed the recorded offered
+  rates and do not establish maximum capacity or independent failure zones.
+  The reproducible dedicated-host tests remain open.
+- **CDN.** Stage 7 is gated on an independently accepted immutable Core RC.
+  CDN `dev_v2` has not been migrated or accepted against this candidate.
+  Admin, product E2E and stable release remain open.
 
-- Bounded per-key admission has local race-tested queue coverage; load and
-  multi-process fairness acceptance remain open (local queues are not shared).
-- A regression test reproduced migration admission with an omitted partition.
-  The controller now checks complete, unique partition coverage against the
-  catalog. Targeted controller unit tests and the three SQLite replan scenarios
-  passed under the race detector.
-- [Local paired SQLite routing-observer load](../tests/evidence/core-v3-routing-observation-load.md) completed 6/6 short runs with zero errors. This is not the full physical collector or a release performance gate.
-- Automatic balancing still requires a trusted measurement provider. The
-  SQLite tests use controlled inputs and do not establish production
-  collection of all eight metrics or multi-node operation.
-- Dedicated-host capacity and independent physical failure-zone tests have not
-  been completed. Shared GitHub runners do not establish those guarantees.
-- Placement validation now rejects contradictory node/zone and disk evidence.
-  The signed verifier passed race tests for challenge replay, invalid
-  signatures, generation rollback, expiry, resource limits and concurrency.
-  These tests use a test signer and do not establish physical independence.
-- CDN v3 integration and its browser and product scenarios remain open.
+## Required infrastructure for the remaining gates
+
+Provide an isolated, disposable deployment with independently verified nodes
+and zones, PostgreSQL and MariaDB primary/replica pairs with an externally
+enforced write fence, independent file copies, and credentials scoped to the
+test resources. The trusted authority must sign fresh placement challenges
+and verify actual placement and synchronous durability. Configure a trusted
+measurement source and complete runtime inventory. Provide SSH or a
+self-hosted CI runner with access to that deployment and permission to
+interrupt only the disposable resources. Record the inventory, resource
+identities, failure injections, recovery times and cleanup evidence.
+
+A repository runner inventory returned zero self-hosted runners. The
+configured office SSH alias rejected authentication in a read-only probe.
+No existing deployment or data was modified. Do not publish an RC until the
+mandatory Core gates are accepted.
