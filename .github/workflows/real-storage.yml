@@ -32,7 +32,7 @@ on:
       resources:
         description: 'JSON map of backend to [resource slots, database connections]'
         type: string
-        default: '{"sqlite-fs":[3,12],"sqlite-minio":[3,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}'
+        default: '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}'
 
 permissions:
   contents: read
@@ -71,7 +71,7 @@ jobs:
           WORKLOAD: ${{ inputs.workload || 'balanced' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
           TARGETS: ${{ inputs.targets || '{}' }}
-          RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[3,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
+          RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted

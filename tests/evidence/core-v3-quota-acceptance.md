@@ -50,5 +50,22 @@ passed on its first round. This tests offered rates, not maximum capacity.
 | MariaDB FS | 75 | 45.501 → 38.458 | 50.964 → 44.391 |
 | MariaDB MinIO | 75 | 28.395 → 22.327 | 32.143 → 24.137 |
 
-The two-hour endurance run is pending. Shared runners do not establish
-independent physical failure domains or dedicated-host capacity.
+## Endurance
+
+The [two-hour matrix](https://github.com/Zubrium/core/actions/runs/52451847209)
+passed 5/6. SQLite MinIO at 40 RPS with three resource slots recorded 9 HTTP
+503 responses, 39.988 RPS, p95 101 ms and p99 266 ms. The response log
+identified resource queue timeouts. Admission counters increased by 13
+interactive and 3 background rejections in the same interval. The cause of
+the underlying stall remains unproven.
+
+Separate 15-minute SQLite MinIO runs at 50 RPS passed with
+[4 slots](https://github.com/Zubrium/core/actions/runs/52472132640)
+(p95 13 ms, p99 15 ms) and
+[5 slots](https://github.com/Zubrium/core/actions/runs/52472136755)
+(p95 14 ms, p99 15 ms). Both recorded zero errors. The targeted
+two-hour repeat with four slots is pending. The CI resource setting for
+SQLite MinIO is now explicitly four slots.
+
+Shared runners do not establish independent physical failure domains or
+dedicated-host capacity.
