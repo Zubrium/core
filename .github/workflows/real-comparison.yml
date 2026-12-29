@@ -14,8 +14,12 @@ on:
       seconds:
         description: Duration of each sample in seconds
         required: true
-        default: '60'
         type: string
+        default: '60'
+      diagnostic:
+        description: Collect one paired CPU profile per backend instead of release comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,10 +53,17 @@ jobs:
           BACKEND: ${{ matrix.backend }}
           TARGETS: ${{ inputs.targets }}
           SECONDS_PER_SAMPLE: ${{ inputs.seconds }}
+          DIAGNOSTIC: ${{ inputs.diagnostic || false }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
           target=$(python3 -c 'import json,os; n=json.loads(os.environ["TARGETS"])[os.environ["BACKEND"]]; assert type(n) is int and 1 <= n <= 10000; print(n)')
+          if [ "$DIAGNOSTIC" = true ]; then
+            python3 tests/load/profile-real.py --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
+              --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
+              --report-root "$RUNNER_TEMP/core-comparison-evidence"
+            exit 0
+          fi
           python3 tests/load/compare-real.py --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --jmeter /usr/bin/true --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --report-root "$RUNNER_TEMP/core-comparison-evidence"
