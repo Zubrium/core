@@ -41,6 +41,7 @@ const DrainActive = config.DrainActive
 type DatabaseConfig = config.DatabaseConfig
 type PrimaryMode = config.PrimaryMode
 type PrimaryResolver = config.PrimaryResolver
+type PrimaryResource = config.PrimaryResource
 type ReplicaVerifier = config.ReplicaVerifier
 type ReadReplicaConfig = config.ReadReplicaConfig
 type PrimaryLease = config.PrimaryLease

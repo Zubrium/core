@@ -144,6 +144,7 @@ const (
 )
 
 type PrimaryResolver = topology.PrimaryResolver
+type PrimaryResource = topology.Resource
 type ReplicaVerifier = topology.ReplicaVerifier
 type ReadReplicaConfig struct {
 	Endpoints   []string
