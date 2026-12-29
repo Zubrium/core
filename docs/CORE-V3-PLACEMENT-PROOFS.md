@@ -44,3 +44,17 @@ The host must supply a real infrastructure authority implementing
 signatures. The authority must verify placement and fencing independently.
 Run the mTLS transport tests and the deployment-specific physical failure
 scenarios separately.
+
+## Local filesystem cross-check
+
+For built-in file replication under a non-Standalone profile, startup inspects
+the OS device number of each selected local FS target. It rejects a policy
+whose minimum acknowledgements cannot be reached even if every distinct
+filesystem and every remote target were independent. Directory aliases and
+bind mounts of the same filesystem do not count as separate devices. Missing
+or inaccessible local directories fail the check. The inspection is supported
+on Linux and macOS.
+
+This is a negative check only. Different device numbers do not prove separate
+physical disks, nodes or zones. Remote targets and the durability of every
+copy still require the signed placement authority.

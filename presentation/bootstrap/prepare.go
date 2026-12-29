@@ -66,6 +66,9 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	if err := cfg.Validate(); err != nil {
 		return nil, "", err
 	}
+	if err := checkReplicaDevices(cfg); err != nil {
+		return nil, "", err
+	}
 	systemID := "system"
 	if cfg.Sharding != nil {
 		systemID = cfg.Sharding.SystemID
