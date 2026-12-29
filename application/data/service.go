@@ -224,7 +224,8 @@ func validateModuleDataDescriptor(descriptor ModuleDataDescriptor, limits Module
 			if namespace.Commit.Events != nil {
 				events := *namespace.Commit.Events
 				events.Subscribers = append([]string(nil), events.Subscribers...)
-				if uint64(namespace.Placement.Partitions) > uint64(events.MaxTotalBytes/events.MaxPartitionBytes) {
+				if uint64(namespace.Placement.Partitions) > uint64(events.MaxTotalBytes/events.InitialPartitionBytes) ||
+					uint64(namespace.Placement.Partitions) > uint64(events.MaxPendingPerSubscriber/events.MaxPendingPerSubscriberPartition) {
 					return nil, ErrModuleDataInvalid
 				}
 				copy.Events = &events

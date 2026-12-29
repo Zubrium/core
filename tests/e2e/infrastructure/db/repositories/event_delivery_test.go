@@ -30,7 +30,7 @@ func TestSQLiteEventDeliveryRecoveryAndIsolation(t *testing.T) {
 	defer db.Close()
 	repo := ModuleDataRepository{Pool: db.RelationalPool()}
 	limits := app.ModuleDataLimits{MaxEphemeralRecords: 1024, MaxEphemeralBytes: 64 << 20, MaxPayloadBytes: 4096, MaxIndexBytes: 1024, MaxBatchBytes: 65536, MaxPageBytes: 8192, MaxSelectors: 4, MaxSelectorValues: 8, MaxPageSize: 10, MaxBatchOperations: 20}
-	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "records", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Commit: &app.CommitConfig{Operations: map[string]time.Duration{"create": time.Hour}, Events: &app.EventConfig{Subscribers: []string{"delivery"}, Retention: time.Hour, MaxPartitionBytes: 65536, MaxTotalBytes: 65536, MaxPendingPerSubscriber: 10, MaxAttempts: 2, MaxRecoveryRounds: 1, RetryDelay: time.Millisecond}}}}}
+	desc := app.ModuleDataDescriptor{ModuleID: "engine.test", Namespaces: []app.ModuleDataNamespace{{Name: "records", Mode: app.StoragePersistent, Placement: app.Placement{Strategy: "single", Partitions: 1}, ScopeTypes: []string{"global"}, Commit: &app.CommitConfig{Operations: map[string]time.Duration{"create": time.Hour}, Events: &app.EventConfig{Subscribers: []string{"delivery"}, Retention: time.Hour, MaxPartitionBytes: 65536, MaxTotalBytes: 65536, InitialPartitionBytes: 65536, QuotaTransferBytes: 65536, QuotaReclaimDelay: time.Minute, MaxPendingPerSubscriber: 10, MaxPendingPerSubscriberPartition: 10, MaxAttempts: 2, MaxRecoveryRounds: 1, RetryDelay: time.Millisecond}}}}}
 	store, err := app.NewStore(repo, repo, desc, limits)
 	if err != nil {
 		t.Fatal(err)

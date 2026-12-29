@@ -83,6 +83,10 @@ func (s *Store) DeliverEvents(ctx context.Context, cfg EventDeliveryConfig) erro
 							!errors.Is(err, ErrEventDeferred) && !errors.Is(err, ErrEventPaused) && !errors.Is(err, ErrModuleDataConflict) {
 							cfg.Observe(err)
 						}
+						// Pruning checks every subscriber and the retention deadline.
+						if _, err := s.PruneEvents(op, cfg.Namespace, key, cfg.PageSize); err != nil && !errors.Is(err, ErrModuleDataConflict) {
+							cfg.Observe(err)
+						}
 					}(key)
 				}
 				wg.Wait()
@@ -94,6 +98,14 @@ func (s *Store) DeliverEvents(ctx context.Context, cfg EventDeliveryConfig) erro
 					break
 				}
 				cursor = next
+			}
+			// Recover transfers left by a stopped writer, including grants
+			// for partitions whose commit never completed.
+			op, cancel := context.WithTimeout(ctx, cfg.OperationTimeout)
+			err := s.ReclaimEventQuota(op, cfg.Namespace, part)
+			cancel()
+			if err != nil && !errors.Is(err, ErrModuleDataConflict) {
+				cfg.Observe(err)
 			}
 		}
 		timer := time.NewTimer(cfg.PollInterval)

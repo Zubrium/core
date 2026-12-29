@@ -15,22 +15,30 @@ import (
 	"github.com/Zubrium/core/v3/domain/topology"
 )
 
-// EventConfig bounds the durable journal. Each partition receives a fixed
-// budget whose sum cannot exceed MaxTotalBytes. Subscribers are explicit.
+// EventConfig bounds the durable journal and its transferable partition quotas.
 type EventConfig struct {
-	Subscribers             []string
-	Retention               time.Duration
-	MaxPartitionBytes       int64
-	MaxTotalBytes           int64
-	MaxPendingPerSubscriber int64
-	MaxAttempts             int
-	MaxRecoveryRounds       int
-	RetryDelay              time.Duration
+	Subscribers                      []string
+	Retention                        time.Duration
+	MaxPartitionBytes                int64
+	MaxTotalBytes                    int64
+	InitialPartitionBytes            int64
+	QuotaTransferBytes               int64
+	QuotaReclaimDelay                time.Duration
+	MaxPendingPerSubscriber          int64
+	MaxPendingPerSubscriberPartition int64
+	MaxAttempts                      int
+	MaxRecoveryRounds                int
+	RetryDelay                       time.Duration
 }
 
 func (c EventConfig) valid() bool {
 	if len(c.Subscribers) == 0 || len(c.Subscribers) > 64 || c.Retention <= 0 || c.Retention > 365*24*time.Hour ||
-		c.MaxPartitionBytes <= 0 || c.MaxTotalBytes < c.MaxPartitionBytes || c.MaxPendingPerSubscriber <= 0 || c.MaxAttempts < 1 || c.MaxAttempts > 100 ||
+		c.MaxPartitionBytes <= 0 || c.MaxTotalBytes < c.MaxPartitionBytes ||
+		c.InitialPartitionBytes <= 0 || c.InitialPartitionBytes > c.MaxPartitionBytes ||
+		c.QuotaTransferBytes <= 0 || c.QuotaTransferBytes > c.MaxPartitionBytes ||
+		c.QuotaReclaimDelay <= 0 || c.QuotaReclaimDelay > 365*24*time.Hour ||
+		c.MaxPendingPerSubscriber <= 0 || c.MaxPendingPerSubscriberPartition <= 0 ||
+		c.MaxPendingPerSubscriberPartition > c.MaxPendingPerSubscriber || c.MaxAttempts < 1 || c.MaxAttempts > 100 ||
 		c.MaxRecoveryRounds < 0 || c.MaxRecoveryRounds > 100 || c.RetryDelay <= 0 || c.RetryDelay > 24*time.Hour {
 		return false
 	}
@@ -72,9 +80,13 @@ type eventCursor struct {
 	RetryAt        time.Time
 }
 type eventUsage struct {
-	Policy  string
-	Bytes   int64
-	Pending map[string]int64
+	Policy         string
+	Bytes          int64
+	Limit          int64
+	QuotaSequence  uint64
+	QuotaDelta     int64
+	QuotaUpdatedAt time.Time
+	Pending        map[string]int64
 }
 
 func eventPolicy(cfg *EventConfig) string {
@@ -83,7 +95,19 @@ func eventPolicy(cfg *EventConfig) string {
 }
 
 func validEventUsage(usage eventUsage, cfg *EventConfig) bool {
-	return usage.Policy == eventPolicy(cfg) && usage.Bytes >= 0 && usage.Bytes <= cfg.MaxPartitionBytes && usage.Pending != nil
+	if !(usage.Policy == eventPolicy(cfg) && usage.Limit >= cfg.InitialPartitionBytes &&
+		usage.Limit <= cfg.MaxPartitionBytes && usage.Bytes >= 0 && usage.Bytes <= usage.Limit && usage.Pending != nil &&
+		(usage.QuotaSequence != 0 || usage.QuotaDelta == 0) &&
+		(usage.QuotaSequence == 0 || !usage.QuotaUpdatedAt.IsZero()) &&
+		usage.QuotaDelta >= -cfg.MaxPartitionBytes && usage.QuotaDelta <= cfg.MaxPartitionBytes) {
+		return false
+	}
+	for sub, count := range usage.Pending {
+		if !containsSubscriber(cfg.Subscribers, sub) || count < 0 || count > cfg.MaxPendingPerSubscriberPartition {
+			return false
+		}
+	}
+	return true
 }
 
 func internalKey(ns string, part uint32, key string) coredata.Key {
@@ -139,12 +163,25 @@ func internalMutation(key coredata.Key, rev coredata.Revision, value any) (cored
 }
 
 func (s *Store) prepareEvents(ctx context.Context, ns string, part uint32, token string, requests []EventRequest, cfg *EventConfig) ([]coredata.Mutation, error) {
+	for attempt := 0; attempt < quotaAttempts; attempt++ {
+		ops, err := s.prepareEventsOnce(ctx, ns, part, token, requests, cfg)
+		var needed *eventQuotaNeeded
+		if !errors.As(err, &needed) {
+			return ops, err
+		}
+		if err = s.growEventQuota(ctx, ns, part, needed.bytes); err != nil {
+			return nil, err
+		}
+	}
+	return nil, ErrModuleDataConflict
+}
+
+func (s *Store) prepareEventsOnce(ctx context.Context, ns string, part uint32, token string, requests []EventRequest, cfg *EventConfig) ([]coredata.Mutation, error) {
 	if cfg == nil || len(requests) > s.limits.MaxBatchOperations {
 		return nil, ErrModuleDataInvalid
 	}
 	usageKey := internalKey(ns, part, "event:usage")
-	usage := eventUsage{Policy: eventPolicy(cfg), Pending: map[string]int64{}}
-	usageRev, err := s.internalRead(ctx, usageKey, &usage)
+	usage, usageRev, err := s.readQuotaUsage(ctx, ns, part, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -187,18 +224,27 @@ func (s *Store) prepareEvents(ctx context.Context, ns string, part uint32, token
 			Index                    int
 		}{s.moduleID, ns, token, part, i})
 		event := DurableEvent{ID: id, OrderingKey: request.OrderingKey, Sequence: h.head.Sequence, Payload: append(json.RawMessage(nil), request.Payload...), CreatedAt: time.Now().UTC(), Subscribers: append([]string(nil), cfg.Subscribers...)}
-		// Bytes accounts for the serialized event with Bytes set to zero.
-		raw, e := json.Marshal(event)
-		if e != nil {
-			return nil, ErrModuleDataInvalid
+		// Include the serialized Bytes field itself in the journal budget.
+		for {
+			raw, e := json.Marshal(event)
+			if e != nil {
+				return nil, ErrModuleDataInvalid
+			}
+			size := int64(len(raw))
+			if event.Bytes == size {
+				break
+			}
+			event.Bytes = size
 		}
-		event.Bytes = int64(len(raw))
 		if event.Bytes > cfg.MaxPartitionBytes-usage.Bytes {
 			return nil, ErrModuleDataLimitExceeded
 		}
+		if event.Bytes > usage.Limit-usage.Bytes {
+			return nil, &eventQuotaNeeded{bytes: usage.Bytes + event.Bytes}
+		}
 		usage.Bytes += event.Bytes
 		for _, sub := range cfg.Subscribers {
-			if usage.Pending[sub] >= cfg.MaxPendingPerSubscriber {
+			if usage.Pending[sub] >= cfg.MaxPendingPerSubscriberPartition {
 				return nil, ErrModuleDataLimitExceeded
 			}
 			usage.Pending[sub]++

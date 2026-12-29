@@ -138,6 +138,23 @@ run failed during provisioning because the Atlas user lacked MariaDB database
 permissions; that grant was corrected before this run. Local server cases were
 skipped because disposable services were not configured on the host.
 
+## Distributed event quotas
+
+The current runtime replaces fixed byte allocations with a durable central
+reserve and recoverable partition grants and returns. The previous load
+results above predate this change. Local checks passed `go test ./...`,
+`go vet ./...`, `go build ./...`, `python3 tests/run.py lint`,
+`GOFLAGS=-race python3 tests/run.py unit` and
+`GOFLAGS=-race python3 tests/run.py e2e` on the implementation before
+the final maintenance scheduling adjustment. The affected event E2E cases
+were rerun with the race detector after that adjustment.
+
+The targeted SQLite suite covers three lost acknowledgement points in both
+directions, concurrent allocation, conservation, catalog outage, delayed
+reclaim and invalid configuration. PostgreSQL and MariaDB run the shared
+lost acknowledgement scenarios in the Atlas CI job. Server results and
+fresh release load evidence are pending for this revision.
+
 ## Open release gates
 
 - **Physical resilience.** No independent MultiNode/MultiZone deployment or
