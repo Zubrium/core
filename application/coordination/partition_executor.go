@@ -15,7 +15,7 @@ const PartitionOperation = corecoord.PartitionOperation
 
 // StartPartition is reserved for the Core sharding capability and the planner.
 // Only the migration descriptor reaches the executor.
-func StartPartition(ctx context.Context, c *WorkflowClient, m topology.Migration, key, actor string, attached bool) (WorkflowReceipt, error) {
+func StartPartition(ctx context.Context, c *WorkflowClient, m topology.Migration, key, actor string, attached bool, inventory *corecoord.ShardInventory) (WorkflowReceipt, error) {
 	if c == nil || c.taskClass != PartitionTaskClass || !m.Valid() || m.Phase != topology.Copying || actor == "" {
 		return WorkflowReceipt{}, ErrInvalid
 	}
@@ -24,7 +24,7 @@ func StartPartition(ctx context.Context, c *WorkflowClient, m topology.Migration
 		return WorkflowReceipt{}, err
 	}
 	return c.start(ctx, WorkflowStartRequest{OperationID: PartitionOperation, ContractVersion: 1, IdempotencyKey: key, Payload: payload},
-		&corecoord.PartitionAdmission{Actor: actor, Attached: attached})
+		&corecoord.PartitionAdmission{Actor: actor, Attached: attached, Inventory: inventory})
 }
 
 type MigrationRegistrar interface {

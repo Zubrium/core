@@ -37,7 +37,7 @@ type ShardInventory interface {
 // Submitter persists a migration through the durable Coordinator. Repeated
 // submissions with the same migration ID must return the original receipt.
 type Submitter interface {
-	SubmitMigration(context.Context, topology.Migration) error
+	SubmitMigration(context.Context, topology.Migration, []string) error
 }
 
 type Controller struct {
@@ -262,7 +262,7 @@ func (c Controller) Tick(ctx context.Context, scope Scope) (*topology.Migration,
 	// timeout or uncertain commit remains an error; it is never retried here.
 	submitCtx, cancel := context.WithDeadline(ctx, proposal.ValidUntil)
 	defer cancel()
-	if err := c.Submitter.SubmitMigration(submitCtx, m); err != nil {
+	if err := c.Submitter.SubmitMigration(submitCtx, m, ids); err != nil {
 		return nil, err
 	}
 	return &m, nil

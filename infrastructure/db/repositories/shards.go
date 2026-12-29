@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
 )
@@ -71,6 +72,9 @@ func (c ShardCatalog) Register(ctx context.Context, r ShardRecord, actor string)
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err = lockAdmission(ctx, tx, coordination.PartitionTaskClass); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO coordination.shards(shard_id,identity,state) VALUES($1,$2,$3)`, r.ID, r.Identity, string(r.State))
 	if err != nil {
 		return err
@@ -86,6 +90,9 @@ func (c ShardCatalog) Drain(ctx context.Context, id, identity, actor string) err
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err = lockAdmission(ctx, tx, coordination.PartitionTaskClass); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE coordination.shards SET state='draining' WHERE shard_id=$1 AND identity=$2 AND state='active'`, id, identity)
 	if err != nil {
 		return err
@@ -142,6 +149,9 @@ func (c ShardCatalog) Detach(ctx context.Context, id, identity, actor string) er
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err = lockAdmission(ctx, tx, coordination.PartitionTaskClass); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE coordination.shards SET state=state WHERE shard_id=$1 AND identity=$2 AND state='draining'`, id, identity)
 	if err != nil {
 		return err

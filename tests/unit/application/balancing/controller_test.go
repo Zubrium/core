@@ -39,7 +39,7 @@ type submitStub struct {
 	err   error
 }
 
-func (s *submitStub) SubmitMigration(_ context.Context, m topology.Migration) error {
+func (s *submitStub) SubmitMigration(_ context.Context, m topology.Migration, _ []string) error {
 	s.moves = append(s.moves, m)
 	return s.err
 }
@@ -251,7 +251,7 @@ type deadlineSubmitter struct {
 	err      error
 }
 
-func (s *deadlineSubmitter) SubmitMigration(ctx context.Context, _ topology.Migration) error {
+func (s *deadlineSubmitter) SubmitMigration(ctx context.Context, _ topology.Migration, _ []string) error {
 	s.deadline, _ = ctx.Deadline()
 	return s.err
 }

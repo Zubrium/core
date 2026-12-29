@@ -260,6 +260,23 @@ func (m *ShardManager) ShardIDs(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// StaticShardIDs returns the immutable configured inventory, including the system shard.
+func (m *ShardManager) StaticShardIDs() ([]string, error) {
+	if m == nil {
+		return nil, topology.ErrPlacementProof
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.cfg.Sharding == nil {
+		return nil, topology.ErrPlacementProof
+	}
+	ids := []string{m.cfg.Sharding.SystemID}
+	for _, shard := range m.cfg.Sharding.Shards {
+		ids = append(ids, shard.ID)
+	}
+	return ids, nil
+}
+
 func (m *ShardManager) List(ctx context.Context) ([]repositories.ShardRecord, error) {
 	return m.catalog.List(ctx)
 }

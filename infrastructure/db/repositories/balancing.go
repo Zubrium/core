@@ -82,6 +82,9 @@ func admitPartition(ctx context.Context, tx db.Tx, request coordination.Workflow
 	}
 	action := "migrate"
 	if m.Automatic {
+		if err := validateAdmissionInventory(ctx, tx, a.Inventory); err != nil {
+			return err
+		}
 		enabled, err := balancingEnabled(ctx, tx)
 		if err != nil {
 			return err
@@ -95,4 +98,50 @@ func admitPartition(ctx context.Context, tx db.Tx, request coordination.Workflow
 		return err
 	}
 	return shardAuditEvent(ctx, tx, hex.EncodeToString(request.ID[:]), m.Target, a.Actor, action)
+}
+
+// Registry mutations and admission hold the same partition class lock. Static
+// IDs come from the runtime configuration, and dynamic IDs from the database.
+func validateAdmissionInventory(ctx context.Context, tx db.Tx, inventory *coordination.ShardInventory) error {
+	if inventory == nil || len(inventory.Static) == 0 || len(inventory.Observed) == 0 {
+		return topology.ErrPlacementProof
+	}
+	expected := make(map[string]bool)
+	for _, id := range inventory.Static {
+		if !topology.ValidShardID(id) || expected[id] {
+			return topology.ErrPlacementProof
+		}
+		expected[id] = true
+	}
+	rows, err := tx.Query(ctx, `SELECT shard_id,state FROM coordination.shards`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var state ShardState
+		if err = rows.Scan(&id, &state); err != nil {
+			return err
+		}
+		if !topology.ValidShardID(id) || expected[id] || (state != ShardActive && state != ShardDraining && state != ShardDetached) {
+			return topology.ErrPlacementProof
+		}
+		if state != ShardDetached {
+			expected[id] = true
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range inventory.Observed {
+		if !expected[id] {
+			return topology.ErrStaleMap
+		}
+		delete(expected, id)
+	}
+	if len(expected) != 0 {
+		return topology.ErrStaleMap
+	}
+	return nil
 }

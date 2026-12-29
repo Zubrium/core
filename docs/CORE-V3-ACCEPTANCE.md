@@ -104,6 +104,8 @@ skipped because disposable services were not configured on the host.
 ## Open implementation and verification work
 
 - PostgreSQL/FS load smoke `fd0ef86` reported a fatal instance heartbeat before fault injection; root cause remains open. See [diagnostic evidence](../tests/evidence/core-v3-load-fd0ef86-heartbeat.md).
+- The [integration run](https://github.com/Zubrium/core/actions/runs/52413237811) passed the explicit PostgreSQL heartbeat contention test under `-race`. A short row lock recovered and a prolonged lock caused the instance to fail closed. This controlled experiment does not establish the cause of the earlier failure.
+- Automatic workflow admission now checks the observed shard set under the same database lock as registry changes. `GOFLAGS=-race python3 tests/run.py e2e --run '^TestSQLiteBalanceInventorySerializesRegistryChanges$' --verbose` passed on a disposable SQLite database. This covers admission, not physical resource attribution or a lock held throughout migration.
 - The 40 RPS SQLite/MinIO two-hour repeat passed on `72f12e5`; the earlier p99 failure and current-head acceptance remain open. See [repeat evidence](../tests/evidence/core-v3-sqlite-minio-52388377888.md).
 
 - Bounded per-key admission has local race-tested queue coverage; load and

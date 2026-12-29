@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zubrium/core/v3/application/balancing"
 	appcoord "github.com/Zubrium/core/v3/application/coordination"
+	corecoord "github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
 )
@@ -36,12 +37,16 @@ type balanceSubmitter struct {
 	client  *WorkflowClient
 }
 
-func (s balanceSubmitter) SubmitMigration(ctx context.Context, m topology.Migration) error {
+func (s balanceSubmitter) SubmitMigration(ctx context.Context, m topology.Migration, observed []string) error {
 	if s.runtime == nil || s.runtime.migrationStorage == nil || s.client == nil ||
 		s.runtime.migrationStorage.Shards.Get(m.Source) == nil || s.runtime.migrationStorage.Shards.Get(m.Target) == nil || !m.Valid() {
 		return ErrCoordinatorInvalid
 	}
-	_, err := appcoord.StartPartition(ctx, s.client, m, "balance-"+m.ID, "core.balance", true)
+	static, err := s.runtime.shardManager.StaticShardIDs()
+	if err != nil {
+		return err
+	}
+	_, err = appcoord.StartPartition(ctx, s.client, m, "balance-"+m.ID, "core.balance", true, &corecoord.ShardInventory{Static: static, Observed: observed})
 	return err
 }
 

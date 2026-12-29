@@ -168,6 +168,13 @@ const PartitionOperation = "core.partition.migrate"
 type PartitionAdmission struct {
 	Actor    string
 	Attached bool
+	// Inventory is required for automatic moves and checked under the registry lock.
+	Inventory *ShardInventory
+}
+
+type ShardInventory struct {
+	Static   []string
+	Observed []string
 }
 
 type WorkflowRequest struct {

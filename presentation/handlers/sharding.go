@@ -147,7 +147,7 @@ func (c shardingCapability) StartMigration(ctx context.Context, s Session, reque
 		return WorkflowReceipt{}, err
 	}
 	attached := r.migrationStorage.Shards.Get(request.Source) != nil && r.migrationStorage.Shards.Get(request.Target) != nil
-	return appcoord.StartPartition(ctx, client, m, request.IdempotencyKey, actor.ID, attached)
+	return appcoord.StartPartition(ctx, client, m, request.IdempotencyKey, actor.ID, attached, nil)
 }
 
 func (c shardingCapability) ListShards(ctx context.Context, s Session) ([]repositories.ShardRecord, error) {
