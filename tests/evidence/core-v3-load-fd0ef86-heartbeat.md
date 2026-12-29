@@ -49,3 +49,15 @@ counts, and included aborted idle transactions in the idle count. Local
 `go test -race -tags=core_load_harness,core_test_sources ./tests/load/fixture`,
 load-tool `go vet`, and 16 Python unit tests passed. Real-PostgreSQL validation
 of these two additional fields remains pending the next CI run.
+
+Two independent PostgreSQL/FS smoke repeats on `14db1f2` completed on
+[run 52412292723](https://github.com/Zubrium/core/actions/runs/52412292723)
+and [run 52412296261](https://github.com/Zubrium/core/actions/runs/52412296261).
+Their ordinary stages completed 2,596 and 2,680 samples with zero errors;
+fault-phase restart and outage seed/replay checks passed, and neither run
+reported a Coordinator fatal event. Each reported one listener disconnect
+during the injected outage. All five activity aggregates were present in
+64/64 samples in each run; maximum sampled lock waits were 0 and I/O waits 1.
+The samples are observational, do not prove the absence of brief waits, and
+do not establish the cause of the earlier failure. Downloaded scratch data was
+removed and its absence verified.

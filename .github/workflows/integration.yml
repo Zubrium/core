@@ -51,6 +51,7 @@ jobs:
       TEST_CORE_RUNTIME_ROLE_MIGRATION_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_runtime_role_ci?sslmode=disable
       TEST_COORDINATOR_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_ci?sslmode=disable
       TEST_COORDINATOR_HEARTBEAT_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_heartbeat_ci?sslmode=disable
+      TEST_COORDINATOR_HEARTBEAT_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_heartbeat_race_ci?sslmode=disable
       TEST_COORDINATOR_WORKFLOW_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_ci?sslmode=disable
       TEST_COORDINATOR_WORKFLOW_RACE_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_workflow_race_ci?sslmode=disable
       TEST_COORDINATOR_CHILDREN_DATABASE_URL: postgres://qa:disposable-ci-only@localhost:5432/zubrium_core_qa_coordinator_children_ci?sslmode=disable
@@ -109,6 +110,10 @@ jobs:
       - run: python3 tests/run.py unit
       - run: python3 tests/run.py lint
       - run: python3 tests/run.py e2e
+      - name: Verify PostgreSQL heartbeat contention under the race detector
+        run: |
+          export TEST_COORDINATOR_HEARTBEAT_DATABASE_URL="$TEST_COORDINATOR_HEARTBEAT_RACE_DATABASE_URL"
+          GOFLAGS=-race python3 tests/run.py e2e --verbose --run '^TestDisposablePostgresHeartbeatRowLockRecovery$'
       - name: Verify database outage recovery under the race detector
         run: |
           # Use a second fresh database because the first test seals its schema.
