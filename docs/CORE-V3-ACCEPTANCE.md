@@ -22,6 +22,11 @@ The following GitHub-hosted checks ran against
 | Paired v2 comparison | 6/6 | [Comparison](https://github.com/Zubrium/core/actions/runs/52437533080) |
 | Two-hour endurance | In progress | [Endurance](https://github.com/Zubrium/core/actions/runs/52434183178) |
 
+The [recovery matrix](https://github.com/Zubrium/core/actions/runs/52444638485)
+passed 6/6. [Four workload smoke runs](../tests/evidence/core-v3-workloads.md)
+passed. Separate SQLite/FS peak results include a failed CDN latency run
+and its passing repeat. These are shared-runner observations.
+
 Local checks also passed `python3 tests/run.py lint`,
 `GOFLAGS=-race python3 tests/run.py unit`, `python3 tests/run.py e2e`,
 `go test ./...`, `go vet ./...` and `go build ./...`.

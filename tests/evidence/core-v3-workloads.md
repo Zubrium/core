@@ -28,3 +28,25 @@ sustainable capacity. The smoke profile does not enforce the release SLO.
 Read-heavy and write-heavy p99 exceeded the 250 ms release threshold in
 these closed-loop smoke runs. They require a separate offered-rate test to
 establish a sustainable level.
+
+## SQLite/FS offered-rate peaks
+
+All runs used the real storage harness on GitHub-hosted Linux, three
+resource slots and twelve connections. Each ran for 15 minutes. The CDN
+repeat used storage timing instrumentation. Shared runner variability
+limits attribution of the first failure.
+
+| Workload | Target RPS | Actual RPS | p95 ms | p99 ms | Errors | Result | Evidence |
+|---|---:|---:|---:|---:|---:|---|---|
+| Read-heavy | 25 | 25.004 | 14 | 16 | 0 | PASS | [Run](https://github.com/Zubrium/core/actions/runs/52443832515) |
+| Write-heavy | 25 | 25.003 | 15 | 16 | 0 | PASS | [Run](https://github.com/Zubrium/core/actions/runs/52443836326) |
+| CDN | 25 | 25.003 | 138 | 330 | 0 | FAIL | [Run](https://github.com/Zubrium/core/actions/runs/52443839729) |
+| CDN, timing | 25 | 25.003 | 70 | 205 | 0 | PASS | [Run](https://github.com/Zubrium/core/actions/runs/52446058649) |
+| CDN | 20 | 20.004 | 16 | 17 | 0 | PASS | [Run](https://github.com/Zubrium/core/actions/runs/52446062079) |
+
+The failed CDN run exceeded both latency thresholds without request or
+runtime errors. The instrumented repeat recorded 209 SQLite commits above
+100 ms and 16 above 250 ms, plus 140 writer waits above 100 ms and 11 above
+250 ms. These counters identify observed delays, not the cause of the
+earlier run. The uninstrumented 20 RPS result is a passing lower bound for
+this workload on the tested runner.
