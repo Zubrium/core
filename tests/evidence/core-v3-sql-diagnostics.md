@@ -71,3 +71,29 @@ The artifact for each backend includes a cleanup record. Different offered
 rates and resource settings prevent treating these figures as a controlled
 cross-backend capacity comparison. Paired regression and two-hour endurance
 are separate gates.
+
+## Paired comparison on 1577215
+
+The [six-backend comparison](https://github.com/Zubrium/core/actions/runs/52437533080)
+passed 6/6 against v2.0.1. The runtime is identical to 96d2872. The
+intervening commits change only diagnostics and documentation. Each median
+covers three 60-second samples, with equal offered load and the same workload
+harness for both revisions. All 36 samples recorded zero errors. Shared
+GitHub runners do not establish dedicated-host capacity.
+
+| Backend | Offered RPS | Old p95 ms | New p95 ms | Old p99 ms | New p99 ms |
+|---|---:|---:|---:|---:|---:|
+| PostgreSQL FS | 250 | 15.568 | 15.718 | 39.093 | 40.172 |
+| PostgreSQL MinIO | 250 | 13.286 | 13.268 | 14.101 | 14.508 |
+| MariaDB FS | 75 | 25.374 | 19.621 | 29.553 | 22.689 |
+| MariaDB MinIO | 75 | 28.558 | 23.283 | 32.361 | 25.792 |
+| SQLite FS | 25 | 13.441 | 9.109 | 14.494 | 10.221 |
+| SQLite MinIO | 50 | 16.223 | 11.766 | 17.498 | 12.701 |
+
+The earlier [96d2872 comparison](https://github.com/Zubrium/core/actions/runs/52434179781)
+failed on SQLite FS after five overload responses in one sample. That
+sample did not include admission diagnostics, so its root cause remains
+unproven. A [targeted repeat](https://github.com/Zubrium/core/actions/runs/52436152544)
+and the full comparison passed. The new report includes resource admission
+counters collected after the measured interval. These counters include
+fixture warmup. A successful repeat does not erase the prior failure.

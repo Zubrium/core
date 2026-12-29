@@ -19,7 +19,7 @@ The following GitHub-hosted checks ran against
 | Documentation | PASS | [Documentation](https://github.com/Zubrium/core/actions/runs/52431214101) |
 | Load smoke | PASS | [Load](https://github.com/Zubrium/core/actions/runs/52431214109) |
 | 15-minute peak | 6/6 | [Peak](https://github.com/Zubrium/core/actions/runs/52431254183) |
-| Paired v2 comparison | In progress | [Comparison](https://github.com/Zubrium/core/actions/runs/52434179781) |
+| Paired v2 comparison | 6/6 | [Comparison](https://github.com/Zubrium/core/actions/runs/52437533080) |
 | Two-hour endurance | In progress | [Endurance](https://github.com/Zubrium/core/actions/runs/52434183178) |
 
 Local checks also passed `python3 tests/run.py lint`,
