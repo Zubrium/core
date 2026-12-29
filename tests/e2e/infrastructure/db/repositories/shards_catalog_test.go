@@ -4,12 +4,14 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	maria "github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
@@ -71,7 +73,31 @@ func testPhysicalShardCatalog(t *testing.T, p db.Pool) {
 	if err := c.Register(ctx, ShardRecord{ID: "extra", Identity: id, State: ShardActive}, "actor"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Drain(ctx, "extra", id, "actor"); err != nil {
+	tx, err := p.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if err = lockAdmission(ctx, tx, coordination.PartitionTaskClass); err != nil {
+		t.Fatal(err)
+	}
+	if err = validateAdmissionInventory(ctx, tx, &coordination.ShardInventory{Static: []string{"system"}, Observed: []string{"system"}}); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("missing registered shard accepted: %v", err)
+	}
+	if err = validateAdmissionInventory(ctx, tx, &coordination.ShardInventory{Static: []string{"system"}, Observed: []string{"system", "extra"}}); err != nil {
+		t.Fatal(err)
+	}
+	drained := make(chan error, 1)
+	go func() { drained <- c.Drain(ctx, "extra", id, "actor") }()
+	select {
+	case err = <-drained:
+		t.Fatalf("drain escaped admission lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-drained; err != nil {
 		t.Fatal(err)
 	}
 	placements := PlacementCatalog{Pool: p}
