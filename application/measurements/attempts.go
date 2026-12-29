@@ -33,7 +33,7 @@ type bucket struct {
 }
 
 // AttemptRecorder stores completion-time buckets. Reads require whole,
-// completed buckets. Missing buckets and overflow fail closed.
+// completed buckets within retention. Overflow fails closed.
 type AttemptRecorder struct {
 	mu                     sync.Mutex
 	width                  time.Duration
@@ -74,6 +74,9 @@ func (r *AttemptRecorder) Stop() {
 	defer r.mu.Unlock()
 	if r.started != 0 && r.stopped == 0 {
 		r.stopped = r.now().UnixNano()
+		if r.stopped < r.last {
+			r.invalid = true
+		}
 	}
 }
 
@@ -112,13 +115,29 @@ func (r *AttemptRecorder) Read(from, to time.Time) (map[Series]Total, error) {
 	defer r.mu.Unlock()
 	start, end, width := from.UnixNano(), to.UnixNano(), int64(r.width)
 	now := r.now().UnixNano()
+	if now < r.last {
+		r.invalid = true
+	}
 	if r.invalid || r.started == 0 || now < r.last || start < r.started || end <= start || start%width != 0 || end%width != 0 || end > now/width*width || r.stopped != 0 && end > r.stopped/width*width || (end-start)/width > int64(len(r.buckets)) {
+		return nil, ErrIncomplete
+	}
+	r.last = now
+	// The current bucket may already have overwritten the oldest slot.
+	if start/width < now/width-int64(len(r.buckets))+1 {
 		return nil, ErrIncomplete
 	}
 	out := make(map[Series]Total)
 	for id := start / width; id < end/width; id++ {
 		b := &r.buckets[id%int64(len(r.buckets))]
-		if !b.used || b.id != id || b.overflow {
+		if b.used && b.id > id {
+			return nil, ErrIncomplete
+		}
+		// A bucket without calls is zero only inside the continuous active
+		// interval and retention range checked above.
+		if !b.used || b.id < id {
+			continue
+		}
+		if b.overflow {
 			return nil, ErrIncomplete
 		}
 		for key, value := range b.series {
