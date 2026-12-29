@@ -25,3 +25,22 @@ No provider-specific verifier ships with Core yet. Multi-profile production
 acceptance requires a trusted adapter and real independent resources. A
 synthetic verifier only tests the validation logic and cannot establish
 physical durability.
+
+## Remote placement authority
+
+Core provides an internal mTLS transport for the signed placement source.
+The host mounts the handler on a dedicated TLS listener configured with
+`RequireAndVerifyClientCert` and explicit request, response and idle timeouts.
+The handler accepts only pinned client certificates and explicitly registered
+resources. The client verifies the server name and CA, supplies its own
+certificate, bounds responses and connections, and never follows redirects.
+Requests contain a resource identity and a fresh 32-byte challenge. The
+authority returns the exact signed payload and signature. The existing
+`SignedVerifier` validates the signature, challenge, identity, generation and
+expiry. Transport authentication does not establish physical durability.
+
+The host must supply a real infrastructure authority implementing
+`SignedPlacementSource`. The handler does not generate placement claims or
+signatures. The authority must verify placement and fencing independently.
+Run the mTLS transport tests and the deployment-specific physical failure
+scenarios separately.
