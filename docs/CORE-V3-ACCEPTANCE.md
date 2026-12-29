@@ -112,6 +112,7 @@ skipped because disposable services were not configured on the host.
 
 - Bounded per-key admission has local race-tested queue coverage; load and
   multi-process fairness acceptance remain open (local queues are not shared).
+- [Local paired SQLite routing-observer load](../tests/evidence/core-v3-routing-observation-load.md) completed 6/6 short runs with zero errors. This is not the full physical collector or a release performance gate.
 - Automatic balancing still requires a trusted measurement provider. The
   SQLite tests use controlled inputs and do not establish production
   collection of all eight metrics or multi-node operation.
