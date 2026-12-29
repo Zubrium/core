@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -21,8 +22,8 @@ type LimitedPool struct {
 
 func (p LimitedPool) acquire(ctx context.Context) (func(), error) {
 	release, err := p.Manager.Acquire(ctx, resource.ClassOf(ctx))
-	if err == resource.ErrOverloaded {
-		return nil, ErrOverloaded
+	if errors.Is(err, resource.ErrOverloaded) {
+		return nil, fmt.Errorf("%w: %w", ErrOverloaded, err)
 	}
 	if err == resource.ErrClosed {
 		return nil, fmt.Errorf("%w: %w", files.ErrUnavailable, err)

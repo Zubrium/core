@@ -301,6 +301,8 @@ Core проверяет подпись, challenge, ресурс, срок дей
 
 **Ожидание записи при переключении.** Новые запросы к перемещаемому разделу ожидают в ограниченной очереди в памяти через [Resource Manager](https://github.com/Zubrium/core/blob/v2.0.1/application/resource/manager.go#L162-L215). Ожидание ограничено дедлайном запроса и таймаутом очереди. При переполнении Core возвращает ErrOverloaded до выполнения. Отмена снимает ожидающий запрос. Очередь не переживает рестарт и не служит подтверждением записи.
 
+**Отмена при допуске.** Перед выдачей разрешения Core повторно проверяет контекст и срок ожидания. Отменённый или просроченный запрос освобождает выданное разрешение до возврата вызывающей стороне. Переполнение очереди и истечение срока различимы через ошибки, совместимые с ErrOverloaded.
+
 **Проверки очереди.** Проверить отмену одновременно с выдачей разрешения, переполнение, рестарт и повторную проверку владельца перед записью. Предлагаемые начальные значения для измерений — 500 мс ожидания и 1 024 запроса на раздел с общим бюджетом памяти. Окончательные лимиты выбрать после испытаний.
 
 ### Идемпотентность
@@ -571,3 +573,17 @@ Strong продолжает читать отдельно.
 
 - **WHEN** Раздел переносится между физическими шардами
 - **THEN** Core копирует данные и журнал изменений, ограничивает запись на переключении и сохраняет согласованность
+
+### Requirement: Resource admission honors cancellation and deadlines
+
+The Core resource manager SHALL reject canceled requests and requests whose queue wait has expired before returning a permit. Queue capacity and queue timeout refusals SHALL remain recognizable as overload and SHALL expose their distinct causes. A rejected request SHALL NOT retain a permit.
+
+#### Scenario: Cancellation while waiting for admission
+
+- **WHEN** a caller is canceled before the manager can grant or hand off a permit
+- **THEN** acquisition returns the context error and releases any assigned permit
+
+#### Scenario: Queue deadline and capacity
+
+- **WHEN** a queued request exceeds its configured wait or the queue is already full
+- **THEN** acquisition returns the corresponding overload cause without retaining a permit

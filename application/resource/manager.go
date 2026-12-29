@@ -4,15 +4,18 @@ package resource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/Zubrium/core/v3/domain/telemetry"
 	"sync"
 	"time"
 )
 
 var (
-	ErrInvalid    = errors.New("invalid resource configuration")
-	ErrOverloaded = errors.New("core resource queue is full or timed out")
-	ErrClosed     = errors.New("core resource manager is closed")
+	ErrInvalid      = errors.New("invalid resource configuration")
+	ErrOverloaded   = errors.New("core resource queue is full or timed out")
+	ErrQueueFull    = fmt.Errorf("%w: queue capacity exhausted", ErrOverloaded)
+	ErrQueueTimeout = fmt.Errorf("%w: queue wait expired", ErrOverloaded)
+	ErrClosed       = errors.New("core resource manager is closed")
 )
 
 type Class uint8
@@ -37,8 +40,11 @@ type Config struct {
 	Critical, Interactive, Background Lane
 }
 type waiter struct {
-	ready   chan struct{}
-	granted bool
+	ready    chan struct{}
+	ctx      context.Context
+	deadline time.Time
+	failure  error
+	granted  bool
 }
 type Manager struct {
 	observer           telemetry.Observer
@@ -96,12 +102,25 @@ func (m *Manager) dispatch() {
 		for n := 0; n < len(schedule); n++ {
 			c := schedule[m.turn]
 			m.turn = (m.turn + 1) % len(schedule)
-			if len(m.queues[c]) == 0 || !m.eligible(c) {
+			if len(m.queues[c]) == 0 {
 				continue
 			}
 			w := m.queues[c][0]
+			if err := w.ctx.Err(); err != nil {
+				w.failure = err
+			} else if !time.Now().Before(w.deadline) {
+				w.failure = ErrQueueTimeout
+			}
+			if w.failure == nil && !m.eligible(c) {
+				continue
+			}
 			m.queues[c][0] = nil
 			m.queues[c] = m.queues[c][1:]
+			if w.failure != nil {
+				close(w.ready)
+				found = true
+				break
+			}
 			m.active[c]++
 			m.used++
 			w.granted = true
@@ -169,7 +188,15 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 		m.mu.Unlock()
 		return nil, ErrClosed
 	}
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	m.dispatch()
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	if len(m.queues[c]) == 0 && m.eligible(c) {
 		m.active[c]++
 		m.used++
@@ -180,15 +207,15 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 	if len(m.queues[c]) >= m.lanes[c].Queue {
 		m.rejected[c]++
 		m.mu.Unlock()
-		return nil, ErrOverloaded
+		return nil, ErrQueueFull
 	}
 	queuedAt := time.Now()
-	w := &waiter{ready: make(chan struct{})}
+	deadline := queuedAt.Add(m.lanes[c].Wait)
+	w := &waiter{ready: make(chan struct{}), ctx: ctx, deadline: deadline}
 	m.queues[c] = append(m.queues[c], w)
 	m.dispatch()
-	timeout := m.lanes[c].Wait
 	m.mu.Unlock()
-	timer := time.NewTimer(timeout)
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	var failure error
 	select {
@@ -196,9 +223,18 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 	case <-ctx.Done():
 		failure = ctx.Err()
 	case <-timer.C:
-		failure = ErrOverloaded
+		failure = ErrQueueTimeout
 	}
 	m.mu.Lock()
+	// The ready signal and cancellation can both be ready. Recheck under
+	// the lock before transferring ownership of the permit to the caller.
+	if err := ctx.Err(); err != nil {
+		failure = err
+	} else if w.failure != nil {
+		failure = w.failure
+	} else if !time.Now().Before(deadline) {
+		failure = ErrQueueTimeout
+	}
 	m.waited[c] += time.Since(queuedAt)
 	if errors.Is(failure, ErrOverloaded) {
 		m.rejected[c]++
@@ -228,6 +264,8 @@ func (m *Manager) acquire(ctx context.Context, c Class) (func(), error) {
 	}
 	if m.closed {
 		failure = ErrClosed
+	} else {
+		m.dispatch()
 	}
 	m.mu.Unlock()
 	if failure == nil {

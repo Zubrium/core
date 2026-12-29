@@ -2,8 +2,9 @@
 
 ## Current release decision
 
-**Open.** See [current checks](../tests/evidence/core-v3-c3fc066.md).
-The paired PostgreSQL/FS comparison and one SQLite/FS peak run failed.
+**Open.** [Resource admission checks](../tests/evidence/core-v3-admission.md)
+record a cancellation regression and local checks. The preceding SQLite/FS
+endurance run failed; the cause of the overload burst remains unconfirmed.
 Physical placement and dedicated capacity remain unverified. No Core RC has
 been issued.
 

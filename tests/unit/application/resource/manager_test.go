@@ -119,10 +119,10 @@ func TestResourceQueueLimitsAndTimeout(t *testing.T) {
 		result <- e
 	}()
 	waitQueued(t, m, Critical, 1)
-	if _, err = m.Acquire(ctx, Critical); !errors.Is(err, ErrOverloaded) {
+	if _, err = m.Acquire(ctx, Critical); !errors.Is(err, ErrOverloaded) || !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("queue overflow: %v", err)
 	}
-	if err = <-result; !errors.Is(err, ErrOverloaded) {
+	if err = <-result; !errors.Is(err, ErrOverloaded) || !errors.Is(err, ErrQueueTimeout) {
 		t.Fatalf("timeout: %v", err)
 	}
 }
@@ -175,5 +175,129 @@ func TestManagerOperatorSnapshot(t *testing.T) {
 	}
 	if v := m.Snapshot()[Background]; v.Active != 0 || v.Queued != 0 || v.Admitted != 2 || v.Rejected != 1 {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// A waiter may be granted while its caller is waiting to reacquire the manager
+// mutex. Cancellation must still win before the permit is returned.
+func TestResourceCancellationWinsOverQueuedGrant(t *testing.T) {
+	m, err := NewSerial(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for i := 0; i < 100; i++ {
+		_, err := m.Acquire(t.Context(), Critical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		result := make(chan error, 1)
+		go func() {
+			release, err := m.Acquire(ctx, Critical)
+			if release != nil {
+				release()
+			}
+			result <- err
+		}()
+		waitQueued(t, m, Critical, 1)
+		// Run the same state transition as release while the canceled caller
+		// cannot yet complete its acquisition.
+		m.mu.Lock()
+		cancel()
+		m.active[Critical]--
+		m.used--
+		m.dispatch()
+		m.mu.Unlock()
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("iteration %d: canceled acquisition returned %v", i, err)
+		}
+		if s := m.Snapshot()[Critical]; s.Active != 0 || s.Queued != 0 {
+			t.Fatalf("iteration %d: leaked permit: %+v", i, s)
+		}
+	}
+}
+
+// The first Err check can complete before the manager lock is acquired.
+// This context makes that interleaving deterministic.
+type admissionCheckContext struct {
+	context.Context
+	checked chan struct{}
+	resume  chan struct{}
+	first   bool
+}
+
+func (c *admissionCheckContext) Err() error {
+	err := c.Context.Err()
+	if !c.first {
+		c.first = true
+		close(c.checked)
+		<-c.resume
+	}
+	return err
+}
+
+func TestResourceCancellationBeforeImmediateGrant(t *testing.T) {
+	m, err := New(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	parent, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx := &admissionCheckContext{Context: parent, checked: make(chan struct{}), resume: make(chan struct{})}
+	m.mu.Lock()
+	result := make(chan error, 1)
+	go func() {
+		release, err := m.Acquire(ctx, Critical)
+		if release != nil {
+			release()
+		}
+		result <- err
+	}()
+	<-ctx.checked
+	cancel()
+	close(ctx.resume)
+	m.mu.Unlock()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled acquisition returned %v", err)
+	}
+	if s := m.Snapshot()[Critical]; s.Active != 0 || s.Admitted != 0 {
+		t.Fatalf("canceled acquisition changed admission stats: %+v", s)
+	}
+}
+
+func TestResourceExpiredWaiterCannotReceivePermit(t *testing.T) {
+	cfg := testConfig()
+	cfg.Critical.Wait = 20 * time.Millisecond
+	m, err := NewSerial(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if _, err := m.Acquire(t.Context(), Critical); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		release, err := m.Acquire(t.Context(), Critical)
+		if release != nil {
+			release()
+		}
+		result <- err
+	}()
+	waitQueued(t, m, Critical, 1)
+	m.mu.Lock()
+	// Keep the caller from completing its timeout while capacity becomes free.
+	time.Sleep(2 * cfg.Critical.Wait)
+	m.active[Critical]--
+	m.used--
+	m.dispatch()
+	m.mu.Unlock()
+	if err := <-result; !errors.Is(err, ErrQueueTimeout) || !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("expired acquisition: %v", err)
+	}
+	if s := m.Snapshot()[Critical]; s.Active != 0 || s.Queued != 0 || s.Admitted != 1 || s.Rejected != 1 {
+		t.Fatalf("expired acquisition changed admission stats: %+v", s)
 	}
 }
