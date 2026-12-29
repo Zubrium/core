@@ -176,6 +176,8 @@ release load evidence are recorded in the linked quota acceptance report.
   verified partition attribution across every runtime is still required.
   The source must pass the eight scenarios in
   [the measurement contract](spec/SPEC-core-v3-balancing-measurements.md).
+  Signed placement and measured-evidence transport checks are recorded in
+  [local transport evidence](../tests/evidence/core-v3-authority-transport.md).
 - **Dedicated capacity.** Shared GitHub runners passed the recorded offered
   rates and do not establish maximum capacity or independent failure zones.
   The reproducible dedicated-host tests remain open.

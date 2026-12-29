@@ -115,3 +115,24 @@ func TestVerifiedSourceRequiresExplicitPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifiedMeasuredReturnsDetachedEvidence(t *testing.T) {
+	value, policy := verifiedFixture()
+	source, err := NewVerifiedSource(measuredStub{value}, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := source.ReadMeasured(t.Context(), "engine", "records")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Evidence[0].Method = "changed"
+	first.Snapshot.Shards[0].ID = "changed"
+	first.Snapshot.Samples[0].Usage[0] = 999
+	first.Snapshot.Partitions[0].Demand[0] = 999
+	second, err := source.ReadMeasured(t.Context(), "engine", "records")
+	if err != nil || second.Evidence[0].Method == "changed" || second.Snapshot.Shards[0].ID == "changed" ||
+		second.Snapshot.Samples[0].Usage[0] == 999 || second.Snapshot.Partitions[0].Demand[0] == 999 {
+		t.Fatalf("source modified through returned data: %v", err)
+	}
+}

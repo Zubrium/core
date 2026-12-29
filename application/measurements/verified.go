@@ -119,29 +119,31 @@ func NewVerifiedSource(source MeasuredSource, policy MeasurementPolicy) (*Verifi
 	return &VerifiedSource{source: source, policy: policy}, nil
 }
 
-func (s *VerifiedSource) Snapshot(ctx context.Context, module, namespace string) (balancing.Snapshot, error) {
+// ReadMeasured returns the validated evidence together with a detached snapshot.
+// It can be transported to another runtime for independent policy validation.
+func (s *VerifiedSource) ReadMeasured(ctx context.Context, module, namespace string) (MeasuredSnapshot, error) {
 	if s == nil || s.source == nil || ctx == nil || module == "" || namespace == "" {
-		return balancing.Snapshot{}, ErrIncomplete
+		return MeasuredSnapshot{}, ErrIncomplete
 	}
 	if err := ctx.Err(); err != nil {
-		return balancing.Snapshot{}, err
+		return MeasuredSnapshot{}, err
 	}
 	measured, err := s.source.ReadMeasured(ctx, module, namespace)
 	if err != nil {
-		return balancing.Snapshot{}, err
+		return MeasuredSnapshot{}, err
 	}
 	if err = ctx.Err(); err != nil {
-		return balancing.Snapshot{}, err
+		return MeasuredSnapshot{}, err
 	}
 	if measured.SourceID != s.policy.SourceID || measured.Module != module || measured.Namespace != namespace || len(measured.Evidence) > s.policy.MaxEvidence {
-		return balancing.Snapshot{}, ErrIncomplete
+		return MeasuredSnapshot{}, ErrIncomplete
 	}
 	snapshot := measured.Snapshot
 	const metrics = int(balancing.Queue) + 1
 	if len(snapshot.Shards) == 0 || len(snapshot.Samples) < len(snapshot.Shards) ||
 		len(snapshot.Samples) > s.policy.MaxEvidence/metrics ||
 		len(snapshot.Partitions) > s.policy.MaxEvidence/metrics-len(snapshot.Samples) {
-		return balancing.Snapshot{}, ErrIncomplete
+		return MeasuredSnapshot{}, ErrIncomplete
 	}
 	snapshot = balancing.Snapshot{
 		Shards:     append([]balancing.Shard(nil), snapshot.Shards...),
@@ -152,17 +154,17 @@ func (s *VerifiedSource) Snapshot(ctx context.Context, module, namespace string)
 	for _, shard := range snapshot.Shards {
 		resources, configured := s.policy.Shards[shard.ID]
 		if !topology.ValidShardID(shard.ID) || !configured {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		if _, exists := shards[shard.ID]; exists {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		for m, id := range shard.Resources {
 			resource := Resource{balancing.Metric(m), id}
 			rule, approved := s.policy.Resources[resource]
 			capacity := shard.Capacity[m]
 			if !approved || resources[m] != id || !validError(capacity) || capacity != rule.Capacity {
-				return balancing.Snapshot{}, ErrIncomplete
+				return MeasuredSnapshot{}, ErrIncomplete
 			}
 		}
 		shards[shard.ID] = shard
@@ -186,59 +188,69 @@ func (s *VerifiedSource) Snapshot(ctx context.Context, module, namespace string)
 	for _, sample := range snapshot.Samples {
 		shard, ok := shards[sample.Shard]
 		if !ok || sample.At.IsZero() || sample.Present != balancing.AllMetrics {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		if sample.At.After(latest[sample.Shard]) {
 			latest[sample.Shard] = sample.At
 		}
 		for m, v := range sample.Usage {
 			if !validError(v) || !add(key{shard: sample.Shard, metric: balancing.Metric(m), end: sample.At.UnixNano()}, shard) {
-				return balancing.Snapshot{}, ErrIncomplete
+				return MeasuredSnapshot{}, ErrIncomplete
 			}
 		}
 	}
 	for _, shard := range snapshot.Shards {
 		if latest[shard.ID].IsZero() {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 	}
 	parts := make(map[uint32]bool)
 	for _, part := range snapshot.Partitions {
 		shard, ok := shards[part.Owner]
 		if !ok || part.Namespace != namespace || part.Generation <= 0 || parts[part.ID] || part.Present != balancing.AllMetrics {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		parts[part.ID] = true
 		for m, v := range part.Demand {
 			if !validError(v) || !add(key{shard: part.Owner, part: part.ID, demand: true, metric: balancing.Metric(m), end: latest[part.Owner].UnixNano()}, shard) {
-				return balancing.Snapshot{}, ErrIncomplete
+				return MeasuredSnapshot{}, ErrIncomplete
 			}
 		}
 	}
 	if len(expected) != len(measured.Evidence) {
-		return balancing.Snapshot{}, ErrIncomplete
+		return MeasuredSnapshot{}, ErrIncomplete
 	}
 	for _, evidence := range measured.Evidence {
 		k := key{evidence.Shard, evidence.Partition, evidence.IsPartition, evidence.Metric, evidence.To.UnixNano()}
 		resource, ok := expected[k]
 		if !ok || evidence.Resource != resource.ID || evidence.Unit != MetricUnit(resource.Metric) ||
 			!evidence.From.Equal(evidence.To.Add(-s.policy.Window)) || !validError(evidence.AbsoluteError) {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		rule := s.policy.Resources[resource]
 		method, limit := rule.SampleMethod, rule.MaxSampleError
 		if evidence.IsPartition {
 			method, limit = rule.DemandMethod, rule.MaxDemandError
 			if !evidence.Conservative {
-				return balancing.Snapshot{}, ErrIncomplete
+				return MeasuredSnapshot{}, ErrIncomplete
 			}
 		}
 		if evidence.Method != method || evidence.AbsoluteError > limit {
-			return balancing.Snapshot{}, ErrIncomplete
+			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		delete(expected, k)
 	}
-	return snapshot, nil
+	measured.Snapshot = snapshot
+	measured.Evidence = append([]Evidence(nil), measured.Evidence...)
+	return measured, nil
+}
+
+func (s *VerifiedSource) Snapshot(ctx context.Context, module, namespace string) (balancing.Snapshot, error) {
+	measured, err := s.ReadMeasured(ctx, module, namespace)
+	if err != nil {
+		return balancing.Snapshot{}, err
+	}
+	return measured.Snapshot, nil
 }
 
 var _ balancing.Measurements = (*VerifiedSource)(nil)
