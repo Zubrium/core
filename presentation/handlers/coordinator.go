@@ -121,6 +121,13 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 		cfg.Fingerprint = hex.EncodeToString(hash[:])
 	}
 	if r.migrationStorage != nil {
+		inventory, inventoryErr := r.shardManager.StaticInventoryFingerprint()
+		if inventoryErr != nil {
+			r.coordinatorMu.Lock()
+			r.coordinatorStarting = false
+			r.coordinatorMu.Unlock()
+			return inventoryErr
+		}
 		fingerprint, decodeErr := hex.DecodeString(cfg.Fingerprint)
 		if decodeErr != nil || len(fingerprint) != 32 || hex.EncodeToString(fingerprint) != cfg.Fingerprint {
 			r.coordinatorMu.Lock()
@@ -161,7 +168,8 @@ func (r *Runtime) startCoordinator(ctx context.Context, cfg hostconfig.Coordinat
 		raw, _ := json.Marshal(struct {
 			Fingerprint string
 			Worker      hostconfig.MigrationWorkerConfig
-		}{cfg.Fingerprint, r.migrationWorker})
+			Inventory   string
+		}{cfg.Fingerprint, r.migrationWorker, inventory})
 		hash := sha256.Sum256(raw)
 		cfg.Fingerprint = hex.EncodeToString(hash[:])
 	}

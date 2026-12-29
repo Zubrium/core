@@ -17,6 +17,7 @@ import (
 	"github.com/Zubrium/core/v3/application/resilience"
 	"github.com/Zubrium/core/v3/application/resource"
 	"github.com/Zubrium/core/v3/application/routing"
+	"github.com/Zubrium/core/v3/domain/coordination"
 	"github.com/Zubrium/core/v3/domain/topology"
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/repositories"
@@ -189,9 +190,9 @@ func (m *ShardManager) Register(ctx context.Context, id, actor string) error {
 	if strings.HasPrefix(id, "autosqlite-") {
 		return topology.ErrPlacementProof
 	}
-	return m.register(ctx, id, actor)
+	return m.register(ctx, id, actor, nil)
 }
-func (m *ShardManager) register(ctx context.Context, id, actor string) error {
+func (m *ShardManager) register(ctx context.Context, id, actor string, inventory *coordination.ShardInventory) error {
 	if actor == "" || len(actor) > 64 {
 		return topology.ErrPlacementProof
 	}
@@ -216,7 +217,12 @@ func (m *ShardManager) register(ctx context.Context, id, actor string) error {
 		m.mu.Unlock()
 		return errors.Join(err, closeErr)
 	}
-	err = m.catalog.Register(ctx, repositories.ShardRecord{ID: id, Identity: placementIdentity(shard.Database), State: repositories.ShardActive}, actor)
+	record := repositories.ShardRecord{ID: id, Identity: placementIdentity(shard.Database), State: repositories.ShardActive}
+	if inventory == nil {
+		err = m.catalog.Register(ctx, record, actor)
+	} else {
+		err = m.catalog.RegisterBalanced(ctx, record, actor, inventory)
+	}
 	closeErr := release()
 	m.mu.Unlock()
 	if err != nil || closeErr != nil {
@@ -275,6 +281,24 @@ func (m *ShardManager) StaticShardIDs() ([]string, error) {
 		ids = append(ids, shard.ID)
 	}
 	return ids, nil
+}
+
+// StaticInventoryFingerprint binds coordinator replicas to the configured
+// physical shard identities. Dynamic shards are governed by the SQL catalog.
+func (m *ShardManager) StaticInventoryFingerprint() (string, error) {
+	if m == nil {
+		return "", topology.ErrPlacementProof
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed || m.cfg.Sharding == nil {
+		return "", topology.ErrPlacementProof
+	}
+	identities := map[string]string{m.cfg.Sharding.SystemID: placementIdentity(m.cfg.Database)}
+	for _, shard := range m.cfg.Sharding.Shards {
+		identities[shard.ID] = placementIdentity(shard.Database)
+	}
+	return placementIdentity(identities), nil
 }
 
 func (m *ShardManager) List(ctx context.Context) ([]repositories.ShardRecord, error) {
@@ -414,7 +438,12 @@ func (m *ShardManager) Audit(ctx context.Context, before *repositories.ShardAudi
 
 // ProvisionSQLite creates at most the configured number of fixed-name files.
 // Unknown existing files are skipped and are never opened or overwritten.
-func (m *ShardManager) ProvisionSQLite(ctx context.Context) (string, error) {
+func (m *ShardManager) ProvisionSQLite(ctx context.Context, observed []string) (string, error) {
+	static, err := m.StaticShardIDs()
+	if err != nil || len(observed) == 0 {
+		return "", topology.ErrPlacementProof
+	}
+	inventory := &coordination.ShardInventory{Static: static, Observed: observed}
 	m.mu.Lock()
 	if m.closed || m.cfg.Sharding.Dynamic == nil || m.cfg.Sharding.Dynamic.AutoSQLite == nil {
 		m.mu.Unlock()
@@ -457,7 +486,7 @@ func (m *ShardManager) ProvisionSQLite(ctx context.Context) (string, error) {
 		if e = database.Close(); e != nil {
 			return "", e
 		}
-		if e = m.register(ctx, id, "core-auto-balance"); e != nil {
+		if e = m.register(ctx, id, "core-auto-balance", inventory); e != nil {
 			return "", e
 		}
 		return id, nil

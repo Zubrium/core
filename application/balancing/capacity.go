@@ -10,6 +10,8 @@ import (
 type CapacityDecision struct {
 	Needed     bool
 	ValidUntil time.Time
+	// Inventory is populated by the controller after catalog validation.
+	Inventory []string
 }
 
 // NeedsSQLiteCapacity requires sustained writer-queue pressure on every shard.

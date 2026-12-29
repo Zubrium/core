@@ -331,6 +331,7 @@ func (c Controller) AssessSQLiteCapacity(ctx context.Context, scope Scope) (Capa
 	if !checked.Before(decision.ValidUntil) {
 		return CapacityDecision{}, nil
 	}
+	decision.Inventory = append([]string(nil), ids...)
 	return decision, nil
 }
 

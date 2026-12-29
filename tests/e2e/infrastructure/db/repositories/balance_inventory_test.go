@@ -101,4 +101,20 @@ func TestSQLiteBalanceInventorySerializesRegistryChanges(t *testing.T) {
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
+	catalog := ShardCatalog{Pool: pool}
+	record := ShardRecord{ID: "second", Identity: strings.Repeat("b", 64), State: ShardActive}
+	if err = catalog.RegisterBalanced(ctx, record, "qa", inv); err != nil {
+		t.Fatal(err)
+	}
+	record.ID = "third"
+	if err = catalog.RegisterBalanced(ctx, record, "qa", inv); !errors.Is(err, topology.ErrStaleMap) {
+		t.Fatalf("stale provisioning accepted: %v", err)
+	}
+	inv.Observed = append(inv.Observed, "second")
+	if err = catalog.SetBalancing(ctx, "system", "qa", false); err != nil {
+		t.Fatal(err)
+	}
+	if err = catalog.RegisterBalanced(ctx, record, "qa", inv); !errors.Is(err, ErrBalancingPaused) {
+		t.Fatalf("paused provisioning accepted: %v", err)
+	}
 }

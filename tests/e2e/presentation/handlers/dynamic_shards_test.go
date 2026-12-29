@@ -166,11 +166,19 @@ func TestAutomaticSQLiteShardProvisionBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := r.shardManager.ProvisionSQLite(ctx)
+	observed, err := r.shardManager.ShardIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := r.shardManager.ProvisionSQLite(ctx, observed)
 	if err != nil || id != "autosqlite-0002" {
 		t.Fatalf("provision %s %v", id, err)
 	}
-	if _, err = r.shardManager.ProvisionSQLite(ctx); err == nil {
+	observed, err = r.shardManager.ShardIDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.shardManager.ProvisionSQLite(ctx, observed); err == nil {
 		t.Fatal("limit not enforced")
 	}
 	raw, err := os.ReadFile(unknown)

@@ -119,7 +119,7 @@ func (r *Runtime) startAutoBalance(service *appcoord.Service) error {
 					}
 					if decision.Needed {
 						provisionCtx, cancel := context.WithDeadline(ctx, decision.ValidUntil)
-						_, err = r.shardManager.ProvisionSQLite(provisionCtx)
+						_, err = r.shardManager.ProvisionSQLite(provisionCtx, decision.Inventory)
 						cancel()
 						if err != nil {
 							r.report(err)

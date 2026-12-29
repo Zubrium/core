@@ -64,6 +64,19 @@ func shardAuditEvent(ctx context.Context, tx db.Tx, event, id, actor, action str
 	return err
 }
 func (c ShardCatalog) Register(ctx context.Context, r ShardRecord, actor string) error {
+	return c.register(ctx, r, actor, nil)
+}
+
+// RegisterBalanced admits a provisioned shard only while the observed inventory
+// is current and automatic balancing is enabled.
+func (c ShardCatalog) RegisterBalanced(ctx context.Context, r ShardRecord, actor string, inventory *coordination.ShardInventory) error {
+	if inventory == nil {
+		return topology.ErrPlacementProof
+	}
+	return c.register(ctx, r, actor, inventory)
+}
+
+func (c ShardCatalog) register(ctx context.Context, r ShardRecord, actor string, inventory *coordination.ShardInventory) error {
 	if !topology.ValidShardID(r.ID) || len(r.Identity) != 64 || r.State != ShardActive {
 		return topology.ErrPlacementProof
 	}
@@ -74,6 +87,18 @@ func (c ShardCatalog) Register(ctx context.Context, r ShardRecord, actor string)
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	if err = lockAdmission(ctx, tx, coordination.PartitionTaskClass); err != nil {
 		return err
+	}
+	if inventory != nil {
+		if err = validateAdmissionInventory(ctx, tx, inventory); err != nil {
+			return err
+		}
+		enabled, checkErr := balancingEnabled(ctx, tx)
+		if checkErr != nil {
+			return checkErr
+		}
+		if !enabled {
+			return ErrBalancingPaused
+		}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO coordination.shards(shard_id,identity,state) VALUES($1,$2,$3)`, r.ID, r.Identity, string(r.State))
 	if err != nil {
