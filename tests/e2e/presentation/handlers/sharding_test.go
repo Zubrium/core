@@ -635,5 +635,5 @@ func (s testBalanceMeasurements) Snapshot(_ context.Context, _, ns string) (bala
 		y[i] = 10
 		d[i] = 30
 	}
-	return balancing.Snapshot{Shards: []balancing.Shard{a, b}, Samples: []balancing.Sample{{At: s.at.Add(-time.Second), Shard: "system", Usage: x, Present: balancing.AllMetrics}, {At: s.at, Shard: "system", Usage: x, Present: balancing.AllMetrics}, {At: s.at.Add(-time.Second), Shard: "second", Usage: y, Present: balancing.AllMetrics}, {At: s.at, Shard: "second", Usage: y, Present: balancing.AllMetrics}}, Partitions: []balancing.Partition{{Namespace: ns, ID: 0, Owner: "system", Generation: 1, Demand: d, Present: balancing.AllMetrics}}}, nil
+	return balancing.Snapshot{Shards: []balancing.Shard{a, b}, Samples: []balancing.Sample{{At: s.at.Add(-time.Second), Shard: "system", Usage: x, Present: balancing.AllMetrics}, {At: s.at, Shard: "system", Usage: x, Present: balancing.AllMetrics}, {At: s.at.Add(-time.Second), Shard: "second", Usage: y, Present: balancing.AllMetrics}, {At: s.at, Shard: "second", Usage: y, Present: balancing.AllMetrics}}, Partitions: []balancing.Partition{{Namespace: ns, ID: 0, Owner: "system", Generation: 1, Demand: d, Present: balancing.AllMetrics}, {Namespace: ns, ID: 1, Owner: "second", Generation: 1, Present: balancing.AllMetrics}}}, nil
 }

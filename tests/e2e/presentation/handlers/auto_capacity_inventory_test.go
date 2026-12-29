@@ -48,7 +48,10 @@ func (m *incompleteCapacityMeasurements) Snapshot(context.Context, string, strin
 		shards = append(shards, second)
 		samples = append(samples, balancing.Sample{At: at.Add(-time.Second), Shard: "second", Usage: usage, Present: balancing.AllMetrics}, balancing.Sample{At: at, Shard: "second", Usage: usage, Present: balancing.AllMetrics})
 	}
-	return balancing.Snapshot{Shards: shards, Samples: samples}, nil
+	return balancing.Snapshot{Shards: shards, Samples: samples, Partitions: []balancing.Partition{
+		{Namespace: "records", ID: 0, Owner: "system", Generation: 1, Present: balancing.AllMetrics},
+		{Namespace: "records", ID: 1, Owner: "system", Generation: 1, Present: balancing.AllMetrics},
+	}}, nil
 }
 
 func TestAutomaticSQLiteCapacityRejectsIncompleteShardInventory(t *testing.T) {
