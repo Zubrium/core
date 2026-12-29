@@ -1,4 +1,4 @@
-package presentation
+package config
 
 import (
 	"crypto/ed25519"
