@@ -10,20 +10,22 @@ spec.loader.exec_module(compare)
 
 
 class ComparisonTests(unittest.TestCase):
-    def test_baseline_requires_identical_workload(self):
+    def test_baseline_uses_current_workload(self):
         def extract(cmd, **kwargs):
             if cmd[0] == 'tar':
                 target = Path(cmd[-1]) / 'tests/load/compare-fixed/main.go'
                 target.parent.mkdir(parents=True)
-                target.write_text(workload)
+                target.write_text('older baseline workload')
 
         harness = (compare.ROOT / 'tests/load/compare-fixed/main.go').read_text()
-        workload = harness.replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
+        expected = harness.replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
         with patch.object(compare.subprocess, 'run', side_effect=extract):
             with tempfile.TemporaryDirectory() as tmp:
                 source = compare.prepare_baseline(Path(tmp), 'v2.0.1')
-                self.assertEqual((source / 'tests/load/compare-fixed/main.go').read_text(), workload)
-            workload += 'changed workload'
+                self.assertEqual((source / 'tests/load/compare-fixed/main.go').read_text(), expected)
+
+    def test_baseline_without_harness_is_rejected(self):
+        with patch.object(compare.subprocess, 'run'):
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
                 compare.prepare_baseline(Path(tmp), 'v2.0.1')
 
