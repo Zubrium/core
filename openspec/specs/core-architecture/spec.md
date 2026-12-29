@@ -1,16 +1,22 @@
-# Core: слои, данные и автоматизация
+## Purpose
+
+Определяет действующие требования и границы контракта «Core: слои, данные и автоматизация».
+
+## Детальные требования
+
+### Core: слои, данные и автоматизация
 
 Core независим от engines, workers и Presentation; runtime-доступ внешних модулей к Core проходит только через DataBus в `main`. Реализация проверяется по [QA_REPORT.md](https://github.com/Zubrium/cdn/blob/main/docs/QA_REPORT.md), а целевые сценарии заданы в [ACCEPTANCE-MATRIX.md](https://github.com/Zubrium/cdn/blob/main/tests/ACCEPTANCE-MATRIX.md).
 
-## Назначение и границы
+#### Назначение и границы
 
-Core — единственный владелец постоянного состояния продукта и единственная точка доступа к выбранной реляционной БД, объектному хранилищу и общему cache. Core не импортирует, не регистрирует, не классифицирует и не вызывает engines, workers или Presentation; в нём нет их интерфейсов, каталогов, handler-ов либо product-specific типов. Эти модули не импортируют Core и получают только узкие типизированные DataBus clients из независимого `pkg/contracts`. `main` — единственное место, где статический DataBus operation allowlist связывается с публичными Core application capabilities. Только adapter в `main` вызывает Core public facade; все остальные runtime-вызовы к Core проходят по DataBus. Ни один потребитель не получает pool, DSN, SQL-интерфейсы, S3-клиент или прямой доступ к внутреннему cache. Бизнес-правила продукта остаются у владельцев соответствующих модулей; Core не содержит понятий `snapshot`, `route`, `content`, `form` или иных предметных моделей. Кэши Core, их границы, инвалидация и bounded прогрев до Ready описаны в [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md).
+Core — единственный владелец постоянного состояния продукта и единственная точка доступа к выбранной реляционной БД, объектному хранилищу и общему cache. Core не импортирует, не регистрирует, не классифицирует и не вызывает engines, workers или Presentation; в нём нет их интерфейсов, каталогов, handler-ов либо product-specific типов. Эти модули не импортируют Core и получают только узкие типизированные DataBus clients из независимого `pkg/contracts`. `main` — единственное место, где статический DataBus operation allowlist связывается с публичными Core application capabilities. Только adapter в `main` вызывает Core public facade; все остальные runtime-вызовы к Core проходят по DataBus. Ни один потребитель не получает pool, DSN, SQL-интерфейсы, S3-клиент или прямой доступ к внутреннему cache. Бизнес-правила продукта остаются у владельцев соответствующих модулей; Core не содержит понятий `snapshot`, `route`, `content`, `form` или иных предметных моделей. Кэши Core, их границы, инвалидация и bounded прогрев до Ready описаны в [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md).
 
-Одна реляционная база соответствует одной логической системе. Серверные СУБД допускают несколько экземпляров Core с общей конфигурационной эпохой. SQLite использует эксклюзивное владение локальным ресурсом. Целевые гарантии описаны в [SPEC-database.md](SPEC-database.md).
+Одна реляционная база соответствует одной логической системе. Серверные СУБД допускают несколько экземпляров Core с общей конфигурационной эпохой. SQLite использует эксклюзивное владение локальным ресурсом. Целевые гарантии описаны в [SPEC-database.md](../database/spec.md).
 
 Начальный baseline применяется к пустой БД. Последующие версии используют проверенные Atlas migrations. Существующие базы и объекты не сбрасываются и не переносятся автоматически. При несовместимой схеме startup прекращается до выполнения DDL. Перенос существующих данных оформляется отдельной задачей с отдельной процедурой.
 
-## Go-слои
+#### Go-слои
 
 Все слои принадлежат одному Go module `core`; это пакеты с явным направлением зависимостей, а не отдельные Go modules.
 
@@ -21,24 +27,24 @@ infrastructure ────────────────> domain ports
 
 - `domain` содержит модели, ошибки и порты хранения/времени/событий. У моделей допустимы только конструкторы с проверкой и обработкой ошибок; политики доступа, сценарии использования и инфраструктурные проверки находятся в application. Сетевые клиенты, SQL-типы, JSONB-драйверы и зависимости от движков запрещены.
 - `application` содержит команды, запросы, политики доступа, валидацию Core-контрактов, сценарии использования и транзакционные границы. Здесь же живёт Coordinator как внутренний сервис Core. Все межслойные порты определены в domain. Application зависит от доменных контрактов и не импортирует инфраструктурные реализации.
-- `infrastructure` содержит реализации портов: реляционные БД, S3/FS, локальный cache (байты, метаданные и результаты авторизации), clock и другие адаптеры. Все SQL и работа с драйверами выполняются только здесь. Межслойные порты определены в domain. Технические интерфейсы адаптеров остаются внутри infrastructure. Все DDL и grants принадлежат Atlas migration set; application/runtime выполняет только операции над данными и запускает Atlas CLI по настроенной миграционной идентичности. Контракт локального cache — [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md).
+- `infrastructure` содержит реализации портов: реляционные БД, S3/FS, локальный cache (байты, метаданные и результаты авторизации), clock и другие адаптеры. Все SQL и работа с драйверами выполняются только здесь. Межслойные порты определены в domain. Технические интерфейсы адаптеров остаются внутри infrastructure. Все DDL и grants принадлежат Atlas migration set; application/runtime выполняет только операции над данными и запускает Atlas CLI по настроенной миграционной идентичности. Контракт локального cache — [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md).
 - `presentation` предоставляет стабильный Core API, нейтральные DTO/capabilities и lifecycle для adapter-а в `main`; связывает application с infrastructure. Его типы не импортируются engines, workers или Presentation modules. Scoped owner identity связывает DataBus dispatcher/composition и не принимается из payload или пользовательского запроса.
 
 Импорты направлены внутрь: `domain` не импортирует другие слои; `application` импортирует `domain`; `infrastructure` реализует межслойные порты и импортирует `domain` без зависимости от `application`; только DataBus Core-operation adapters в `main` импортируют Core через публичный пакет `github.com/Zubrium/core/v2/presentation`. `engines/`, `workers/` и `presentation/` не импортируют ни один пакет `core/**`: они вызывают зарегистрированные операции через typed clients из `pkg/contracts`. Этот контрактный модуль независим от Core и не расширяет Core facade. Межмодульные runtime-вызовы проходят через bus; прямые вызовы допустимы только внутри одного Go-модуля. Core поставляется отдельным Go-модулем `github.com/Zubrium/core`, версию закрепляет приложение-потребитель в своём go.mod. Четыре слоя расположены в корне этого модуля, каталога `internal` нет. Core не импортирует bus, профили сборки, component descriptors, product modules или их классификации. `main` владеет composition, allowlist, owner scope binding и adapters. Между слоями нет циклических импортов. Boundary lint и acceptance запрещают все Core imports из `engines/`, `workers/`, `presentation/`, а также любые engine/worker registries и product-specific types в Core; `pkg/contracts` разрешён потребителям только как транспортируемый DataBus contract.
 
-## Регистрация компонентов и жизненный цикл
+#### Регистрация компонентов и жизненный цикл
 
 Coordinator — часть Core application и не отдельный Go module или самостоятельный владелец БД. Core не регистрирует компоненты и не знает типов `engine`, `worker` или `entrypoint`. Он хранит generic durable operations и opaque operation IDs/versions, payloads/results и task-class IDs. `main/` формирует profile allowlist, статический process-local dispatcher с JSON envelope (`operation_id`, `version`, `payload`) и адаптеры. Operation handlers выбираются только через этот bus; Coordinator вызывает нейтральный executor port, реализация которого в `main` вызывает зарегистрированную DataBus operation. Dispatcher не принадлежит Core и не хранит durable state. Динамическая загрузка Go-кода и произвольные import paths не поддерживаются.
 
 Component descriptors, access-group declarations, operation allowlist и handler factories принадлежат `main` и независимым контрактам выбранного profile. Core до побочных действий получает только свою конфигурацию и нейтральные ограничения coordination, без component descriptors, component kind, owner registry или factories. Стабильный owner scope назначает composition и закрепляет за DataBus client; Core APIs получают только ограниченные generic values, необходимые для своих policies.
 
-Запуск выполняется как `validate configuration and build profile → validate bus contracts/handlers → construct Core infrastructure → register components and scoped Core adapters → start components → bounded cache warm-up → check readiness → activate Coordinator execution pools`. Прогрев кэшей Core и Router до Ready, его режимы, лимиты и fail-closed правила описаны в [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md). Ограничения in-flight, изоляция task-class execution pools, backpressure и DB-бюджет описаны в [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-concurrency.md); после открытия API они 적용ятся только через настроенные лимиты, а не через скрытые значения. Все статические imports и контракты проверяются до открытия входящих API; runtime message bus создаётся в `main`, принимает синхронные вызовы только выбранных и зарегистрированных операций и закрывает приём до shutdown компонентов. Ошибка регистрации, startup, обязательного прогрева или readiness закрывает систему до открытия входящих API. Остановка сначала прекращает новые запросы и Coordinator claims, ограниченно ждёт активные обработчики, затем закрывает компоненты в обратном порядке зависимостей и после них Core infrastructure.
+Запуск выполняется как `validate configuration and build profile → validate bus contracts/handlers → construct Core infrastructure → register components and scoped Core adapters → start components → bounded cache warm-up → check readiness → activate Coordinator execution pools`. Прогрев кэшей Core и Router до Ready, его режимы, лимиты и fail-closed правила описаны в [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md). Ограничения in-flight, изоляция task-class execution pools, backpressure и DB-бюджет описаны в [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/concurrency/spec.md); после открытия API они 적용ятся только через настроенные лимиты, а не через скрытые значения. Все статические imports и контракты проверяются до открытия входящих API; runtime message bus создаётся в `main`, принимает синхронные вызовы только выбранных и зарегистрированных операций и закрывает приём до shutdown компонентов. Ошибка регистрации, startup, обязательного прогрева или readiness закрывает систему до открытия входящих API. Остановка сначала прекращает новые запросы и Coordinator claims, ограниченно ждёт активные обработчики, затем закрывает компоненты в обратном порядке зависимостей и после них Core infrastructure.
 
 Entrypoint является адаптером внешнего протокола и не получает инфраструктуру. HTTP listener, маршрутизация, сериализация внешних API и публичные маршруты принадлежат presentation-модулям. Их ingress adapters вызывают только заранее назначенные bus operations; клиент не выбирает operation ID и не передаёт bus envelope. Core выдаёт scoped typed capabilities только через DataBus adapters в `main`; внутри Core вызовы слоёв остаются прямыми. Статический operation allowlist и handler bindings принадлежат `main`; Core использует generic executor contract и не знает HTTP paths, route IDs или структуры запроса отдельного модуля.
 
-## Долговечные workflow и promises
+#### Долговечные workflow и promises
 
-Core различает operation-task и join-task; термины Worker/engine не входят в его модель. **Task** — durable-узел графа, **Workflow** — DAG tasks с корневым operation-task. Core исполняет operation-task через нейтральный executor port, связанный в `main` с allowlisted DataBus operation. Task class — непрозрачный startup-configured ID; class-scoped `Claim` обязателен для изоляции пулов согласно [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-concurrency.md). Join-task обрабатывается Core без handler, lease и попыток. Отдельный `PromiseRef` или Go `Future` не вводится; результат читается через owner-scoped DataBus capability после перезапуска.
+Core различает operation-task и join-task; термины Worker/engine не входят в его модель. **Task** — durable-узел графа, **Workflow** — DAG tasks с корневым operation-task. Core исполняет operation-task через нейтральный executor port, связанный в `main` с allowlisted DataBus operation. Task class — непрозрачный startup-configured ID; class-scoped `Claim` обязателен для изоляции пулов согласно [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/concurrency/spec.md). Join-task обрабатывается Core без handler, lease и попыток. Отдельный `PromiseRef` или Go `Future` не вводится; результат читается через owner-scoped DataBus capability после перезапуска.
 
 Workflow стартует allowlisted operation ID/version с opaque JSON input и idempotency key через scoped DataBus client. Workflow сохраняет `root_task_id` и терминальный `result`. Operation-task хранит только operation ID/version, opaque payload/result и task-class ID; join-task содержит состояние и зависимости. Handler может атомарно породить дочерние tasks только для явно разрешённых operations/classes. Core проверяет generic constraints и версии, не ведёт реестр владельцев или handlers. Product modules не импортируют и не вызывают друг друга напрямую.
 
@@ -62,9 +68,9 @@ Executor передаёт handler-у durable `Task`, поэтому единст
 
 Граф строится динамически по мере выполнения operation handlers; условная логика остаётся внутри operation, а её результатом служит ограниченный набор дочерних Tasks. Произвольный пользовательский DSL, циклы графа и динамическая загрузка кода запрещены. Терминальный результат workflow задаёт root operation и сохраняется в durable workflow record.
 
-## Логические группы и таблицы
+#### Логические группы и таблицы
 
-Core владеет логической схемой и отдельной Atlas history для каждого диалекта. Группы ниже задают логические границы, физические имена зависят от СУБД. См. [SPEC-database.md](SPEC-database.md). Внутри схемы имена таблиц короткие; префикс `core_` и повторение имени схемы в имени таблицы не используются.
+Core владеет логической схемой и отдельной Atlas history для каждого диалекта. Группы ниже задают логические границы, физические имена зависят от СУБД. См. [SPEC-database.md](../database/spec.md). Внутри схемы имена таблиц короткие; префикс `core_` и повторение имени схемы в имени таблицы не используются.
 
 | Schema | Таблицы первой версии | Владелец и назначение |
 |---|---|---|
@@ -87,7 +93,7 @@ Core активирует группу, если её объявляет хот�
 
 `system_id` удаляется из coordination rows: одно подключение к БД соответствует одной системе. Единая строка `coordination.runtime` сохраняет non-secret configuration fingerprint и монотонную epoch. Несовпадение fingerprint при активных leases запрещает startup; после остановки всех экземпляров новая конфигурация увеличивает epoch, а старые незавершённые задачи переводятся в безопасное терминальное состояние по правилам workflow.
 
-## Оправдание полей и удаление лишнего
+#### Оправдание полей и удаление лишнего
 
 Каждое хранимое поле должно участвовать в проверяемом инварианте, API-представлении, CAS, аудитном требовании или восстановлении после сбоя. В частности:
 
@@ -101,20 +107,31 @@ Core активирует группу, если её объявляет хот�
 - engine record `payload_version`, `index_data`, `revision` и expiry остаются, поскольку поддерживают версию сериализации движка, разрешённый поиск, CAS/ABA safety и TTL.
 - `file_index.sets` не хранит `created_by`: набором управляет его static management group, а отдельного audit требования в v1 нет.
 
-Поля сверены с SQL-запросами и контрактами; regression test запрещает повторное появление удалённых operational timestamps и проверяет recovery index. Ни имя, ни дублирование префикса не являются достаточным основанием удалить поле, которое поддерживает указанный инвариант. Нет неявных defaults для размера payload, cache, lease, concurrency и хранения workflow result; все параметры кэша и прогрева задаются явно согласно [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md), а параметры конкуренции — согласно [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-concurrency.md).
+Поля сверены с SQL-запросами и контрактами; regression test запрещает повторное появление удалённых operational timestamps и проверяет recovery index. Ни имя, ни дублирование префикса не являются достаточным основанием удалить поле, которое поддерживает указанный инвариант. Нет неявных defaults для размера payload, cache, lease, concurrency и хранения workflow result; все параметры кэша и прогрева задаются явно согласно [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md), а параметры конкуренции — согласно [SPEC-concurrency.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/concurrency/spec.md).
 
-## Единые инварианты хранилища
+#### Единые инварианты хранилища
 
 - Go-код не содержит SQL DDL (`CREATE`, `ALTER`, `DROP`, schema grants). Только Atlas migration files определяют схему.
 - Scoped record data изменяется только через DataBus contract; каждый запрос и batch привязан к composition-bound opaque owner scope, проверяет размеры и разрешённые поля, применяет CAS и параметризованные запросы. Одна batch остаётся внутри одной namespace и может атомарно менять несколько scopes; Core не классифицирует namespace как engine и не знает бизнес-связей между этими scopes.
-- Байты файлов хранятся в выбранном S3 или FS. Core проверяет актуальные права перед чтением и commit. Недоступность авторитетной БД закрывает доступ. Кэш авторизации использует `revision + access_epoch` и не заменяет проверку. См. [SPEC-object-storage.md](SPEC-object-storage.md).
+- Байты файлов хранятся в выбранном S3 или FS. Core проверяет актуальные права перед чтением и commit. Недоступность авторитетной БД закрывает доступ. Кэш авторизации использует `revision + access_epoch` и не заменяет проверку. См. [SPEC-object-storage.md](../object-storage/spec.md).
 - Объектное хранилище и БД не образуют одну транзакцию. Операции используют durable state, проверку результата и управляемую очистку. Неопределённый исход разрешается чтением состояния БД перед удалением байтов.
 - Модули не обращаются к чужим namespaces и не выполняют междвижковые SQL JOIN. Межмодульные ссылки передаются как opaque IDs и разрешаются владельцем контракта.
 
-## Приёмка
+#### Приёмка
 
 Схема принимается на свежей одноразовой БД каждого поддерживаемого диалекта. Atlas создаёт таблицы, constraints, индексы и применимые grants; Go sources не содержат DDL. Проверяются отказ при наличии неизвестных/неуправляемых database objects без изменения базы, отсутствие retired `core_*` таблиц и `system_id`, независимая проверка прав доступа, объединение статически объявленных групп доступа по каноническому имени, повторное объявление одного имени как одной группы, деактивация при отсутствии всех источников и реактивация с сохранением grants/file memberships; также проверяются файлы, staging recovery, file sets, cross-scope record isolation, CAS/ABA и отказ при неизвестной capability.
 
 Workflow acceptance включает: несколько экземпляров на одной database; одинаковый fingerprint допускает совместную работу, отличающийся при живом lease отвергается; регистрация обязательна и уникальна; повтор idempotency key; динамическое добавление зависимых задач; запрет цикла/чужого workflow/неизвестного handler; получение результатов после restart; child-task commit атомарен с parent completion; delayed execution, retry, terminal failure, cancellation, lease takeover, stale fencing rejection, DB outage fail-closed и очищение по настроенной retention policy.
 
 Архитектурная приёмка проверяет границы пакетов: boundary lint подтверждает отсутствие любых Core imports из `engines/`, `workers/`, `presentation/`; только DataBus Core-operation adapters в `main` импортируют `github.com/Zubrium/core/v2/presentation`. `pkg/contracts` содержит только независимые typed bus contracts и не предоставляет Core storage/capabilities. Acceptance-тесты дополнительно проверяют физическую структуру Core, процессный характер bus, отсутствие durable state в bus, component/owner registries и прямых межмодульных runtime-вызовов. Domain не импортирует framework/infra; application не импортирует SQL/AWS/pgx; только infrastructure содержит query/driver code; внешние модули не достигают Core infrastructure; `main` — единственная сборочная composition root и единственный продуктовый executable. Интеграционные проверки выполняются только на изолированных disposable DB/S3/FS и очищают только созданные для них идентификаторы.
+
+## Requirements
+
+### Requirement: Core: слои, данные и автоматизация
+
+Система MUST обеспечивать следующее поведение: Доступ проходит через публичные capabilities Core без передачи SQL или S3-клиента. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Модуль запрашивает доступ к постоянным данным
+- **THEN** Доступ проходит через публичные capabilities Core без передачи SQL или S3-клиента

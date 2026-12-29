@@ -1,8 +1,14 @@
-# Единое JSON-хранилище данных движков
+## Purpose
 
-Контракт JSON engine records. Физическая таблица — `data.records`; [SPEC-core-architecture.md](SPEC-core-architecture.md) задаёт её схему и границы Core. Go API использует имя `ModuleData`; в этом документе `module_id` означает scoped capability ID, а физическая колонка называется `engine_id`.
+Определяет действующие требования и границы контракта «Единое JSON-хранилище данных движков».
 
-## Владение и границы
+## Детальные требования
+
+### Единое JSON-хранилище данных движков
+
+Контракт JSON engine records. Физическая таблица — `data.records`; [SPEC-core-architecture.md](../core-architecture/spec.md) задаёт её схему и границы Core. Go API использует имя `ModuleData`; в этом документе `module_id` означает scoped capability ID, а физическая колонка называется `engine_id`.
+
+#### Владение и границы
 
 - У продукта одна выбранная реляционная БД. Core владеет отдельными схемами `access`, `files`, `uploads`, `file_index`, `data` и `coordination`; долговечные записи движков находятся в общей таблице `data.records`. Ни у одного engine нет собственной базы, схемы, runtime-учётной записи или Atlas-миграций.
 - Core владеет структурированными таблицами доступа, файлов, загрузок и поисковых наборов, а также единственной общей таблицей `data.records` для постоянных данных engines. Логическое имя конфигурации `core.module_data.*` не является физическим именем схемы или таблицы.
@@ -11,7 +17,7 @@
 - Данные одного engine недоступны другому через Core API. Межмодульные связи — только явные идентификаторы и Go-контракты; SQL foreign keys между engine-данными и таблицами Core не создаются.
 - Файловые байты остаются в выбранном S3 или FS под управлением Core. `data.records` хранит только JSON и ссылки/идентификаторы объектов, не содержимое файлов и не секреты.
 
-## Физическая модель
+#### Физическая модель
 
 `data.records` — одна таблица с одной записью на документ/агрегат движка:
 
@@ -39,7 +45,7 @@
 в одном batch учитывается один раз. Все лимиты локальны экземпляру Core и
 namespace. Нет межпроцессной очереди или автоматического включения политики.
 Поведение ожидания, порядок batch и ошибки заданы в
-[SPEC-core-v3.md](SPEC-core-v3.md).
+[SPEC-core-v3.md](../core-v3/spec.md).
 
 Физические ограничения и значения запроса:
 
@@ -48,7 +54,7 @@ namespace. Нет межпроцессной очереди или автома�
 - В основной Core migration создаются уникальный btree по пяти частям ключа, GIN `jsonb_path_ops` по `index_data` и частичный btree по `expires_at WHERE expires_at IS NOT NULL`. Любые дополнительные physical indexes в будущем принадлежат Core migrations.
 - YAML явно задаёт `core.module_data.max_ephemeral_records`, `max_ephemeral_bytes`, `max_payload_bytes`, `max_index_bytes`, `max_batch_bytes`, `max_page_bytes`, `max_selectors`, `max_selector_values`, `max_page_size` и `max_batch_operations`. Все значения присутствуют в примере конфигурации; приложение не подменяет пропуски скрытыми defaults. `max_batch_bytes` ограничивает сумму нормализованных JSONB payload/index всех Put-операций одной атомарной транзакции и должен вмещать одну запись максимального размера. Для Loader конфигурация также обязана оставлять не менее 256 байт на его index projection и 2048 байт поверх максимального payload на связанные idempotency/cleanup записи и индексы атомарной операции. Эти ограничения проверяются при создании Loader и при разрешении YAML-конфигурации. `max_page_bytes` ограничивает возвращаемые JSONB payload, index и конверт результата; Core снижает фактический верхний предел размера страницы, если произведение максимального размера документа и числа возвращаемых строк превысит этот бюджет. Для keyset cursor SQL может дополнительно прочитать одну строку сверх результата страницы.
 
-## Go API, запросы и конкурентные изменения
+#### Go API, запросы и конкурентные изменения
 
 Ниже описан режим `persistent`. Отличия режима `ephemeral` определены
 в разделе «Временные данные в памяти».
@@ -68,14 +74,14 @@ Composition root сначала регистрирует engine descriptor, за
 
 Selector definitions и их type validation принадлежат engine. Engine сериализует одновременно payload и `index_data`; Core атомарно сохраняет оба значения, проверяет типы projection по descriptor и строит только параметризованные containment predicates. Значения полей JSON никогда не становятся SQL-идентификаторами. Физические индексы выбираются для каждого диалекта. PostgreSQL может использовать GIN и btree. Все диалекты сохраняют одинаковую семантику фильтрации и пагинации.
 
-## Временные данные в памяти
+#### Временные данные в памяти
 
 Статус — реализовано в Core. Режим предназначен для
 промежуточных результатов, потеря которых при остановке процесса допустима.
 Данные с требованиями к восстановлению, идемпотентности между репликами или
 долговечному workflow остаются в `persistent`.
 
-### Выбор и границы
+##### Выбор и границы
 
 - Composition root явно задаёт `persistent` или `ephemeral` при регистрации
   каждого namespace. Режим неизменяем в течение жизни Runtime. Неизвестный
@@ -89,7 +95,7 @@ Selector definitions и их type validation принадлежат engine. Engi
   not found. Нет автоматического переноса, восстановления или fallback в SQL.
   Потребитель обязан явно учитывать эти свойства.
 
-### Операции и время жизни
+##### Операции и время жизни
 
 - `Get`, `Put`, `Delete`, `List` и `Batch` соблюдают те же правила
   видимости, CAS, сортировки, селекторов и ошибок, что и persistent.
@@ -108,7 +114,7 @@ Selector definitions и их type validation принадлежат engine. Engi
   Возвращаемые timestamps отражают время записи и expiry. При равенстве
   текущего времени и expiry запись считается истёкшей.
 
-### CAS и перезапуск
+##### CAS и перезапуск
 
 - Ревизия — непрозрачный CAS-токен. Для ephemeral она включает уникальное
   поколение экземпляра хранилища и возрастающий счётчик. Поколение
@@ -124,7 +130,7 @@ Selector definitions и их type validation принадлежат engine. Engi
   Persistent сохраняет семантику SQL sequence. Значение `0` остаётся
   обозначением создания только при отсутствии активной записи.
 
-### Память и ошибки
+##### Память и ошибки
 
 - Явная конфигурация ограничивает число записей и суммарный размер
   сериализованных payload/index для ephemeral. Учитываются ключи и
@@ -139,7 +145,7 @@ Selector definitions и их type validation принадлежат engine. Engi
   изменять сохранённые данные. При остановке освобождаются записи и ресурсы
   очистки. Ошибки не раскрывают payload и внутренние идентификаторы.
 
-### Приёмка ephemeral
+##### Приёмка ephemeral
 
 Проверить общую поведенческую suite обоих режимов, обязательный TTL и его
 границы, CAS при удалении/expiry/пересоздании и после рестарта, изоляцию
@@ -149,13 +155,13 @@ rollback batch, селекторы и keyset pagination. Проверить ли
 записей для ephemeral. Проверить, что durable сценарии продолжают
 использовать persistent.
 
-## Версии и конфигурация данных
+#### Версии и конфигурация данных
 
 Каждый engine повышает `payload_version` и поставляет Go upcasters для своих JSON-данных. Engine repository читает текущую версию, применяет последовательные upcasters в памяти и сохраняет новую версию/payload/index projection через CAS. Конкурентное изменение возвращает конфликт и требует повторного чтения; автоматический Core upcast запрещён. Backfill запускается ограниченными Core batches, не создаёт engine-specific DDL и не меняет строки других namespace. Bootstrap-значения добавляются только при отсутствии ключа; перезапуск не перезаписывает админские или пользовательские значения.
 
 Закрытые ключи и секреты в JSON не хранятся: они передаются через secret files/environment или отдельное специализированное защищённое хранилище. Константы типов и закрытые enum-варианты остаются частью версии Go-контракта; JSON может хранить выбранные enum-значения или runtime-конфигурацию, которую engine валидирует при чтении и записи.
 
-## Loader Engine
+#### Loader Engine
 
 Loader использует module ID `loader`, одну зарегистрированную namespace `loader` и область `global/global`. Сессии, части, idempotency records и cleanup jobs — документы с разными префиксами ключей внутри этой области, чтобы жизненные переходы можно было атомарно фиксировать одним Core batch. В индексе каждой записи находятся только ограниченные `kind`, `upload_id`, `principal_id` и `state`. Engine хранит digest idempotency key, ID сессии и fingerprint запроса; при каждом чтении fingerprint сверяется с сохранённым вводом. Сессия и idempotency record имеют одинаковый TTL: при переходе в `committing` оба продлеваются до срока commit, а после завершения — на срок результата. Part records не имеют TTL: cleanup удаляет их только после того, как Core подтвердил терминальное состояние upload request. Cleanup job не имеет TTL и остаётся durable до успешного повтора очистки.
 
@@ -163,10 +169,21 @@ Loader использует module ID `loader`, одну зарегистрир�
 
 `loader.max_concurrent_commits` — обязательная operational настройка. Loader резервирует указанный максимум слотов на время commit; каждый потоковый commit может одновременно держать один PostgreSQL connection для Core final upload и второй для чтения staging stream, а Core listener постоянно удерживает ещё одно соединение. Поэтому YAML принимается только если `core.max_connections >= 1 + 2 * loader.max_concurrent_commits`. Ожидание слота ограничено `commit_timeout`; превышение срока возвращает временную недоступность без изменения состояния сессии. Остальные DB pool потребители могут временно ожидать, но не занимают вложенную пару соединений commit.
 
-Loader не держит необратимое состояние только в памяти. Bounded local cache ограничен одновременно количеством записей, суммарными сериализованными байтами и TTL; это подсказка, а Core record revision сверяется при каждом попадании. После рестарта или на другой реплике сессия возобновляется чтением Core. Общие правила bounded cache, метрик и прогрева — [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md). Expired session не возвращается пользовательскому API; Loader получает её через `ListExpired` и при необходимости exact-key `GetExpired`, создаёт/обновляет durable cleanup job, разрешает неоднозначный Core commit, удаляет только точные staging refs и затем CAS-удаляет part records и job. Перед очисткой Loader сверяет upload ID, principal, число частей и совместимость состояний cleanup job и сессии; несогласованные данные останавливают очистку. Cleaner обходит pending jobs bounded страницами с вращаемым keyset cursor, чтобы незавершённый Core commit не блокировал последующие задания; cursor является локальной подсказкой, а каждый шаг повторно подтверждается durable Core state и CAS. Ошибка чтения статуса Core закрывает cleanup: связанные bytes не удаляются. Удаление job, уже выполненное другой репликой, считается успешным идемпотентным результатом.
+Loader не держит необратимое состояние только в памяти. Bounded local cache ограничен одновременно количеством записей, суммарными сериализованными байтами и TTL; это подсказка, а Core record revision сверяется при каждом попадании. После рестарта или на другой реплике сессия возобновляется чтением Core. Общие правила bounded cache, метрик и прогрева — [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md). Expired session не возвращается пользовательскому API; Loader получает её через `ListExpired` и при необходимости exact-key `GetExpired`, создаёт/обновляет durable cleanup job, разрешает неоднозначный Core commit, удаляет только точные staging refs и затем CAS-удаляет part records и job. Перед очисткой Loader сверяет upload ID, principal, число частей и совместимость состояний cleanup job и сессии; несогласованные данные останавливают очистку. Cleaner обходит pending jobs bounded страницами с вращаемым keyset cursor, чтобы незавершённый Core commit не блокировал последующие задания; cursor является локальной подсказкой, а каждый шаг повторно подтверждается durable Core state и CAS. Ошибка чтения статуса Core закрывает cleanup: связанные bytes не удаляются. Удаление job, уже выполненное другой репликой, считается успешным идемпотентным результатом.
 
-`data.records` не заменяет Core staging/final-file API, S3 и авторизацию. Перед commit Core заново проверяет текущие полномочия пользователя и группы; Loader не хранит копию решений о доступе. Возможный Core кэш результатов авторизации подчиняется правилам `revision + access_epoch` из [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/main/spec/architecture/SPEC-caching.md) и не снимает эту проверку.
+`data.records` не заменяет Core staging/final-file API, S3 и авторизацию. Перед commit Core заново проверяет текущие полномочия пользователя и группы; Loader не хранит копию решений о доступе. Возможный Core кэш результатов авторизации подчиняется правилам `revision + access_epoch` из [SPEC-caching.md](https://github.com/Zubrium/cdn/blob/dev_v2/openspec/specs/caching/spec.md) и не снимает эту проверку.
 
-## Приёмка
+#### Приёмка
 
 Проверить namespace/selector registration и невозможность получить чужую capability; одинаковые ключи в разных module/namespace/scope; ограничения размера/типа; точный GET, cursor pages и selectors с EXPLAIN подтверждающим GIN/keyset планы; TTL visibility и cleanup; exact-key `GetExpired`; CAS create/update/delete, ABA после delete/recreate; atomic batch rollback при stale revision и ошибке операции; конкурирующие записи с двух Core instances; upcast через engine repository с revision conflict. Для Loader проверить checksum и part gaps/duplicates, параллельные part/commit CAS, точную синхронизацию TTL сессии/idempotency при переходах, проверку fingerprint, Core rights revocation, Core staging/finalize failure, cancellation/retry cleanup, pending/ready/failed recovery, restart/resume и повтор commit после потерянного ответа. Миграции тестировать только на новой disposable БД; отдельной engine DB, schema или migration history не должно быть.
+
+## Requirements
+
+### Requirement: Единое JSON-хранилище данных движков
+
+Система MUST обеспечивать следующее поведение: CAS со старой ревизией отклоняется. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Запись ephemeral удалена и создана заново
+- **THEN** CAS со старой ревизией отклоняется

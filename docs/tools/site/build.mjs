@@ -38,6 +38,8 @@ const operations = {
 }
 const specs = {
   'SPEC-core-v2.md': ['core-v2', 'Core v2'],
+  'SPEC-core-v3.md': ['core-v3', 'Core v3'],
+  'SPEC-core-v3-balancing-measurements.md': ['core-v3-balancing-measurements', 'Измерения балансировки'],
   'SPEC-core-architecture.md': ['core-architecture', 'Архитектура Core'],
   'SPEC-coordinator.md': ['coordinator', 'Coordinator'],
   'SPEC-database.md': ['database', 'База данных'],
@@ -70,8 +72,15 @@ function generate(source, ref) {
   }
   for (const [file, [target, title]] of Object.entries(operations)) add(file, target, title, 'operations')
   // Published historical tags retain their original root-level spec directory.
-  const specDirectory = existsSync(path.join(source, 'docs/spec')) ? 'docs/spec/' : 'spec/'
-  for (const [file, [slug, title]] of Object.entries(specs)) add(specDirectory + file, 'spec/' + slug, title, 'spec')
+  const hasOpenSpec = existsSync(path.join(source, 'openspec/specs'))
+  // Published historical tags retain their original specification layout.
+  const legacyDirectory = existsSync(path.join(source, 'docs/spec')) ? 'docs/spec/' : 'spec/'
+  for (const [file, [slug, title]] of Object.entries(specs)) {
+    const sourceFile = hasOpenSpec
+      ? 'openspec/specs/' + file.replace(/^SPEC-/, '').replace(/\.md$/, '') + '/spec.md'
+      : legacyDirectory + file
+    add(sourceFile, 'spec/' + slug, title, 'spec')
+  }
   for (const [slug, title] of Object.entries(guides)) add('docs/guide/' + slug + '.md', 'guide/' + slug, title, 'guide')
   add('README.md', 'reference/readme', 'README', 'spec')
   // Older tags contain a relative link to a CDN specification outside Core.

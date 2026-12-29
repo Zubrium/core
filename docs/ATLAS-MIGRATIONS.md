@@ -1,7 +1,7 @@
 # Core Atlas migrations
 
 The target layout and transition rules are specified in
-[SPEC-database.md](spec/SPEC-database.md). Keep logical HCL grouped under
+[SPEC-database.md](../openspec/specs/database/spec.md). Keep logical HCL grouped under
 `migrations/schema/<group>.hcl`, including `schema/data.hcl`. The generator outside
 `migrations/` supplies native dialect projections to Atlas. Atlas writes SQL
 directly to `migrations/history/<dialect>/` and maintains `atlas.sum`.

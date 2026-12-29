@@ -1,13 +1,19 @@
-# Unified relational persistence
+## Purpose
 
-## Status and scope
+Определяет действующие требования и границы контракта «Unified relational persistence».
+
+## Детальные требования
+
+### Unified relational persistence
+
+#### Status and scope
 
 Target contract for the persistence refactoring. The current implementation is not
 evidence of completion. This specification covers PostgreSQL, SQLite and MariaDB.
 Core owns the database; CDN and other consumers see only the existing Core
 presentation capabilities. One database represents one logical system.
 
-## Dependencies and implementation
+#### Dependencies and implementation
 
 All inter-layer persistence, object-storage and cache ports live in `domain`.
 Technical interfaces used solely inside an infrastructure adapter may remain
@@ -37,7 +43,7 @@ Credentials come from secret configuration. No backend fallback. SQLite keeps
 its private local-file ownership and exclusive process lock. Server databases
 may support multiple Core instances under the same configuration epoch.
 
-## Guarantees
+#### Guarantees
 
 All backends preserve the same authorization, credential-bound session,
 file metadata, upload/staging, file-index, module-data and Coordinator
@@ -60,7 +66,7 @@ contention and server deadlocks are classified and retried only within
 explicit bounds. See the architecture and concurrency contracts for workflow
 invariants.
 
-## Schema and Atlas
+#### Schema and Atlas
 
 Keep the schema as a directory organized by logical group, currently
 `migrations/schema/<group>.hcl`. This is the single logical source of truth.
@@ -104,7 +110,7 @@ Do not reset, adopt or rewrite existing installations. Previously published
 tags and their migration files remain immutable. Existing databases and
 backups require the explicit transfer procedure below.
 
-## Data transfer
+#### Data transfer
 
 Provide a separate operator-initiated offline transfer command between
 supported database types. Require explicit source and new empty destination,
@@ -118,7 +124,7 @@ produce a secret-free report. Interrupted transfers cannot become an active
 destination. No startup migration or automatic switch. Back up the database
 and object store as a consistent pair when required.
 
-## Acceptance
+#### Acceptance
 
 Run the same behavioral scenarios on all three engines with disposable
 resources. Cover fresh init, supported upgrade, drift rejection, failed
@@ -127,9 +133,20 @@ concurrent claims, fencing, restart, outages, notifications and shutdown.
 Test each database with both object backends. Compare load, latency, CPU,
 memory, errors and recovery against the current Core on comparable hardware.
 Record actual denominators and limitations. The initial scenario plan is
-[tests/PERSISTENCE-ACCEPTANCE.md](../../tests/PERSISTENCE-ACCEPTANCE.md).
+[tests/PERSISTENCE-ACCEPTANCE.md](../../../tests/PERSISTENCE-ACCEPTANCE.md).
 
 Before a release, run Core checks and the CDN's full build and applicable
 integration, browser and end-to-end scenarios against the published Core
 version. Cover the existing public capabilities and all enabled profiles.
 No unexecuted or mocked-only scenario counts as real-backend acceptance.
+
+## Requirements
+
+### Requirement: Unified relational persistence
+
+Система MUST обеспечивать следующее поведение: Core отклоняет запуск до изменения схемы. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Открывается база с несовместимой схемой
+- **THEN** Core отклоняет запуск до изменения схемы

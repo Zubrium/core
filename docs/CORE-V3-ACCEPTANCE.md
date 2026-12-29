@@ -178,7 +178,7 @@ release load evidence are recorded in the linked quota acceptance report.
   A trusted source of all eight metrics, physical resource identities and
   verified partition attribution across every runtime is still required.
   The source must pass the eight scenarios in
-  [the measurement contract](spec/SPEC-core-v3-balancing-measurements.md).
+  [the measurement contract](../openspec/specs/core-v3-balancing-measurements/spec.md).
   Signed placement and measured-evidence transport checks are recorded in
   [local transport evidence](../tests/evidence/core-v3-authority-transport.md).
 - **Dedicated capacity.** Shared GitHub runners passed the recorded offered

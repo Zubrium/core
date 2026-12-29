@@ -10,7 +10,7 @@ typed operation bus. The host owns composition and HTTP transport.
 
 ## Integration
 
-This checkout tracks [Core v3 development](docs/spec/SPEC-core-v3.md). Use only disposable data until the new storage format and offline transfer are verified.
+This checkout tracks [Core v3 development](openspec/specs/core-v3/spec.md). Use only disposable data until the new storage format and offline transfer are verified.
 
 Import `github.com/Zubrium/core/v3/presentation` and start the runtime with
 `presentation.Start(ctx, config)`. The host supplies an explicit
@@ -28,10 +28,10 @@ The module requires the Go version declared in `go.mod`.
 
 [Zubrium Core documentation](https://zubrium.github.io/core/) · [Build the site locally](docs/DOCUMENTATION.md)
 
-- [Repository layout](docs/spec/SPEC-repository-layout.md)
-- [Core architecture](docs/spec/SPEC-core-architecture.md)
-- [Module data](docs/spec/SPEC-module-data.md)
-- [Local storage](docs/spec/SPEC-local-storage-target.md)
+- [Repository layout](openspec/specs/repository-layout/spec.md)
+- [Core architecture](openspec/specs/core-architecture/spec.md)
+- [Module data](openspec/specs/module-data/spec.md)
+- [Local storage](openspec/specs/local-storage-target/spec.md)
 - [Database operations](docs/CORE-OPERATIONS.md)
 - [Load testing](tests/load/README.md)
 

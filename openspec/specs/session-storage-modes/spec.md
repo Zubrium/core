@@ -1,14 +1,20 @@
-# Credential session storage modes
+## Purpose
 
-## Status and scope
+Определяет действующие требования и границы контракта «Credential session storage modes».
+
+## Детальные требования
+
+### Credential session storage modes
+
+#### Status and scope
 
 Core owns credential-bound sessions. The MariaDB backend is a target of
-[SPEC-database.md](SPEC-database.md) and requires acceptance evidence.
+[SPEC-database.md](../database/spec.md) and requires acceptance evidence.
 The host chooses a storage mode explicitly when creating a session. Existing CDN
 user sessions remain persistent. HTTP cookies, CSRF and Origin policy remain
 the responsibility of Presentation.
 
-## Modes
+#### Modes
 
 | Property | persistent | ephemeral |
 | --- | --- | --- |
@@ -25,7 +31,7 @@ persistent token format. Give ephemeral tokens a distinct, validated prefix so
 lookup selects exactly one store. A missing token never triggers a lookup in
 the other store.
 
-## Contract
+#### Contract
 
 - Session creation requires an explicit mode, `persistent` or `ephemeral`.
   Reject missing and unknown modes. Update all callers together.
@@ -47,7 +53,7 @@ the other store.
   invalidates the session. The caller must authenticate again. Do not recover
   from the token or silently switch stores.
 
-## Memory and lifecycle
+#### Memory and lifecycle
 
 Use a concurrency-safe, bounded Core-owned store with explicit capacity
 configuration. Remove expired entries and clear the store on shutdown.
@@ -60,7 +66,7 @@ retaining its secret. A credential lookup must verify its current status and
 return the current principal. No ephemeral session rows are written to SQL.
 Persistent storage continues to use the Atlas-managed schema.
 
-## Acceptance
+#### Acceptance
 
 Test both modes against the same behavioral suite where applicable.
 
@@ -77,7 +83,7 @@ Test both modes against the same behavioral suite where applicable.
 - PostgreSQL, SQLite and MariaDB persistent regression tests, memory-store race tests,
   and CDN integration tests with an explicit persistent mode.
 
-## CDN integration
+#### CDN integration
 
 Pin a published Core version containing the new contract, update the Core
 adapter and all session creation calls to explicitly request `persistent`.
@@ -86,10 +92,21 @@ Verify login, authenticated requests, credential revocation, logout and
 restart with disposable storage. Do not enable ephemeral sessions in user
 flows as part of this change.
 
-## SQL write budget
+#### SQL write budget
 
 On a fresh persistent session, 100 successful authentications before the
 renewal interval must perform 100 authoritative lookups and no writes.
 The first request at the interval must update exactly one row. Another
 request with the same timestamp must perform no additional write. Count
 executions at the repository boundary on SQLite, PostgreSQL and MariaDB.
+
+## Requirements
+
+### Requirement: Credential session storage modes
+
+Система MUST обеспечивать следующее поведение: Следующее использование сессии отклоняется. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Credential сессии отозван после создания handle
+- **THEN** Следующее использование сессии отклоняется

@@ -1,6 +1,12 @@
-# Unified object storage
+## Purpose
 
-## Status and ownership
+Определяет действующие требования и границы контракта «Unified object storage».
+
+## Детальные требования
+
+### Unified object storage
+
+#### Status and ownership
 
 Target contract for Core's S3 and filesystem refactoring. Database selection
 and object storage selection are independent. Core alone owns object access.
@@ -11,7 +17,7 @@ owns initialization, privacy checks and shutdown. Application owns
 authorization, upload/staging policy, checksums and durable reconciliation.
 No consumer receives a storage client, filesystem path or bucket credential.
 
-## Port and behavior
+#### Port and behavior
 
 The domain port provides Put, Read, ReadRange, Delete, RequirePrivate and
 Close. Put accepts a canonical Core UUID, a stream, declared size and content
@@ -33,7 +39,7 @@ reconciled by the workflow using size and digest; an uncertain Put result
 must be resolved before retry or deletion. A successful response is not a
 substitute for durable metadata state.
 
-## Backend requirements
+#### Backend requirements
 
 FS confines all access to a pre-existing private root, rejects symlinks and
 traversal, writes private temporary files and publishes without replacement.
@@ -54,7 +60,7 @@ anonymous Allow. Accept Allow statements only for explicit AWS account or IAM
 identity principals. Reject wildcard, NotPrincipal, ambiguous or unreadable
 policies. Grant the Core identity `s3:GetBucketPolicy` for this check.
 
-## Selection and transfer
+#### Selection and transfer
 
 Require an explicit `s3` or `fs` selection and reject conflicting settings.
 There is no automatic failover or dual write. Provide a separate explicit
@@ -65,7 +71,7 @@ quiesced writes; never switch configuration automatically. Reject destination
 conflicts unless identical content has been independently verified by the
 transfer workflow. Keep secrets out of reports.
 
-## Acceptance
+#### Acceptance
 
 Run the same contract suite against FS and a real disposable S3-compatible
 server. Cover concurrent create, immutable reads, exact size, empty objects,
@@ -74,3 +80,14 @@ mismatch, privacy, restart, cleanup, multipart abort and injected outages.
 Verify upload, staged files, authorization and cache behavior through Core
 capabilities for every database/object-store combination. Record throughput,
 latency, resource usage and errors on comparable workloads.
+
+## Requirements
+
+### Requirement: Unified object storage
+
+Система MUST обеспечивать следующее поведение: Незавершённый объект не выдаётся как готовый файл. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Запись объекта не завершилась успешно
+- **THEN** Незавершённый объект не выдаётся как готовый файл

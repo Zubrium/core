@@ -1,6 +1,6 @@
 # Документация VitePress
 
-Исходники руководств находятся в `docs/guide/`, спецификации в `docs/spec/`,
+Исходники руководств находятся в `docs/guide/`, спецификации OpenSpec в `openspec/specs/`,
 эксплуатационные материалы в `docs/`. Инструменты сайта находятся в
 `docs/tools/site/`, проектор схем в `docs/tools/schema-projector/`. Список
 публикуемых файлов явно задан в `docs/tools/site/build.mjs`. Промпты и

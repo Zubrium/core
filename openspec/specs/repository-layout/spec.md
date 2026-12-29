@@ -1,13 +1,19 @@
-# Core repository layout
+## Purpose
 
-## Ownership
+Определяет действующие требования и границы контракта «Core repository layout».
+
+## Детальные требования
+
+### Core repository layout
+
+#### Ownership
 
 The Go module remains `github.com/Zubrium/core/v2`. Domain models and ports live
 in `domain/`, use cases in `application/`, adapters in `infrastructure/`, and
 the host-facing lifecycle and capabilities in `presentation/`. Consumers
 continue to import `github.com/Zubrium/core/v2/presentation`.
 
-## Package boundaries
+#### Package boundaries
 
 - `infrastructure/db` defines the SQL execution interfaces and admission.
   `db/adapters` shares statement and row helpers. Its `postgres`, `sqlite`
@@ -30,11 +36,11 @@ source remains grouped under `schema/<group>.hcl`, including `schema/data.hcl`.
 The generator outside `migrations/` supplies dialect projections to Atlas.
 Only SQL histories and checksums are persisted in `history/<dialect>/`.
 Any native HCL needed by Atlas is temporary and run-owned. See
-[SPEC-database.md](SPEC-database.md) and [SPEC-object-storage.md](SPEC-object-storage.md)
+[SPEC-database.md](../database/spec.md) and [SPEC-object-storage.md](../object-storage/spec.md)
 for the target contracts. These are implementation targets until acceptance
 passes. No Go or Python programs belong in `migrations/`.
 
-## Source tree
+#### Source tree
 
 ```text
 core/
@@ -76,7 +82,7 @@ core/
 The root `migration_assets.go` embeds Atlas inputs because Go embed patterns
 cannot traverse parent directories. Migration directories contain only data.
 
-## Documentation and tools
+#### Documentation and tools
 
 The `docs/` directory owns guides, operational documentation, specifications
 in `docs/spec/`, the VitePress configuration and theme in `docs/.vitepress/`,
@@ -85,7 +91,7 @@ The site builder lives in `docs/tools/site/`.
 The Atlas schema projector lives in `docs/tools/schema-projector/`.
 The documentation's npm manifest and lockfile live in `docs/`.
 
-## Tests
+#### Tests
 
 Unit and end-to-end Go test sources live in `tests/unit/` or `tests/e2e/`,
 mirroring the production package paths. Load fixtures, benchmarks and their
@@ -103,8 +109,19 @@ and object-store tests require explicitly provisioned disposable resources;
 without them their existing skip conditions remain in effect. CI provisions
 the selected disposable databases and runs both suites. Real S3 requires an explicit disposable environment.
 
-## Release
+#### Release
 
 Published tags and their migration files remain immutable. Release a verified
 Core module, pin it in the CDN and verify the full composition against that
 published version. Preserve existing user files and unrelated changes.
+
+## Requirements
+
+### Requirement: Core repository layout
+
+Система MUST обеспечивать следующее поведение: Он использует presentation и не получает доступ к внутренним адаптерам. Полный контракт и ограничения приведены в разделе «Детальные требования».
+
+#### Scenario: Проверка контракта
+
+- **WHEN** Потребитель подключает публичный API Core
+- **THEN** Он использует presentation и не получает доступ к внутренним адаптерам
