@@ -210,6 +210,8 @@ func main() {
 	runtime.ReadMemStats(&m)
 	report := map[string]any{"backend": backend, "workers": workers, "seconds": elapsed, "requests": len(lat), "rps": float64(len(lat)) / elapsed, "p50_ms": pct(.5), "p95_ms": pct(.95), "p99_ms": pct(.99), "errors": errors, "cpu_seconds": cpu(after) - cpu(before), "max_rss_native": after.Maxrss, "heap_bytes": m.HeapAlloc, "sql": telemetry.Snapshot()}
 	report["error_kinds"] = errorKinds
+	// Collect scheduler diagnostics outside the measured interval.
+	report["admission"] = f.Snapshot()["admission"]
 	report["target_rps"] = rate
 	report["scheduled"] = total
 	report["missed"] = missed

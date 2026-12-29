@@ -51,9 +51,12 @@ def prepare_baseline(tmp, base_sha):
         subprocess.run(['git', 'archive', base_sha], cwd=ROOT, stdout=out, check=True)
     subprocess.run(['tar', '-xf', str(archive), '-C', str(baseline)], check=True)
     harness = Path('tests/load/compare-fixed/main.go')
+    # Use the same harness for both revisions, changing only the module path.
+    # The fixture and implementation remain those of each respective revision.
     expected = (ROOT / harness).read_text().replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
-    if (baseline / harness).read_text() != expected:
-        raise ValueError('comparison requires an identical workload on both versions')
+    if not (baseline / harness).is_file():
+        raise ValueError('baseline has no comparison harness')
+    (baseline / harness).write_text(expected)
     return baseline
 
 
