@@ -7,8 +7,12 @@ reproduced and fixes a blocked publisher. It is not established as the cause
 of the earlier latency failures. [Resource admission checks](../tests/evidence/core-v3-admission.md)
 record a cancellation regression and local checks. The preceding SQLite/FS
 endurance run failed; the cause of the overload burst remains unconfirmed.
-Physical placement and dedicated capacity remain unverified. No Core RC has
-been issued.
+The subsequent `8f8cb0c` candidate passed the six-backend peak and endurance
+matrices and the paired comparison after a focused repeat. See
+[candidate evidence](../tests/evidence/core-v3-candidate-8f8cb0c.md).
+The opt-in composite source has local verification only at this point.
+Physical placement, dedicated capacity and the complete physical balancing
+source acceptance remain unverified. No Core RC has been issued.
 
 ## Current runtime checks
 
