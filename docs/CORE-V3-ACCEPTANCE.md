@@ -2,20 +2,18 @@
 
 ## Current release decision
 
-**Open.** Runtime `6a74ff2` includes the Coordinator expiry-probe optimization.
-The subsequent `f4bb4dc` changes only load diagnostics and evidence. Local
-Go, lint, race unit and race E2E checks passed. The [peak](https://github.com/Zubrium/core/actions/runs/52680225259)
-and [recovery](https://github.com/Zubrium/core/actions/runs/52679905051)
-matrices passed 6/6. The [comparison](../tests/evidence/core-v3-comparison-6a74ff2.md)
-passed 5/6 initially; the longer PostgreSQL/FS repeat passed, giving 6/6 across
-the recorded runs. The
-[two-hour endurance](https://github.com/Zubrium/core/actions/runs/52680228982)
-passed 6/6 against the specified SLOs. PostgreSQL/MinIO had 16 HTTP 503s during
-one short resource-queue timeout burst. Its cause is not established.
+**Open.** Runtime `60180d1` separates pinned SQL connections from query
+admission and defers background recovery when pinned capacity is exhausted.
+The subsequent `ec3caf5` changes only OpenSpec. Local Go, lint, race unit and
+race E2E checks passed. Server integration, Atlas, failover, offline transfer,
+smoke, recovery, 15-minute peak and two-hour endurance passed. The paired
+comparison passed five backends initially and SQLite/MinIO on repeat. See
+[commands, metrics and failed attempts](../tests/evidence/core-v3-pinned-admission.md).
 
 Physical MultiDisk/MultiNode placement, dedicated capacity and complete trusted
-physical balancing measurements remain unverified. MultiZone is explicitly
-deferred. CDN release integration and an immutable Core RC remain open.
+physical balancing measurements remain unverified. No independent stand is
+currently available. MultiZone is explicitly deferred. CDN release integration
+and an immutable Core RC remain open.
 
 ## Earlier quota checks
 
