@@ -1,0 +1,80 @@
+{
+  "backend": "sqlite-fs",
+  "db_connections": 32,
+  "gomaxprocs": 2,
+  "host": "shared Apple M4, 10 CPU cores, 16 GiB, macOS 27.2.1 arm64",
+  "jvm_active_processor_count": 2,
+  "resource_slots": 24,
+  "runs": [
+    {
+      "harness_cpu_seconds": 120.922314,
+      "highest_passing_target_rps": 300,
+      "jtl_sha256": {
+        "stage-1": "1b718f507adbf64ce5e062e896a84f517d086b0a8e6c8c09292393687e804429",
+        "stage-2": "3c22651ef4ddd69007a3e7f7cb6384ffacb1f0fb34b7c8e3981ca30003834e9c",
+        "stage-3": "69f06f2c0281bd60c2610e4a310a5bbd57f626cbdcbc3c7353b6a132c8d8d60f",
+        "stage-4": "254532300af9d270dd5b99f3f8f771cc17a7fc8ad9bf407240955b16791ee2dd",
+        "stage-5": "6d6549fea34e7e6f6174f2198c84babb1dc2f2981081162035bffca768645a6c",
+        "stage-6": "fd73c513f257bfd71fc498ee446934418883516d4947a5fad26d65785951bb00",
+        "stage-7": "c92892ca7b2f5b724b90ad839e0f0fbcdae97aa3d23178505a4e11a9a3739439"
+      },
+      "metric_samples": 218,
+      "metrics_sha256": "1d644d37e1bddd21805fa70874c49820570c677e99065be1211179d7443f783a",
+      "run_id": "dea42158ae4f148c",
+      "workload": "balanced"
+    },
+    {
+      "harness_cpu_seconds": 92.90781,
+      "highest_passing_target_rps": 200,
+      "jtl_sha256": {
+        "stage-1": "9136f186ec1a09a71e69abec84f3d7c9b7514c7d2c951a297e49f413d0dd4d58",
+        "stage-2": "ee2db5837b412badb8c9d963130948a79386b1ccb2255033d84b1d8815fb2753",
+        "stage-3": "f85eee2498c22dde955cb9e18a9eda586dadda7b400ba558fbce53fc402e9c78",
+        "stage-4": "fff5f1f28cf9b98f660c9968e4b507ff94f448e052bb35d82b38eb4f4ebea1b8",
+        "stage-5": "e9c1be9375d34781a29c89ac763ed49ce7ce59e49d07e95a09e2cef5dc44a114",
+        "stage-6": "a7d32c6d32b0863562468980900f5855ab01045e190a6a8594b24b0a2fa7c2c9"
+      },
+      "metric_samples": 187,
+      "metrics_sha256": "1d777932c72f78a98eaf8bbc7eaaafebc18a6484bb49ba4ed07f65c8a3203cb5",
+      "run_id": "7229fcc369172437",
+      "workload": "cdn"
+    },
+    {
+      "harness_cpu_seconds": 152.33144699999997,
+      "highest_passing_target_rps": 600,
+      "jtl_sha256": {
+        "stage-1": "289f1427713db38f0236464e224576783b484486b77c01b4d6e795cbc836e15a",
+        "stage-2": "d7e22bc17a81241c0742e23081af4b2bba0605fbec2f5a891738601a4d60c446",
+        "stage-3": "c2feb146f448b773f6dc681500c3be479bc24901add56aa6994d8bb36e326e43",
+        "stage-4": "e0344bdce0d88ada5825d944340d4ffd904d3e7f2f92f42960ba3004b49e1470",
+        "stage-5": "c6241bedd67fb55ac62b5b2c3529ba45fbab2e153b22e50b312511f74f262fe8",
+        "stage-6": "3dfb3806ba9f2922c0d6177e9394fe30df44f1dfcf6ef294a3ebd5e249c1b631",
+        "stage-7": "66f1e49e96b3bc447d70700d6c3036bb64c154533b36809cf9e71c4611471ebf",
+        "stage-8": "3ec6348c4d25647785df3c08871190eee4c51e7cb713af9bdd1b8a0955fab0c1",
+        "stage-9": "ad708ff57d8a44b1fc680e9fb19fed828bc2bbabf35ee7e99b62521df5a181b1"
+      },
+      "metric_samples": 280,
+      "metrics_sha256": "8cdec95044eb3d050de420adb0888c6ccd72a226e9e88e9a4c9d098585785ef3",
+      "run_id": "c36c3695e2ced7b5",
+      "workload": "read-heavy"
+    },
+    {
+      "harness_cpu_seconds": 122.898893,
+      "highest_passing_target_rps": 300,
+      "jtl_sha256": {
+        "stage-1": "acfb8bac63d54e4f8b214b1d97064b8a5c0df4f5d262bf398a411190703006ba",
+        "stage-2": "800344c86c90531aaa6c7f1711229dc418777725e6d20474c1193a6946e49780",
+        "stage-3": "afafe346de87691fdbc59ce63e5152d27990aefb89464814532d2a0f28beddb0",
+        "stage-4": "77ce84e0aab405049ecf9b04c97e27366faefeba10801b1ea3cd91c2f97d80f0",
+        "stage-5": "60f305ba2d3f7fdf2185d086cf7bd9596dce16a82b04d4c432b56f5b0676e778",
+        "stage-6": "8572fc13817f8c2a5248624f1d0915d4d7a1c91bf6879f1def582dfcefd45c0d",
+        "stage-7": "f15320a717d95532343d6d31bd8ded9f640b5762d6b60b3e28e285a79fc49f01"
+      },
+      "metric_samples": 202,
+      "metrics_sha256": "ab894baee92dbedb32be860f9f3fe3df24cf781afee780f658470ed41a88d74f",
+      "run_id": "bb8276d83ab05526",
+      "workload": "write-heavy"
+    }
+  ],
+  "source_commit": "503b119648a4a77b1a161e778c603c4e57e4933b"
+}

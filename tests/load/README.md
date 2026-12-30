@@ -196,6 +196,8 @@ calibration exits nonzero and retains the failed stage in its report.
 The highest passing target is a candidate for this host and workload, not
 an intrinsic maximum. Confirm it with `release-peak` for 15 minutes and
 `release-endurance` for two hours at 80% using the same workload and backend.
+Use `--calibration-rates 300,325,350,375,400,425` to refine a measured
+interval. Rates must increase, stay within 1–1,200 and contain at most 20 stages.
 
 ```sh
 python3 tests/load/run.py --profile calibration --workload balanced \

@@ -184,7 +184,8 @@ release load evidence are recorded in the linked quota acceptance report.
 - **Shard reconciliation.** [Independent reconciliation](../tests/evidence/core-v3-isolated-shard-sync.md)
   now continues after individual shard failures. [SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md)
   verifies acquired lock release and corrected restart. [PostgreSQL rollback](../tests/evidence/core-v3-postgres-startup-rollback.md)
-  verifies connection release. MariaDB startup rollback remains unverified.
+  verifies connection release. [MariaDB rollback](../tests/evidence/core-v3-mariadb-startup-rollback.md)
+  passed twice with separate scoped runtime identities.
 - **Server settings.** [New-connection durability checks](../tests/evidence/core-v3-server-durability.md)
   reject unsafe PostgreSQL and MariaDB settings. This does not establish
   ongoing configuration safety or independent replicas.
@@ -215,6 +216,8 @@ release load evidence are recorded in the linked quota acceptance report.
   covers unique-owner partition observations and the SQLite runtime.
 - **Dedicated capacity.** Shared GitHub runners passed the recorded offered
   rates and do not establish maximum capacity or independent failure zones.
+  [Local calibration](../tests/evidence/core-v3-calibration.md) brackets all four
+  workloads on SQLite/FS on a shared host.
   The reproducible dedicated-host tests remain open.
 - **CDN.** Stage 7 is gated on an independently accepted immutable Core RC.
   CDN `dev_v2` has not been migrated or accepted against this candidate.

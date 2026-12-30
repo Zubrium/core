@@ -122,6 +122,14 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(set(operations) <= run.OPERATIONS)
         self.assertEqual(ET.parse(run.LOAD / "jmeter/core.jmx").getroot().tag, "jmeterTestPlan")
 
+    def test_explicit_calibration_rates(self):
+        stages = run.calibration_stages("300,325,400")
+        self.assertEqual([s["rps"] for s in stages], [300, 325, 400])
+        self.assertEqual([s["users"] for s in stages], [75, 82, 100])
+        for invalid in ("", "0", "1201", "300,300", "400,300", "1,no", ",".join(map(str, range(1, 22)))):
+            with self.assertRaises(ValueError):
+                run.calibration_stages(invalid)
+
     def test_workload_mix(self):
         groups = (
             {"module-read"}, {"module-cas"}, {"session", "authorization"},

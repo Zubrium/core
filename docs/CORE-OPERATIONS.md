@@ -10,6 +10,14 @@ Before migration, an operator provisions a `NOLOGIN` grant role named `zubrium_c
 
 The migration login must be allowed to create the Core schemas, objects and Atlas history. Do not reuse it for runtime queries or grant `CREATEROLE` to the runtime login. Runtime validation rejects superuser/elevated memberships and privileges beyond the approved Core DML boundary.
 
+For MariaDB, provision a separate runtime login for each database or shard.
+Initialize the empty database with the Atlas-backed `core-db-init` command
+before granting access. Grant table-level SELECT on `atlas_schema_revisions`,
+`core_schema_state` and `coordination_transfer_state`, and table-level
+SELECT/INSERT/UPDATE/DELETE on the other Core tables. Do not grant schema-wide
+or cross-database privileges. The disposable provisioning in
+[`real-matrix.py`](../tests/load/real-matrix.py) shows the current inventory.
+
 ## Atlas baseline
 
 The following logical group names describe the target persistence contract.

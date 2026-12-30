@@ -31,6 +31,16 @@ BACKENDS = ("sqlite-fs", "sqlite-s3mock", "postgres-fs", "postgres-s3mock", "pos
 WORKLOADS = ("balanced", "read-heavy", "write-heavy", "cdn")
 GATED_PROFILES = ("capacity", "capacity-extended", "calibration", "release-peak", "release-endurance")
 
+def calibration_stages(raw):
+    try:
+        rates = [int(value) for value in raw.split(",")]
+    except ValueError as error:
+        raise ValueError("calibration rates must be comma-separated integers") from error
+    if not 1 <= len(rates) <= 20 or rates != sorted(set(rates)) or not all(1 <= r <= 1200 for r in rates):
+        raise ValueError("calibration rates must be 1–1200, strictly increasing, with at most 20 stages")
+    return [{"users": max(32, math.ceil(rate / 4)), "ramp_seconds": 10, "seconds": 60, "rps": rate}
+            for rate in rates]
+
 def workload_operations(name):
     weights = json.loads((LOAD / "datasets/workloads.json").read_text())[name]
     if len(weights) != 7 or any(type(n) is not int or n < 0 for n in weights) or sum(weights) != 100:
@@ -147,6 +157,7 @@ def main():
     parser.add_argument("--jmeter", required=True, help="JMeter executable path")
     parser.add_argument("--atlas", default="", help="Atlas binary for PostgreSQL")
     parser.add_argument("--target-rps", type=int, help="Confirmed sustainable RPS for release profiles")
+    parser.add_argument("--calibration-rates", help="Ascending comma-separated calibration rates, at most 20")
     parser.add_argument("--hours", type=int, help="Explicit 4–24 hour soak")
     parser.add_argument("--users", type=int, help="Override all stages with one user count")
     parser.add_argument("--seconds", type=int, help="Override stage duration in seconds")
@@ -172,6 +183,8 @@ def main():
             parser.error("release profiles require a positive --target-rps")
     elif args.target_rps is not None:
         parser.error("--target-rps requires a release profile")
+    if args.calibration_rates is not None and args.profile != "calibration":
+        parser.error("--calibration-rates requires the calibration profile")
     if args.require_slo and not args.slo:
         parser.error("--require-slo needs --slo")
     if args.hours is not None and (args.profile != "soak" or not 4 <= args.hours <= 24):
@@ -190,6 +203,11 @@ def main():
     if not ops or any(op not in OPERATIONS for op in ops):
         parser.error("invalid operation dataset")
     stages = json.loads((LOAD / "profiles/defaults.json").read_text())[args.profile]
+    if args.calibration_rates is not None:
+        try:
+            stages = calibration_stages(args.calibration_rates)
+        except ValueError as error:
+            parser.error(str(error))
     if args.target_rps:
         target = args.target_rps if args.profile == "release-peak" else args.target_rps * .8
         stages = [{**stage, "rps": target, "users": max(32, math.ceil(target / 4))} for stage in stages]

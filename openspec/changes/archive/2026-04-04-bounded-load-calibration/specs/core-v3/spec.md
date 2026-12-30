@@ -5,6 +5,8 @@
 The load runner SHALL offer a bounded ascending calibration with the
 same latency, error and throughput gates as release runs. It SHALL retain
 the first failing stage and stop before offering the next stage.
+An operator MAY select up to 20 strictly increasing integer rates from 1
+through 1,200 to refine an observed interval.
 
 #### Scenario: A stage exceeds its SLO
 - **WHEN** a calibration stage violates an SLO

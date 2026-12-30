@@ -1,0 +1,922 @@
+{
+  "backend": "sqlite-fs",
+  "evaluation": "gated",
+  "faults": [],
+  "highest_passing_target_rps": 600,
+  "interpretation": "Highest passing tested target on this shared runner; generator or host saturation may limit results.",
+  "pace_ms": 100,
+  "profile": "calibration",
+  "run_id": "c36c3695e2ced7b5",
+  "slo": {
+    "max_error_rate": 0.001,
+    "min_rps": 0,
+    "p95_ms": 100,
+    "p99_ms": 250
+  },
+  "stages": [
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.386947958002565
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 5,
+          "p99_ms": 6,
+          "samples": 55
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 4,
+          "p99_ms": 4,
+          "samples": 145
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 4,
+          "p99_ms": 4,
+          "samples": 30
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 45,
+          "p95_ms": 144,
+          "p99_ms": 312,
+          "samples": 31
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 10,
+          "p95_ms": 100,
+          "p99_ms": 290,
+          "samples": 78
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 3,
+          "p99_ms": 14,
+          "samples": 983
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 9,
+          "p95_ms": 125,
+          "p99_ms": 254,
+          "samples": 80
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 40,
+          "p95_ms": 299,
+          "p99_ms": 300,
+          "samples": 22
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 20,
+          "p95_ms": 36,
+          "p99_ms": 297,
+          "samples": 70
+        }
+      },
+      "p50_ms": 2,
+      "p95_ms": 35,
+      "p99_ms": 144,
+      "rps": 25.0276409689416,
+      "runtime_errors": 0,
+      "samples": 1494,
+      "seconds": 59.694,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 25,
+        "seconds": 60,
+        "users": 32
+      },
+      "target_fraction": 1.001105638757664,
+      "target_rps": 25
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.38278545800131
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 4,
+          "p99_ms": 5,
+          "samples": 157
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 3,
+          "p99_ms": 4,
+          "samples": 291
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 3,
+          "p99_ms": 4,
+          "samples": 63
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 43,
+          "p95_ms": 52,
+          "p99_ms": 52,
+          "samples": 56
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 6,
+          "p95_ms": 11,
+          "p99_ms": 12,
+          "samples": 165
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 2,
+          "p99_ms": 3,
+          "samples": 1920
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 6,
+          "p95_ms": 10,
+          "p99_ms": 11,
+          "samples": 179
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 38,
+          "p95_ms": 44,
+          "p99_ms": 44,
+          "samples": 30
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 14,
+          "p95_ms": 22,
+          "p99_ms": 23,
+          "samples": 126
+        }
+      },
+      "p50_ms": 2,
+      "p95_ms": 14,
+      "p99_ms": 43,
+      "rps": 50.020095116886594,
+      "runtime_errors": 0,
+      "samples": 2987,
+      "seconds": 59.716,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 50,
+        "seconds": 60,
+        "users": 32
+      },
+      "target_fraction": 1.000401902337732,
+      "target_rps": 50
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.40304079197813
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 6,
+          "p99_ms": 48,
+          "samples": 312
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 3,
+          "p99_ms": 5,
+          "samples": 569
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 3,
+          "p99_ms": 3,
+          "samples": 115
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 41,
+          "p95_ms": 63,
+          "p99_ms": 64,
+          "samples": 117
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 4,
+          "p95_ms": 11,
+          "p99_ms": 47,
+          "samples": 295
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 2,
+          "p99_ms": 7,
+          "samples": 3881
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 20,
+          "p99_ms": 263,
+          "samples": 317
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 36,
+          "p95_ms": 60,
+          "p99_ms": 509,
+          "samples": 67
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 12,
+          "p95_ms": 25,
+          "p99_ms": 274,
+          "samples": 296
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 16,
+      "p99_ms": 47,
+      "rps": 99.94474490564774,
+      "runtime_errors": 0,
+      "samples": 5969,
+      "seconds": 59.723,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 100,
+        "seconds": 60,
+        "users": 32
+      },
+      "target_fraction": 0.9994474490564774,
+      "target_rps": 100
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.306304958008695
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 4,
+          "p99_ms": 9,
+          "samples": 435
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 3,
+          "p99_ms": 9,
+          "samples": 871
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 2,
+          "p99_ms": 3,
+          "samples": 205
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 40,
+          "p95_ms": 61,
+          "p99_ms": 73,
+          "samples": 170
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 10,
+          "p99_ms": 17,
+          "samples": 450
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 2,
+          "p99_ms": 9,
+          "samples": 5837
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 9,
+          "p99_ms": 17,
+          "samples": 477
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 35,
+          "p95_ms": 44,
+          "p99_ms": 54,
+          "samples": 103
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 11,
+          "p95_ms": 23,
+          "p99_ms": 30,
+          "samples": 407
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 14,
+      "p99_ms": 41,
+      "rps": 149.87196866998042,
+      "runtime_errors": 0,
+      "samples": 8955,
+      "seconds": 59.751,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 150,
+        "seconds": 60,
+        "users": 38
+      },
+      "target_fraction": 0.9991464577998694,
+      "target_rps": 150
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.24592975000269
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 4,
+          "p99_ms": 11,
+          "samples": 580
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 3,
+          "p99_ms": 16,
+          "samples": 1153
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 3,
+          "p99_ms": 9,
+          "samples": 245
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 39,
+          "p95_ms": 68,
+          "p99_ms": 90,
+          "samples": 216
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 12,
+          "p99_ms": 27,
+          "samples": 648
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 2,
+          "p99_ms": 12,
+          "samples": 7776
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 9,
+          "p99_ms": 20,
+          "samples": 610
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 35,
+          "p95_ms": 64,
+          "p99_ms": 81,
+          "samples": 136
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 10,
+          "p95_ms": 24,
+          "p99_ms": 42,
+          "samples": 576
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 14,
+      "p99_ms": 42,
+      "rps": 199.9363686598905,
+      "runtime_errors": 0,
+      "samples": 11940,
+      "seconds": 59.719,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 200,
+        "seconds": 60,
+        "users": 50
+      },
+      "target_fraction": 0.9996818432994524,
+      "target_rps": 200
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.28971574999741
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 9,
+          "p99_ms": 20,
+          "samples": 898
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 7,
+          "p99_ms": 19,
+          "samples": 1739
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 7,
+          "p99_ms": 20,
+          "samples": 370
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 39,
+          "p95_ms": 82,
+          "p99_ms": 119,
+          "samples": 366
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 18,
+          "p99_ms": 36,
+          "samples": 892
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 0,
+          "p95_ms": 7,
+          "p99_ms": 21,
+          "samples": 11608
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 15,
+          "p99_ms": 26,
+          "samples": 923
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 35,
+          "p95_ms": 72,
+          "p99_ms": 104,
+          "samples": 176
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 10,
+          "p95_ms": 33,
+          "p99_ms": 48,
+          "samples": 930
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 20,
+      "p99_ms": 47,
+      "rps": 299.82581898573056,
+      "runtime_errors": 0,
+      "samples": 17902,
+      "seconds": 59.708,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 300,
+        "seconds": 60,
+        "users": 75
+      },
+      "target_fraction": 0.9994193966191018,
+      "target_rps": 300
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.22940341598587
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 20,
+          "p99_ms": 33,
+          "samples": 1390
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 14,
+          "p99_ms": 26,
+          "samples": 2613
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 13,
+          "p99_ms": 27,
+          "samples": 539
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 46,
+          "p95_ms": 133,
+          "p99_ms": 243,
+          "samples": 565
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 4,
+          "p95_ms": 36,
+          "p99_ms": 53,
+          "samples": 1370
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 0,
+          "p95_ms": 15,
+          "p99_ms": 27,
+          "samples": 17355
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 3,
+          "p95_ms": 28,
+          "p99_ms": 42,
+          "samples": 1367
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 45,
+          "p95_ms": 135,
+          "p99_ms": 195,
+          "samples": 269
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 10,
+          "p95_ms": 43,
+          "p99_ms": 60,
+          "samples": 1383
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 29,
+      "p99_ms": 60,
+      "rps": 449.59981246441845,
+      "runtime_errors": 0,
+      "samples": 26851,
+      "seconds": 59.722,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 450,
+        "seconds": 60,
+        "users": 113
+      },
+      "target_fraction": 0.9991106943653744,
+      "target_rps": 450
+    },
+    {
+      "error_rate": 0.0,
+      "errors": 0,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.20305237499997
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 2,
+          "p95_ms": 26,
+          "p99_ms": 39,
+          "samples": 1786
+        },
+        "cache-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 20,
+          "p99_ms": 33,
+          "samples": 3551
+        },
+        "file-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 18,
+          "p99_ms": 31,
+          "samples": 712
+        },
+        "file-write": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 64,
+          "p95_ms": 240,
+          "p99_ms": 323,
+          "samples": 717
+        },
+        "module-cas": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 8,
+          "p95_ms": 46,
+          "p99_ms": 67,
+          "samples": 1750
+        },
+        "module-read": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 1,
+          "p95_ms": 19,
+          "p99_ms": 31,
+          "samples": 23370
+        },
+        "session": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 6,
+          "p95_ms": 36,
+          "p99_ms": 51,
+          "samples": 1740
+        },
+        "upload": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 55,
+          "p95_ms": 221,
+          "p99_ms": 287,
+          "samples": 410
+        },
+        "workflow": {
+          "error_rate": 0.0,
+          "errors": 0,
+          "p50_ms": 15,
+          "p95_ms": 49,
+          "p99_ms": 63,
+          "samples": 1759
+        }
+      },
+      "p50_ms": 1,
+      "p95_ms": 35,
+      "p99_ms": 91,
+      "rps": 599.0193453377067,
+      "runtime_errors": 0,
+      "samples": 35795,
+      "seconds": 59.756,
+      "slo_violations": [],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 600,
+        "seconds": 60,
+        "users": 150
+      },
+      "target_fraction": 0.9983655755628444,
+      "target_rps": 600
+    },
+    {
+      "error_rate": 0.0029157243519055006,
+      "errors": 156,
+      "generator": {
+        "abort_reason": null,
+        "cpu_seconds": null,
+        "peak_rss_bytes": null,
+        "wall_seconds": 62.28346212499309
+      },
+      "operations": {
+        "authorization": {
+          "error_rate": 0.002250562640660165,
+          "errors": 6,
+          "p50_ms": 14,
+          "p95_ms": 37,
+          "p99_ms": 53,
+          "samples": 2666
+        },
+        "cache-read": {
+          "error_rate": 0.0011312217194570137,
+          "errors": 6,
+          "p50_ms": 3,
+          "p95_ms": 27,
+          "p99_ms": 39,
+          "samples": 5304
+        },
+        "file-read": {
+          "error_rate": 0.0018433179723502304,
+          "errors": 2,
+          "p50_ms": 3,
+          "p95_ms": 26,
+          "p99_ms": 38,
+          "samples": 1085
+        },
+        "file-write": {
+          "error_rate": 0.03451492537313433,
+          "errors": 37,
+          "p50_ms": 727,
+          "p95_ms": 1838,
+          "p99_ms": 2012,
+          "samples": 1072
+        },
+        "module-cas": {
+          "error_rate": 0.0018989745537409798,
+          "errors": 5,
+          "p50_ms": 34,
+          "p95_ms": 68,
+          "p99_ms": 90,
+          "samples": 2633
+        },
+        "module-read": {
+          "error_rate": 0.002060557495277889,
+          "errors": 72,
+          "p50_ms": 3,
+          "p95_ms": 27,
+          "p99_ms": 41,
+          "samples": 34942
+        },
+        "session": {
+          "error_rate": 0.0023103581055063534,
+          "errors": 6,
+          "p50_ms": 25,
+          "p95_ms": 54,
+          "p99_ms": 72,
+          "samples": 2597
+        },
+        "upload": {
+          "error_rate": 0.03792415169660679,
+          "errors": 19,
+          "p50_ms": 603,
+          "p95_ms": 1824,
+          "p99_ms": 1976,
+          "samples": 501
+        },
+        "workflow": {
+          "error_rate": 0.0011098779134295228,
+          "errors": 3,
+          "p50_ms": 36,
+          "p95_ms": 66,
+          "p99_ms": 81,
+          "samples": 2703
+        }
+      },
+      "p50_ms": 7,
+      "p95_ms": 53,
+      "p99_ms": 1208,
+      "rps": 895.5825982156308,
+      "runtime_errors": 0,
+      "samples": 53503,
+      "seconds": 59.741,
+      "slo_violations": [
+        "p99_ms",
+        "error_rate"
+      ],
+      "stage": {
+        "ramp_seconds": 10,
+        "rps": 900,
+        "seconds": 60,
+        "users": 225
+      },
+      "target_fraction": 0.9950917757951453,
+      "target_rps": 900
+    }
+  ],
+  "workload": "read-heavy"
+}
