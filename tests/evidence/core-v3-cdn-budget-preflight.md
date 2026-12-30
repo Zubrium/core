@@ -32,3 +32,8 @@ Run `60c6410833407411` used only the newly created
 `/Volumes/Data/core-v3-cdn-preflight-60c6410833407411` directory for the
 frontend installation, build, temporary files and Go cache. No production
 services or user databases were used.
+
+Cleanup verified the two run-owned paths were absent after removal:
+`/Volumes/Data/core-v3-cdn-preflight-60c6410833407411` and
+`/private/tmp/cdn-v3-preflight.jkBucP`. The SSD run marker and local run
+manifest were checked before removal. The original CDN checkout stayed clean.
