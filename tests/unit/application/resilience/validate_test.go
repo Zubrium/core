@@ -5,6 +5,7 @@ package resilience
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -215,5 +216,149 @@ func TestPlacementMustStillBeValidAtInstallation(t *testing.T) {
 	})
 	if _, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{db, files}, contradiction); !errors.Is(err, topology.ErrPlacementProof) {
 		t.Errorf("inconsistent node zones accepted: %v", err)
+	}
+}
+
+func TestGuardRejectsConflictingPlacementOnAddAndRefresh(t *testing.T) {
+	first := topology.Resource{Kind: "database", ID: "first", Identity: "a"}
+	second := topology.Resource{Kind: "files", ID: "second", Identity: "b"}
+	third := topology.Resource{Kind: "database", ID: "third", Identity: "c"}
+	conflict := false
+	probe := placementProbe(func(r topology.Resource) topology.PlacementProof {
+		until := time.Now().Add(time.Hour)
+		zone := "zone-a"
+		if r == third || conflict && r == first {
+			zone = "zone-b"
+		}
+		return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true, ValidUntil: until, Copies: []topology.Copy{
+			{Disk: "a", Node: "node-1", Zone: zone, Durable: true, Synchronous: true},
+			{Disk: "b", Node: "node-2", Zone: "zone-c", Durable: true, Synchronous: true},
+		}}
+	})
+	g, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{first, second}, probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = g.AddResource(t.Context(), third); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Fatalf("conflicting registration: %v", err)
+	}
+	// Expire both cached proofs without relying on scheduler timing.
+	for _, r := range []topology.Resource{first, second} {
+		a := g.resources[r]
+		a.mu.Lock()
+		a.until = time.Now().Add(-time.Second)
+		a.mu.Unlock()
+	}
+	if err = g.ForResource(second).Check(t.Context()); err != nil {
+		t.Fatalf("refresh independent resource: %v", err)
+	}
+	conflict = true
+	if err = g.ForResource(first).Check(t.Context()); !errors.Is(err, topology.ErrPlacementProof) {
+		t.Fatalf("conflicting refresh: %v", err)
+	}
+	if err = g.ForResource(second).Check(t.Context()); err != nil {
+		t.Fatalf("independent resource after rejected refresh: %v", err)
+	}
+}
+
+func TestValidateRejectsConflictingLogicalIdentities(t *testing.T) {
+	resources := []topology.Resource{
+		{Kind: "database", ID: "system", Identity: "first"},
+		{Kind: "database", ID: "system", Identity: "second"},
+	}
+	for _, profile := range []topology.ResilienceProfile{topology.Standalone, topology.MultiDisk} {
+		a := &proofAdapter{until: time.Now().Add(time.Hour), fenced: true, copies: []topology.Copy{
+			{Disk: "a", Node: "n", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "n", Durable: true, Synchronous: true},
+		}}
+		var verifier topology.PlacementVerifier = a
+		if profile == topology.Standalone {
+			verifier = nil
+		}
+		if _, err := Validate(t.Context(), profile, resources, verifier, time.Now()); !errors.Is(err, topology.ErrPlacementProof) {
+			t.Errorf("%s accepted conflicting logical identities: %v", profile, err)
+		}
+	}
+}
+
+func TestGuardSerializesConflictingRegistrations(t *testing.T) {
+	anchor := topology.Resource{Kind: "database", ID: "anchor", Identity: "anchor"}
+	left := topology.Resource{Kind: "database", ID: "left", Identity: "left"}
+	right := topology.Resource{Kind: "database", ID: "right", Identity: "right"}
+	probe := placementProbe(func(r topology.Resource) topology.PlacementProof {
+		copies := []topology.Copy{
+			{Disk: "a", Node: "node-2", Zone: "zone-2", Durable: true, Synchronous: true},
+			{Disk: "b", Node: "node-3", Zone: "zone-3", Durable: true, Synchronous: true},
+		}
+		if r == left || r == right {
+			zone := "zone-left"
+			if r == right {
+				zone = "zone-right"
+			}
+			copies = append(copies, topology.Copy{Disk: "c", Node: "node-1", Zone: zone, Durable: true, Synchronous: true})
+		}
+		return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true, ValidUntil: time.Now().Add(time.Hour), Copies: copies}
+	})
+	for i := 0; i < 20; i++ {
+		g, err := NewGuard(t.Context(), topology.MultiZone, []topology.Resource{anchor}, probe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		for _, r := range []topology.Resource{left, right} {
+			go func() {
+				<-start
+				results <- g.AddResource(t.Context(), r)
+			}()
+		}
+		close(start)
+		a, b := <-results, <-results
+		if !(a == nil && errors.Is(b, topology.ErrPlacementProof) || b == nil && errors.Is(a, topology.ErrPlacementProof)) {
+			t.Fatalf("conflicting concurrent registrations: %v, %v", a, b)
+		}
+	}
+}
+
+func TestConcurrentRegistrationRechecksExistingProof(t *testing.T) {
+	anchor := topology.Resource{Kind: "database", ID: "anchor", Identity: "anchor"}
+	target := topology.Resource{Kind: "database", ID: "target", Identity: "target"}
+	started, resume := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	probe := placementProbe(func(r topology.Resource) topology.PlacementProof {
+		if r == target {
+			switch calls.Add(1) {
+			case 1:
+				close(started)
+				<-resume
+			case 2:
+			default:
+				return topology.PlacementProof{}
+			}
+		}
+		return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true,
+			ValidUntil: time.Now().Add(time.Hour), Copies: []topology.Copy{
+				{Disk: "a", Node: "n", Durable: true, Synchronous: true},
+				{Disk: "b", Node: "n", Durable: true, Synchronous: true},
+			}}
+	})
+	g, err := NewGuard(t.Context(), topology.MultiDisk, []topology.Resource{anchor}, probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- g.AddResource(t.Context(), target) }()
+	<-started
+	if err = g.AddResource(t.Context(), target); err != nil {
+		close(resume)
+		t.Fatal(err)
+	}
+	a := g.resources[target]
+	a.mu.Lock()
+	a.until = time.Now().Add(-time.Second)
+	a.mu.Unlock()
+	close(resume)
+	if err = <-result; !errors.Is(err, topology.ErrPlacementProof) {
+		t.Fatalf("expired concurrent registration: %v", err)
 	}
 }

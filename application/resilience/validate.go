@@ -4,17 +4,31 @@ package resilience
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/Zubrium/core/v3/domain/topology"
 )
 
 func Validate(ctx context.Context, profile topology.ResilienceProfile, resources []topology.Resource, verifier topology.PlacementVerifier, now time.Time) (time.Time, error) {
+	return validate(ctx, profile, resources, verifier, now, nil)
+}
+
+// validate optionally retains the individually verified proofs for Guard.
+func validate(ctx context.Context, profile topology.ResilienceProfile, resources []topology.Resource, verifier topology.PlacementVerifier, now time.Time, proofs map[topology.Resource]topology.PlacementProof) (time.Time, error) {
 	if ctx == nil || now.IsZero() || len(resources) == 0 {
 		return time.Time{}, topology.ErrPlacementProof
 	}
 	if err := ctx.Err(); err != nil {
 		return time.Time{}, err
+	}
+	seen := make(map[[2]string]bool, len(resources))
+	for _, resource := range resources {
+		key := [2]string{resource.Kind, resource.ID}
+		if resource.Kind == "" || resource.ID == "" || resource.Identity == "" || seen[key] {
+			return time.Time{}, topology.ErrPlacementProof
+		}
+		seen[key] = true
 	}
 	switch profile {
 	case topology.Standalone:
@@ -31,16 +45,11 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 	}
 	started := time.Now()
 	nodeZones := make(map[string]string)
-	seen := map[topology.Resource]bool{}
 	var validUntil time.Time
 	for _, resource := range resources {
 		if err := ctx.Err(); err != nil {
 			return time.Time{}, err
 		}
-		if resource.Kind == "" || resource.ID == "" || resource.Identity == "" || seen[resource] {
-			return time.Time{}, topology.ErrPlacementProof
-		}
-		seen[resource] = true
 		proof, err := verifier.VerifyPlacement(ctx, resource)
 		if ctx.Err() != nil {
 			return time.Time{}, ctx.Err()
@@ -82,6 +91,10 @@ func Validate(ctx context.Context, profile topology.ResilienceProfile, resources
 		}
 		if validUntil.IsZero() || proof.ValidUntil.Before(validUntil) {
 			validUntil = proof.ValidUntil
+		}
+		if proofs != nil {
+			proof.Copies = slices.Clone(proof.Copies)
+			proofs[resource] = proof
 		}
 	}
 	if err := ctx.Err(); err != nil {

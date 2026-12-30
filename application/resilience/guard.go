@@ -21,18 +21,53 @@ type attestation struct {
 	mu      sync.Mutex
 	until   time.Time
 	removed bool
+	zones   map[string]string // protected by Guard.mu
 }
 
 func NewGuard(ctx context.Context, profile topology.ResilienceProfile, resources []topology.Resource, verifier topology.PlacementVerifier) (*Guard, error) {
-	until, err := Validate(ctx, profile, resources, verifier, time.Now())
+	proofs := make(map[topology.Resource]topology.PlacementProof, len(resources))
+	_, err := validate(ctx, profile, resources, verifier, time.Now(), proofs)
 	if err != nil {
 		return nil, err
 	}
 	g := &Guard{profile: profile, verifier: verifier, resources: make(map[topology.Resource]*attestation)}
 	for _, r := range resources {
-		g.resources[r] = &attestation{gate: make(chan struct{}, 1), until: until}
+		proof := proofs[r]
+		g.resources[r] = &attestation{gate: make(chan struct{}, 1), until: proof.ValidUntil, zones: proofZones(proof)}
 	}
 	return g, nil
+}
+
+func proofZones(proof topology.PlacementProof) map[string]string {
+	zones := make(map[string]string)
+	for _, copy := range proof.Copies {
+		if copy.Node != "" && copy.Zone != "" {
+			zones[copy.Node] = copy.Zone
+		}
+	}
+	return zones
+}
+
+// compatibleZones runs with g.mu held. Expired proofs cannot authorize writes
+// and do not prevent a new topology from being installed.
+func (g *Guard) compatibleZones(resource topology.Resource, zones map[string]string, now time.Time) bool {
+	for r, a := range g.resources {
+		if r == resource {
+			continue
+		}
+		a.mu.Lock()
+		active := !a.removed && now.Before(a.until)
+		a.mu.Unlock()
+		if !active {
+			continue
+		}
+		for node, zone := range zones {
+			if previous, ok := a.zones[node]; ok && previous != zone {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ResourceGuard limits checks to the resource being written.
@@ -81,8 +116,19 @@ func (g *Guard) checkResource(ctx context.Context, r topology.Resource) error {
 	if valid {
 		return nil
 	}
-	until, err := Validate(ctx, g.profile, []topology.Resource{r}, g.verifier, time.Now())
+	proofs := make(map[topology.Resource]topology.PlacementProof, 1)
+	until, err := validate(ctx, g.profile, []topology.Resource{r}, g.verifier, time.Now(), proofs)
 	if err != nil || !time.Now().Before(until) {
+		return topology.ErrPlacementProof
+	}
+	zones := proofZones(proofs[r])
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	now := time.Now()
+	if !now.Before(until) || g.resources[r] != a || !g.compatibleZones(r, zones, now) {
 		return topology.ErrPlacementProof
 	}
 	a.mu.Lock()
@@ -91,6 +137,7 @@ func (g *Guard) checkResource(ctx context.Context, r topology.Resource) error {
 		return topology.ErrPlacementProof
 	}
 	a.until = until
+	a.zones = zones
 	return nil
 }
 
@@ -128,27 +175,33 @@ func (g *Guard) AddResource(ctx context.Context, r topology.Resource) error {
 		}
 	}
 	g.mu.RUnlock()
-	until, err := Validate(ctx, g.profile, []topology.Resource{r}, g.verifier, time.Now())
+	proofs := make(map[topology.Resource]topology.PlacementProof, 1)
+	until, err := validate(ctx, g.profile, []topology.Resource{r}, g.verifier, time.Now(), proofs)
 	if err != nil {
 		return err
 	}
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	for existing := range g.resources {
 		if existing.Kind == r.Kind && existing.ID == r.ID {
+			g.mu.Unlock()
 			if existing != r {
 				return topology.ErrPlacementProof
 			}
-			return nil
+			return g.checkResource(ctx, r)
 		}
 	}
+	defer g.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if g.profile != topology.Standalone && !time.Now().Before(until) {
 		return topology.ErrPlacementProof
 	}
-	g.resources[r] = &attestation{gate: make(chan struct{}, 1), until: until}
+	zones := proofZones(proofs[r])
+	if !g.compatibleZones(r, zones, time.Now()) {
+		return topology.ErrPlacementProof
+	}
+	g.resources[r] = &attestation{gate: make(chan struct{}, 1), until: until, zones: zones}
 	return nil
 }
 

@@ -212,6 +212,12 @@ Core проверяет подпись, challenge, ресурс, срок дей
 
 **Проверки.** Проверять фактическое размещение при запуске, подключении ресурсов и смене владельца. Проверить ошибочную маркировку двух каталогов одного диска, нескольких процессов одного узла и узлов одной зоны. Для каждого профиля воспроизвести предусмотренный отказ под нагрузкой, сверить критические записи и файлы, проверить условия разрешения новых записей и возврат ресурса. Проверить недоступность адаптера, устаревшие и противоречивые сведения.
 
+Для одного `(kind, id)` допускается только одна идентичность ресурса.
+Проверять согласованность зон одного узла между всеми действующими
+доказательствами при запуске, динамическом подключении и обновлении.
+Конкурирующие подключения не должны устанавливать противоречивые доказательства.
+Истёкшее доказательство не разрешает запись и не блокирует новое размещение.
+
 Для текущего прохода физическая приёмка MultiZone отложена по решению
 владельца продукта. Проверки контракта продолжаются. Физические гарантии
 MultiZone остаются неподтверждёнными до отдельного стенда с независимыми
@@ -598,3 +604,20 @@ The Core resource manager SHALL reject canceled requests and requests whose queu
 
 - **WHEN** a queued request exceeds its configured wait or the queue is already full
 - **THEN** acquisition returns the corresponding overload cause without retaining a permit
+
+### Requirement: Active placement proofs must agree
+
+Core SHALL reject duplicate logical resource identities and contradictory
+node-to-zone claims across active placement proofs at startup, registration
+and renewal. Concurrent registrations SHALL install at most one conflicting
+claim. Expired proofs SHALL NOT authorize writes or block a new placement.
+
+#### Scenario: A resource is registered or renewed with a conflicting zone
+
+- **WHEN** another active proof places the same node in a different zone
+- **THEN** Core rejects the new proof and preserves the independent resource
+
+#### Scenario: Two conflicting resources register concurrently
+
+- **WHEN** both proofs assign one node to different zones
+- **THEN** at most one registration succeeds

@@ -66,3 +66,10 @@ on Linux and macOS.
 This is a negative check only. Different device numbers do not prove separate
 physical disks, nodes or zones. Remote targets and the durability of every
 copy still require the signed placement authority.
+
+The guard also rejects conflicting identities for the same logical resource.
+It checks node-to-zone consistency across active proofs during registration
+and renewal, under the same lock used to install the proof. Expired proofs
+cannot authorize writes and do not prevent a new topology from being installed.
+
+[Active proof consistency verification](../tests/evidence/core-v3-placement-consistency.md) covers the registration and renewal regressions.
