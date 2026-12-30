@@ -242,3 +242,26 @@ func TestCollectActivityChecksTrustedInventoryAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStoppedAttemptRecorderRetainsFrozenWindow(t *testing.T) {
+	r, err := NewAttemptRecorder(time.Second, 3, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(100, 0)
+	r.now = func() time.Time { return now }
+	if err = r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r.ObserveAttempt(routing.Attempt{Module: "m", Namespace: "n", Shard: "s", Generation: 1, PartitionKnown: true, Elapsed: time.Millisecond})
+	now = time.Unix(101, 0)
+	r.Stop()
+	now = time.Unix(1000, 0)
+	values, err := r.Read(time.Unix(100, 0), time.Unix(101, 0))
+	if err != nil || len(values) != 1 {
+		t.Fatalf("frozen window: values=%v error=%v", values, err)
+	}
+	if _, err = r.Read(time.Unix(101, 0), time.Unix(102, 0)); !errors.Is(err, ErrIncomplete) {
+		t.Fatalf("post-stop window: %v", err)
+	}
+}

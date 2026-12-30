@@ -115,15 +115,21 @@ func (r *AttemptRecorder) Read(from, to time.Time) (map[Series]Total, error) {
 	defer r.mu.Unlock()
 	start, end, width := from.UnixNano(), to.UnixNano(), int64(r.width)
 	now := r.now().UnixNano()
-	if now < r.last {
+	if now < r.last || r.stopped != 0 && now < r.stopped {
 		r.invalid = true
 	}
-	if r.invalid || r.started == 0 || now < r.last || start < r.started || end <= start || start%width != 0 || end%width != 0 || end > now/width*width || r.stopped != 0 && end > r.stopped/width*width || (end-start)/width > int64(len(r.buckets)) {
+	// No buckets can be overwritten after Stop. Retention is relative to the
+	// last active bucket, while wall-clock rollback is still rejected.
+	retentionAt := now
+	if r.stopped != 0 {
+		retentionAt = r.stopped
+	}
+	if r.invalid || r.started == 0 || start < r.started || end <= start || start%width != 0 || end%width != 0 || end > retentionAt/width*width || (end-start)/width > int64(len(r.buckets)) {
 		return nil, ErrIncomplete
 	}
 	r.last = now
 	// The current bucket may already have overwritten the oldest slot.
-	if start/width < now/width-int64(len(r.buckets))+1 {
+	if start/width < retentionAt/width-int64(len(r.buckets))+1 {
 		return nil, ErrIncomplete
 	}
 	out := make(map[Series]Total)
