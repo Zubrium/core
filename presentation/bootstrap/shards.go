@@ -127,6 +127,9 @@ func (m *ShardManager) resolve(ctx context.Context, id, identity string) (config
 // Sync makes catalog-registered resources available in this process. A
 // resolver failure leaves existing resources intact and is retried by the host.
 func (m *ShardManager) Sync(ctx context.Context) error {
+	if ctx == nil {
+		return topology.ErrPlacementProof
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -136,51 +139,68 @@ func (m *ShardManager) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range records {
-		if r.State == repositories.ShardDetached {
-			if release := m.release[r.ID]; release != nil {
-				if err = m.directory.RefreshAll(ctx); err != nil {
-					return err
-				}
-				if err = m.directory.RemoveStore(r.ID); err != nil {
-					return err
-				}
-				m.pools.Remove(r.ID)
-				if err = release(); err != nil {
-					return err
-				}
+	return syncShardRecords(ctx, records, m.syncShard)
+}
 
-				delete(m.release, r.ID)
-				delete(m.identities, r.ID)
-			}
-			continue
+// syncShardRecords keeps independent failures from blocking healthy shards.
+func syncShardRecords(ctx context.Context, records []repositories.ShardRecord, syncOne func(context.Context, repositories.ShardRecord) error) error {
+	var errs []error
+	for _, record := range records {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(errs, err)...)
 		}
-		if id, ok := m.identities[r.ID]; ok {
-			if id != r.Identity {
-				return topology.ErrPlacementProof
-			}
-			continue
+		if err := syncOne(ctx, record); err != nil {
+			errs = append(errs, fmt.Errorf("sync shard %s: %w", record.ID, err))
 		}
-		shard, err := m.resolve(ctx, r.ID, r.Identity)
-		if err != nil {
-			return err
-		}
-		pool, store, release, err := m.open(ctx, shard, true, true)
-		if err != nil {
-			return err
-		}
-		if err = repositories.VerifyShardIdentity(ctx, pool, r.ID, r.Identity, false); err != nil {
-			return errors.Join(err, release())
-		}
-		if err = m.directory.AddStore(ctx, r.ID, store); err != nil {
-			return errors.Join(err, release())
-		}
-		if err = m.pools.Add(r.ID, pool); err != nil {
-			return errors.Join(err, release())
-		}
-		m.identities[r.ID] = r.Identity
-		m.release[r.ID] = release
 	}
+	return errors.Join(append(errs, ctx.Err())...)
+}
+
+// syncShard runs with the manager lock held.
+func (m *ShardManager) syncShard(ctx context.Context, r repositories.ShardRecord) error {
+	if r.State == repositories.ShardDetached {
+		if release := m.release[r.ID]; release != nil {
+			if err := m.directory.RefreshAll(ctx); err != nil {
+				return err
+			}
+			if err := m.directory.RemoveStore(r.ID); err != nil {
+				return err
+			}
+			m.pools.Remove(r.ID)
+			if err := release(); err != nil {
+				return err
+			}
+
+			delete(m.release, r.ID)
+			delete(m.identities, r.ID)
+		}
+		return nil
+	}
+	if id, ok := m.identities[r.ID]; ok {
+		if id != r.Identity {
+			return topology.ErrPlacementProof
+		}
+		return nil
+	}
+	shard, err := m.resolve(ctx, r.ID, r.Identity)
+	if err != nil {
+		return err
+	}
+	pool, store, release, err := m.open(ctx, shard, true, true)
+	if err != nil {
+		return err
+	}
+	if err = repositories.VerifyShardIdentity(ctx, pool, r.ID, r.Identity, false); err != nil {
+		return errors.Join(err, release())
+	}
+	if err = m.directory.AddStore(ctx, r.ID, store); err != nil {
+		return errors.Join(err, release())
+	}
+	if err = m.pools.Add(r.ID, pool); err != nil {
+		return errors.Join(err, release())
+	}
+	m.identities[r.ID] = r.Identity
+	m.release[r.ID] = release
 	return nil
 }
 
