@@ -8,19 +8,37 @@ pool SHALL have room for both budgets and any dedicated listener. A pinned
 connection SHALL acquire ordinary SQL admission for each query or transaction.
 Closing or discarding it SHALL release its pinned permit exactly once.
 Resource status SHALL report the pinned lanes separately from SQL lanes.
-Session advisory lock acquisition and release SHALL use the pinned budget
-without holding ordinary SQL admission while waiting for the lock.
 
 #### Scenario: An object transfer holds a connection
 
 - **WHEN** pinned connections remain open during external object I/O
 - **THEN** independent SQL queries can acquire their normal admission budget
 
+### Requirement: Session advisory waits preserve SQL admission
+
+Session advisory lock acquisition and release SHALL use the pinned budget
+without holding ordinary SQL admission while waiting for the lock.
+
+#### Scenario: An advisory lock is contended
+
+- **WHEN** another connection waits for a session advisory lock
+- **THEN** its holder can obtain SQL admission and release the lock
+
+### Requirement: Pinned connection admission is bounded
+
+Pinned requests SHALL use bounded class queues and deadlines. Cancellation,
+shutdown and failed physical acquisition SHALL release any assigned permit.
+
 #### Scenario: Pinned budget is exhausted
 
 - **WHEN** another connection is requested after the pinned limit is reached
 - **THEN** it waits within the configured class queue and deadline or is rejected
 - **AND** cancellation and shutdown release pending or granted permits
+
+### Requirement: Physical pools accommodate admission budgets
+
+Runtime SHALL reject a database pool that cannot hold both admission budgets
+and any dedicated listener before opening the database.
 
 #### Scenario: Physical pool is undersized
 
