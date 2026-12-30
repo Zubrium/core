@@ -48,12 +48,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=(*SUITES, "lint"))
     parser.add_argument("--run", help="Run entries matching this regular expression")
+    parser.add_argument("--package", help="Limit a selected test run to one Go package")
     parser.add_argument("--verbose", action="store_true", help="Print individual test results and preflight logs")
     args = parser.parse_args()
     overlay, entries = sources()
     # List ordinary packages before enabling the test-source build constraint.
     packages = run("go", "list", "./...", capture=True).splitlines()
     packages = [p for p in packages if not p.startswith("github.com/Zubrium/core/v3/tests/")]
+    if args.package:
+        if args.suite == "lint" or not args.run:
+            parser.error("--package requires a test suite and --run")
+        selected_packages = run("go", "list", args.package, capture=True).splitlines()
+        if len(selected_packages) != 1 or selected_packages[0] not in packages:
+            parser.error("--package must identify one package in this module")
+        packages = selected_packages
     with tempfile.TemporaryDirectory(prefix="zubrium-core-tests-") as temp:
         path = Path(temp) / "overlay.json"
         path.write_text(json.dumps({"Replace": overlay}))
