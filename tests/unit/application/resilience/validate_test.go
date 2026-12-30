@@ -362,3 +362,44 @@ func TestConcurrentRegistrationRechecksExistingProof(t *testing.T) {
 		t.Fatalf("expired concurrent registration: %v", err)
 	}
 }
+
+type contextualPlacementProbe func(context.Context, topology.Resource) (topology.PlacementProof, error)
+
+func (p contextualPlacementProbe) VerifyPlacement(ctx context.Context, r topology.Resource) (topology.PlacementProof, error) {
+	return p(ctx, r)
+}
+
+func TestGuardRefreshPreservesCancellation(t *testing.T) {
+	r := topology.Resource{Kind: "database", ID: "system", Identity: "config"}
+	started := make(chan struct{})
+	var calls atomic.Int32
+	probe := contextualPlacementProbe(func(ctx context.Context, r topology.Resource) (topology.PlacementProof, error) {
+		if calls.Add(1) > 1 {
+			close(started)
+			<-ctx.Done()
+			return topology.PlacementProof{}, ctx.Err()
+		}
+		return topology.PlacementProof{Resource: r, Generation: 1, WriteFenced: true,
+			ValidUntil: time.Now().Add(time.Hour), Copies: []topology.Copy{
+				{Disk: "a", Node: "n", Durable: true, Synchronous: true},
+				{Disk: "b", Node: "n", Durable: true, Synchronous: true},
+			}}, nil
+	})
+	g, err := NewGuard(t.Context(), topology.MultiDisk, []topology.Resource{r}, probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := g.resources[r]
+	a.mu.Lock()
+	a.until = time.Now().Add(-time.Second)
+	a.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- g.ForResource(r).Check(ctx) }()
+	<-started
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled refresh: %v", err)
+	}
+}

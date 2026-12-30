@@ -118,6 +118,9 @@ func (g *Guard) checkResource(ctx context.Context, r topology.Resource) error {
 	}
 	proofs := make(map[topology.Resource]topology.PlacementProof, 1)
 	until, err := validate(ctx, g.profile, []topology.Resource{r}, g.verifier, time.Now(), proofs)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil || !time.Now().Before(until) {
 		return topology.ErrPlacementProof
 	}

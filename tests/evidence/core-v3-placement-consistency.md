@@ -20,3 +20,7 @@ and renewals. Expired proofs cannot authorize writes.
 
 These tests use synthetic placement proofs. They do not establish physical
 failure-domain isolation, fencing, or production readiness.
+
+A subsequent race regression additionally verifies that cancellation during
+proof refresh is returned as `context.Canceled`, while writes remain denied.
+The five targeted cases passed with the race detector.
