@@ -1,0 +1,69 @@
+--- a/main/internal/config/scales.go
++++ b/main/internal/config/scales.go
+@@ -180,4 +180,5 @@
+-	Total       int          `yaml:"total"`
+-	Critical    ResourceLane `yaml:"critical"`
+-	Interactive ResourceLane `yaml:"interactive"`
+-	Background  ResourceLane `yaml:"background"`
++	Total             int          `yaml:"total"`
++	PinnedConnections int          `yaml:"pinned_connections"`
++	Critical          ResourceLane `yaml:"critical"`
++	Interactive       ResourceLane `yaml:"interactive"`
++	Background        ResourceLane `yaml:"background"`
+@@ -520,0 +522,4 @@
++	if cc.Resources.PinnedConnections < 1 || cc.Resources.PinnedConnections > available {
++		return ResolvedScales{}, errors.New("invalid core pinned connection budget")
++	}
++	available -= cc.Resources.PinnedConnections
+--- a/main/internal/config/config.go
++++ b/main/internal/config/config.go
+@@ -1171,4 +1171,5 @@
+-			Total:       scales.CoreConcurrency.Resources.Total,
+-			Critical:    resolveResourceLane(scales.CoreConcurrency.Resources.Critical),
+-			Interactive: resolveResourceLane(scales.CoreConcurrency.Resources.Interactive),
+-			Background:  resolveResourceLane(scales.CoreConcurrency.Resources.Background),
++			Total:             scales.CoreConcurrency.Resources.Total,
++			PinnedConnections: scales.CoreConcurrency.Resources.PinnedConnections,
++			Critical:          resolveResourceLane(scales.CoreConcurrency.Resources.Critical),
++			Interactive:       resolveResourceLane(scales.CoreConcurrency.Resources.Interactive),
++			Background:        resolveResourceLane(scales.CoreConcurrency.Resources.Background),
+--- a/main/config.example.yaml
++++ b/main/config.example.yaml
+@@ -88,0 +89 @@
++      pinned_connections: 8
+--- a/main/config.observability.yaml.example
++++ b/main/config.observability.yaml.example
+@@ -85,0 +86 @@
++      pinned_connections: 8
+--- a/tests/go/main/internal/config/config_test.go
++++ b/tests/go/main/internal/config/config_test.go
+@@ -335 +335 @@
+-	cfg.Core.MaxConnections = 9
++	cfg.Core.MaxConnections = 11
+@@ -461 +461 @@
+-				Resources:    ResourceLimits{Total: 8, Critical: ResourceLane{3, 1, 16, "1s"}, Interactive: ResourceLane{6, 1, 32, "2s"}, Background: ResourceLane{3, 1, 16, "3s"}},
++				Resources:    ResourceLimits{Total: 8, PinnedConnections: 2, Critical: ResourceLane{3, 1, 16, "1s"}, Interactive: ResourceLane{6, 1, 32, "2s"}, Background: ResourceLane{3, 1, 16, "3s"}},
+--- a/tests/go/main/internal/config/concurrency_budget_scenario_test.go
++++ b/tests/go/main/internal/config/concurrency_budget_scenario_test.go
+@@ -29 +29 @@
+-		if !strings.Contains(err.Error(), "core resource total 8 exceeds available SQL connections 7") {
++		if !strings.Contains(err.Error(), "core resource total 8 exceeds available SQL connections 5") {
+--- a/tests/go/main/internal/command/sqlite_offline_test.go
++++ b/tests/go/main/internal/command/sqlite_offline_test.go
+@@ -29 +29 @@
+-		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
++		Resources:        platform.ResourceConfig{Total: 3, PinnedConnections: 1, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+--- a/tests/go/main/internal/command/run_test.go
++++ b/tests/go/main/internal/command/run_test.go
+@@ -106,0 +107 @@
++      pinned_connections: 2
+--- a/tests/go/main/internal/composition/session_storage_acceptance_test.go
++++ b/tests/go/main/internal/composition/session_storage_acceptance_test.go
+@@ -32 +32 @@
+-		Resources:        platform.ResourceConfig{Total: 3, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
++		Resources:        platform.ResourceConfig{Total: 3, PinnedConnections: 1, Critical: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Interactive: platform.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 16, Wait: time.Second}, Background: platform.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+--- a/tests/go/main/internal/composition/sharding_runtime_test.go
++++ b/tests/go/main/internal/composition/sharding_runtime_test.go
+@@ -43 +43 @@
+-		Resources:        core.ResourceConfig{Total: 3, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
++		Resources:        core.ResourceConfig{Total: 3, PinnedConnections: 1, Critical: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
