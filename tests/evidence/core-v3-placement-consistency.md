@@ -24,3 +24,9 @@ failure-domain isolation, fencing, or production readiness.
 A subsequent race regression additionally verifies that cancellation during
 proof refresh is returned as `context.Canceled`, while writes remain denied.
 The five targeted cases passed with the race detector.
+
+At `295614f` the complete local checks were repeated. `go test ./...`,
+`go vet ./...`, `go build ./...`, lint, race unit and race E2E all passed.
+The first sandboxed race run could not bind loopback sockets. The repeated
+run used permission for temporary loopback listeners and passed. No external
+integration services were used by this run.

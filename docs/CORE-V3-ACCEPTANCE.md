@@ -2,6 +2,9 @@
 
 ## Current release decision
 
+[Active placement consistency](../tests/evidence/core-v3-placement-consistency.md)
+records the latest local checks and their physical-verification limits.
+
 **Open.** Runtime `60180d1` separates pinned SQL connections from query
 admission and defers background recovery when pinned capacity is exhausted.
 The subsequent `ec3caf5` changes only OpenSpec. Local Go, lint, race unit and
