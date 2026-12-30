@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,18 @@ import (
 	"github.com/Zubrium/core/v3/infrastructure/db"
 	pg "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 )
+
+// A remote test connection traverses SSH and can take longer to open than
+// the local failover fixture's 500ms lease.
+type crossNodeTestResolver struct{ failoverResolver }
+
+func (r crossNodeTestResolver) ResolvePrimary(ctx context.Context, resource topology.Resource) (topology.PrimaryLease, error) {
+	lease, err := r.failoverResolver.ResolvePrimary(ctx, resource)
+	if err == nil && lease.Generation == 1 {
+		lease.ValidUntil = time.Now().Add(5 * time.Second)
+	}
+	return lease, err
+}
 
 // Requires the native two-filesystem controller. Retried inserts use stable
 // primary keys, so a lost acknowledgement cannot duplicate a write.
@@ -40,6 +53,11 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 	defer cancel()
 	resource := topology.Resource{Kind: "database", ID: "two-filesystems-test", Identity: "disposable-postgres"}
 	resolver := failoverResolver{resource, primary, promoted, filepath.Join(dir, "promoted")}
+	var primaryResolver topology.PrimaryResolver = resolver
+	crossNode := os.Getenv("CORE_TEST_CROSS_NODE") == "1"
+	if crossNode {
+		primaryResolver = crossNodeTestResolver{resolver}
+	}
 	open := func(ctx context.Context, lease topology.PrimaryLease) (db.Pool, error) {
 		pool, err := pg.OpenDurablePostgreSQL(ctx, pg.PostgreSQLPoolConfig{
 			URL: lease.Endpoint, MaxConnections: 8, ConnectTimeout: 3 * time.Second,
@@ -55,7 +73,7 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 		}
 		return pg.WrapPostgreSQL(pool), nil
 	}
-	pool, err := db.NewFollowingPool(ctx, resource, resolver, open)
+	pool, err := db.NewFollowingPool(ctx, resource, primaryResolver, open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +92,7 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 	}
 
 	const writers, perWriter = 4, 60
-	var acknowledged, retries, afterPromotion atomic.Int64
+	var acknowledged, retries, afterPromotion, firstAfterPromotion atomic.Int64
 	failures := make(chan error, writers)
 	for w := 0; w < writers; w++ {
 		workers.Add(1)
@@ -88,6 +106,7 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 						n := acknowledged.Add(1)
 						if _, e := os.Stat(resolver.marker); e == nil {
 							afterPromotion.Add(1)
+							firstAfterPromotion.CompareAndSwap(0, time.Now().UnixNano())
 						}
 						if n == 10 {
 							if e := os.WriteFile(filepath.Join(dir, "ready"), []byte("ready"), 0600); e != nil {
@@ -124,7 +143,11 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	time.Sleep(550 * time.Millisecond)
+	if crossNode {
+		time.Sleep(5100 * time.Millisecond)
+	} else {
+		time.Sleep(550 * time.Millisecond)
+	}
 	if err = tx.Commit(ctx); !errors.Is(err, topology.ErrPrimaryChanged) {
 		t.Fatalf("stale transaction commit: %v", err)
 	}
@@ -145,6 +168,20 @@ func TestSQLPrimaryTwoFilesystemsLoadRecovery(t *testing.T) {
 	}
 	if total != writers*perWriter || correct != total {
 		t.Fatalf("total=%d correct=%d", total, correct)
+	}
+	if crossNode {
+		raw, err := os.ReadFile(filepath.Join(dir, "fence-start"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, err := strconv.ParseInt(string(raw), 10, 64)
+		budget, budgetErr := strconv.ParseInt(os.Getenv("CORE_TEST_RECOVERY_BUDGET_MS"), 10, 64)
+		recovery := time.Duration(firstAfterPromotion.Load() - start)
+		if err != nil || budgetErr != nil || budget <= 0 || firstAfterPromotion.Load() == 0 ||
+			recovery <= 0 || recovery > time.Duration(budget)*time.Millisecond {
+			t.Fatalf("recovery=%s budget_ms=%d timestamp_error=%v budget_error=%v", recovery, budget, err, budgetErr)
+		}
+		t.Logf("controlled fence to first acknowledged write=%s budget_ms=%d", recovery, budget)
 	}
 	t.Logf("acknowledged=%d retries=%d afterPromotion=%d verified=%d", acknowledged.Load(), retries.Load(), afterPromotion.Load(), correct)
 }

@@ -31,6 +31,17 @@ func TestMariaDBPrimaryFencedFailover(t *testing.T) {
 		t.Fatal("invalid disposable failover run")
 	}
 	dir := "/tmp/core-ma-failover-" + id
+	crossNode := os.Getenv("CORE_TEST_MARIA_CROSS_NODE") == "1"
+	if crossNode {
+		dir = os.Getenv("CORE_TEST_MARIA_FAILOVER_DIR")
+		if !filepath.IsAbs(dir) || filepath.Base(dir) != "core-ma-"+id {
+			t.Fatal("invalid cross-node controller directory")
+		}
+		owner, err := os.ReadFile(filepath.Join(dir, "owner"))
+		if err != nil || string(owner) != id+"\n" {
+			t.Fatal("cross-node controller ownership mismatch")
+		}
+	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
 		t.Fatal("private controller directory required")
@@ -77,7 +88,11 @@ func TestMariaDBPrimaryFencedFailover(t *testing.T) {
 		}
 		t.Fatalf("read-only replica not rejected as expected: %v", err)
 	}
-	pool, err := db.NewFollowingPool(ctx, resource, resolver, open)
+	var primaryResolver topology.PrimaryResolver = resolver
+	if crossNode {
+		primaryResolver = crossNodeTestResolver{resolver}
+	}
+	pool, err := db.NewFollowingPool(ctx, resource, primaryResolver, open)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,9 +122,13 @@ func TestMariaDBPrimaryFencedFailover(t *testing.T) {
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	// The resolver used by the controlled SQL tests issues 500ms leases.
 	// Wait one full lease before trying to commit the superseded transaction.
-	time.Sleep(550 * time.Millisecond)
+	// Cross-node tests use a longer lease to accommodate SSH connection setup.
+	if crossNode {
+		time.Sleep(5100 * time.Millisecond)
+	} else {
+		time.Sleep(550 * time.Millisecond)
+	}
 	if err := tx.Commit(ctx); !errors.Is(err, topology.ErrPrimaryChanged) {
 		t.Fatalf("stale transaction commit: %v", err)
 	}
@@ -117,13 +136,29 @@ func TestMariaDBPrimaryFencedFailover(t *testing.T) {
 		t.Fatal(err)
 	}
 	elapsed := time.Since(info.ModTime())
-	if elapsed < 0 || elapsed > 3*time.Second {
-		t.Fatalf("promoted writer availability outside 3s budget: %s", elapsed)
+	budget := 3 * time.Second
+	if crossNode {
+		budget = 10 * time.Second
+	}
+	if elapsed < 0 || elapsed > budget {
+		t.Fatalf("promoted writer availability outside %s budget: %s", budget, elapsed)
 	}
 	var rows, committed, stale, fresh int
 	err = pool.QueryRow(ctx, "SELECT COUNT(*), SUM(id=1), SUM(id=2), SUM(id=3) FROM failover_probe").Scan(&rows, &committed, &stale, &fresh)
 	if err != nil || rows != 2 || committed != 1 || stale != 0 || fresh != 1 {
 		t.Fatalf("unexpected promoted data rows=%d committed=%d stale=%d fresh=%d err=%v", rows, committed, stale, fresh, err)
+	}
+	if crossNode {
+		raw, err := os.ReadFile(filepath.Join(dir, "fence-start"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, err := strconv.ParseInt(string(raw), 10, 64)
+		recovery := time.Since(time.Unix(0, start))
+		if err != nil || recovery <= 0 || recovery > 20*time.Second {
+			t.Fatalf("cross-node fence to confirmed write=%s error=%v", recovery, err)
+		}
+		t.Logf("cross-node fence to confirmed write=%s budget=20s", recovery)
 	}
 	t.Logf("MariaDB failover: committed=%d stale=%d fresh=%d promotion-marker-to-write=%s", committed, stale, fresh, elapsed)
 }
