@@ -1,0 +1,33 @@
+{
+  "backend": "sqlite-fs",
+  "bucket": null,
+  "database": "SQLite in fixture",
+  "db_connections": 32,
+  "faults": false,
+  "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-5j1g69ha/core-load-6809f2bb78f6875b",
+  "host": {
+    "logical_cpus": 10,
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "runner_arch": null,
+    "runner_os": null
+  },
+  "html": false,
+  "listener": "127.0.0.1:57076",
+  "min_free_mib": 4096,
+  "object_store": "fs",
+  "pace_ms": 100,
+  "profile": "release-peak",
+  "resource_slots": 24,
+  "run_id": "6809f2bb78f6875b",
+  "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-5j1g69ha",
+  "stages": [
+    {
+      "ramp_seconds": 10,
+      "rps": 325,
+      "seconds": 900,
+      "users": 82
+    }
+  ],
+  "storage_timing": false,
+  "workload": "balanced"
+}

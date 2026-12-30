@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -57,7 +58,38 @@ def prepare_baseline(tmp, base_sha):
     if not (baseline / harness).is_file():
         raise ValueError('baseline has no comparison harness')
     (baseline / harness).write_text(expected)
+    shutil.copytree(ROOT / 'tests/load/telemetry', baseline / 'tests/load/telemetry', dirs_exist_ok=True)
     return baseline
+
+
+def configure_baseline(source):
+    """Apply the same explicit slot and SQL pool budgets to the v2 fixture.
+
+    V2 has no separate pinned-connection lane. That architectural difference
+    remains part of the comparison.
+    """
+    path = source / 'tests/load/fixture/fixture.go'
+    text = path.read_text()
+    anchor = '\tcfg := core.RuntimeConfig{'
+    if text.count(anchor) != 1 or text.count('MaxConnections: 8}') != 1 or text.count('MaxConnections: 12,') != 2:
+        raise ValueError('unexpected v2 fixture budget anchors')
+    text = text.replace('"os"', '"os"\n "strconv"', 1)
+    text = text.replace(anchor, '''\tbudget := func(name string) int {
+        n, err := strconv.Atoi(os.Getenv(name))
+        if err != nil || n < 1 { panic("explicit comparison budget required") }
+        return n
+    }
+    slots, connections := budget("CORE_LOAD_RESOURCE_SLOTS"), budget("CORE_LOAD_DB_CONNECTIONS")
+''' + anchor, 1)
+    lines = text.splitlines(keepends=True)
+    indexes = [i for i, line in enumerate(lines) if 'Resources: ' in line and 'core.ResourceConfig{' in line]
+    if len(indexes) != 1:
+        raise ValueError('unexpected v2 resource configuration')
+    i = indexes[0]
+    lines[i] = lines[i].replace('Total: 3', 'Total: slots').replace('MaxConcurrent: 3', 'MaxConcurrent: slots').replace('MaxConcurrent: 2', 'MaxConcurrent: slots - 1')
+    text = ''.join(lines).replace('MaxConnections: 8}', 'MaxConnections: int32(connections)}')
+    text = text.replace('MaxConnections: 12,', 'MaxConnections: int32(connections),')
+    path.write_text(text)
 
 
 def main():
@@ -70,15 +102,25 @@ def main():
     parser.add_argument('--minio-binary', required=True, type=Path)
     parser.add_argument('--report-root', required=True, type=Path)
     parser.add_argument('--baseline', default='v2.0.1')
+    parser.add_argument('--resource-slots', type=int, default=3)
+    parser.add_argument('--db-connections', type=int, default=12)
+    parser.add_argument('--pinned-connections', type=int, default=2)
     args = parser.parse_args()
     if not (1 <= args.rps <= 10000 and 1 <= args.seconds <= 3600):
         parser.error('RPS and duration must be positive and within limits')
+    if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
+            args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
+        parser.error('invalid resource or database connection budget')
+    if args.pinned_connections != 2:
+        parser.error('v2 has no configurable pinned lane; use the standard comparison budget')
     report = args.report_root.resolve()
     report.mkdir(mode=0o700, parents=True, exist_ok=False)
     sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     base_sha = subprocess.check_output(['git', 'rev-parse', args.baseline + '^{commit}'], cwd=ROOT, text=True).strip()
     summary = {'sha': sha, 'baseline': base_sha, 'backend': args.backend, 'target_rps': args.rps,
                'seconds': args.seconds, 'samples_per_version': 3, 'host': platform.platform(),
+               'resource_slots': args.resource_slots, 'db_connections': args.db_connections,
+               'pinned_connections': args.pinned_connections,
                'logical_cpus': os.cpu_count(), 'operation': 'mixed.json deterministic sequence', 'rounds': []}
     def save():
         (report / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
@@ -86,6 +128,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='core-compare-build-') as tmp:
         tmp = Path(tmp)
         baseline = prepare_baseline(tmp, base_sha)
+        configure_baseline(baseline)
         binaries = {}
         for version, source in (('old', baseline), ('new', ROOT)):
             binary, init = tmp / (version + '-bench'), tmp / (version + '-init')
@@ -102,7 +145,9 @@ def main():
                            '--backend', args.backend, '--atlas', str(args.atlas.resolve()), '--jmeter', str(args.jmeter.resolve()),
                            '--minio-binary', str(args.minio_binary.resolve()), '--report-root', str(sample),
                            '--compare-binary', str(binary), '--compare-init', str(init),
-                           '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds)]
+                           '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds),
+                           '--resource-slots', str(args.resource_slots), '--db-connections', str(args.db_connections)]
+                    cmd += ['--pinned-connections', str(args.pinned_connections)]
                     if version == "old":
                         cmd.append("--compare-v2")
                     subprocess.run(cmd, check=True)

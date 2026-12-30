@@ -1,0 +1,32 @@
+{
+  "source_commit": "8da64f4",
+  "host": "Apple M4, 10 logical CPUs, 16 GiB RAM, macOS 27.2.1 arm64, shared host",
+  "gomaxprocs": 2,
+  "jvm_active_processors": 2,
+  "jmeter": "5.6.3",
+  "java": "17",
+  "runs": {
+    "peak": {
+      "id": "6809f2bb78f6875b",
+      "sha256": {
+        "summary.json": "4350bfef9ea8ffbe44cb0eab64e6f1e62befd681e3a8f700bc42fcc455f729de",
+        "manifest.json": "250ba0effb6492173e5df4f34d4bb6e5baf3a5dd379fd6560967511e6c968695",
+        "metrics.jsonl": "d6b695e1b09a44a1f9caf8b499c4df7f616e1f7d047b49a399ae6d620c2011ed",
+        "stage-1/samples.jtl": "bb1c4fff37322c3c089940f3404ffde93ddf5fbe0e5a6ef487db24a376fe4ae1",
+        "stage-1/jmeter.log": "ad77e00cb65fb0aa2b4fa7130aa5abec47adb7d6ab1264c15ec12a6d85420d89",
+        "harness.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "endurance": {
+      "id": "be9eeb8587c41fc4",
+      "sha256": {
+        "summary.json": "a8532a224a07cbef1bbb31b8f862ee86ce38b727a3e69082e4c83a3dbc0bfa56",
+        "manifest.json": "2646babd4eeab92e382b7f3d3ec325896f53171133cbd6759ec396ac7ac761a1",
+        "metrics.jsonl": "13c9211c2d9eccee40588cce98444ed24a47296450db2104813b2a8707027c8f",
+        "stage-1/samples.jtl": "ad666424f6dea8bd7e68975e8f12de70464ef08838714a42698213c2b51849a3",
+        "stage-1/jmeter.log": "414cebf13fe330f06ff795a1c6b33f7329248eb7b7714b6da0ba94214141acd3",
+        "harness.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  }
+}

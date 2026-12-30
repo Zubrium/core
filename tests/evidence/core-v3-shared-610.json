@@ -1,0 +1,527 @@
+{
+  "base_commit": "8da64f4",
+  "host": "shared Apple M4, 10 logical CPUs, 16 GiB; external SSD, GOMAXPROCS=2, JVM active processors=2",
+  "runs": [
+    {
+      "label": "per-shard-1",
+      "run_id": "1d732e185acef24f",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 32,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-gjol3zqr/core-load-1d732e185acef24f",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64413",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "1d732e185acef24f",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-gjol3zqr",
+        "sqlite_shard_budget": null,
+        "sqlite_shards": 1,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "b4ef8b3435927ce4d509847b9edc33990bc4f39f2b8dced17decf9032d6c8477",
+      "metrics_sha256": "50e1b8070eef39457d7ae208e8a68765cec15ed7a781d8ab7546b883c8f857be",
+      "jtl_sha256": "36030611b6e5dc527ba992f2c2072250ceb94ec69cde7d05ee7ffbc331f4840f"
+    },
+    {
+      "label": "per-shard-2",
+      "run_id": "9732dc4e57a12777",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 32,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-3nis8v3a/core-load-9732dc4e57a12777",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64606",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "9732dc4e57a12777",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-3nis8v3a",
+        "sqlite_shard_budget": "per-shard",
+        "sqlite_shards": 2,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "43838b55d5b28247ac59a1a691d62eea6cf46cef720da0a0dcda5d95a1701946",
+      "metrics_sha256": "006a0d43a9cbdc4ec7b5698415ade63effb883f3e70e28f17329fe62459b2f5a",
+      "jtl_sha256": "404b6fd62d69812bbb36fb5cce8a379dece40887e5289b3a911467e2d353aff4"
+    },
+    {
+      "label": "per-shard-4",
+      "run_id": "36730bca9dcf287f",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 32,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-z2v25ofz/core-load-36730bca9dcf287f",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64803",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "36730bca9dcf287f",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-z2v25ofz",
+        "sqlite_shard_budget": "per-shard",
+        "sqlite_shards": 4,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "bd8372e292f7dce0e47739cc9e27bdd242384760e7eb3df6930e67ddb42b103a",
+      "metrics_sha256": "7c998d3d7371d245f1f5059c73d2a2d2eaf35b8f33fdf55044bf1ca336938487",
+      "jtl_sha256": "4e7ceb864a8cd0093b57277a0f36e6326b5f454118aee0c5422e8b68f06655ba"
+    },
+    {
+      "label": "per-shard-8",
+      "run_id": "da8773ffb687b31a",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 32,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-jj6nqlpa/core-load-da8773ffb687b31a",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64997",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "da8773ffb687b31a",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-jj6nqlpa",
+        "sqlite_shard_budget": "per-shard",
+        "sqlite_shards": 8,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "5de7018adca807bc045cbe77869f6a7817a9e8e57a66775146deaf02c2a39a8a",
+      "metrics_sha256": "8d9024daf807b4e63b4038c7ff462790e5bfb5da1f6bbc135fa8f1e7067ac3f2",
+      "jtl_sha256": "02feb6d2e4e7bc8b82e0463a0a1ae66ae671621a89c2faf116286e3d220f1744"
+    },
+    {
+      "label": "pinned-16-1",
+      "run_id": "a5499139030deb57",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-ngun3x15/core-load-a5499139030deb57",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:49287",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 16,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "a5499139030deb57",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-ngun3x15",
+        "sqlite_shard_budget": null,
+        "sqlite_shards": 1,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "94c90406388a6575eec0b9d48679999642da44d1c917729b577e43731a5ce6f6",
+      "metrics_sha256": "bbd37c69ca73c4c87b031dafb581f32fbb5363b447b4b743091f5f7fb95735a8",
+      "jtl_sha256": "01ed1e5de761759814b37200314ac2ab4944d620931ebfebace8f4a935bd43d8"
+    },
+    {
+      "label": "pinned-16-4",
+      "run_id": "5e2dc2a6bef3308c",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-okk27zap/core-load-5e2dc2a6bef3308c",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:49494",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 16,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "5e2dc2a6bef3308c",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-okk27zap",
+        "sqlite_shard_budget": "total",
+        "sqlite_shards": 4,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "73ec526f3e2688de4f1c7458ae4987764b302f810326271c0d2b2c876e54ded5",
+      "metrics_sha256": "12bd49437f4e5d62ea9a87b5759372d7cfb6265e5cac766f0cd132c581975ad9",
+      "jtl_sha256": "f1cc4b78018c8d728403085139eb266e7493ecc4d1516e137d640facc7a4e293"
+    },
+    {
+      "label": "pinned-8-1",
+      "run_id": "5c65c5487468c071",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-5mvxq4rw/core-load-5c65c5487468c071",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:65266",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 8,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "5c65c5487468c071",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-5mvxq4rw",
+        "sqlite_shard_budget": null,
+        "sqlite_shards": 1,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "122ead2b3465dfa0c455525c5c58f1b92d78127ac721b5d5c620573057f2d05c",
+      "metrics_sha256": "e2263bdffff6f571e4b6e2bad0b93563d0652f4c49fe471bc456e0858a6af132",
+      "jtl_sha256": "9efdc84d21668aa346d89af7ad0e53ddd5b7e8eab75929a6863edff32c831c69"
+    },
+    {
+      "label": "pinned-8-4",
+      "run_id": "72492bf2ee2ee512",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-d67qfog2/core-load-72492bf2ee2ee512",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:65482",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 8,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "72492bf2ee2ee512",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-d67qfog2",
+        "sqlite_shard_budget": "total",
+        "sqlite_shards": 4,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "f53ffc162016373a140f65b1547cba138e0d82982897fb1d2e8d323ffd2b65b6",
+      "metrics_sha256": "a4d4bf1351d251e7c930d6cb4f7f7eb145916f9032c970df620511cd773263fe",
+      "jtl_sha256": "163d05c511cb2a95a5bca35132f7ab64e2d95e19f92e02745c895058b6fc635a"
+    },
+    {
+      "label": "total-1",
+      "run_id": "19f5fe37089223f0",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-qxozbhrc/core-load-19f5fe37089223f0",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:63507",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "19f5fe37089223f0",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-qxozbhrc",
+        "sqlite_shard_budget": null,
+        "sqlite_shards": 1,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "986deecb86c0e23aedb53216c527a562a971b5ddc4170c4e9bb9be87dc930c45",
+      "metrics_sha256": "ee56f6faeebfb4daa01d25b4a940cfacdf41bf56f1f1cb317565e77736236c87",
+      "jtl_sha256": "64a3c212575b7ef1028b7f448af66382a8468c6f3840e5032ab9f7bd3a94d0a5"
+    },
+    {
+      "label": "total-2",
+      "run_id": "76158f346f9d8ebb",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-zx91vqx0/core-load-76158f346f9d8ebb",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:63783",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "76158f346f9d8ebb",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-zx91vqx0",
+        "sqlite_shard_budget": "total",
+        "sqlite_shards": 2,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "4e0a2160a3f2d7b0cad92a02514f219d532aef1b03b98d5953acdc7a2fcca620",
+      "metrics_sha256": "a1128eb4b489bf63b6060d359bc2cdcaccb3be0700eceec7f9e9d306cbab8509",
+      "jtl_sha256": "b3ee221f1b7c08ea4e7a2640e30c1651895fc592fbfed8c7f360219808784fde"
+    },
+    {
+      "label": "total-4",
+      "run_id": "8dd8176e5938332e",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-1zj1a278/core-load-8dd8176e5938332e",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64024",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "8dd8176e5938332e",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-1zj1a278",
+        "sqlite_shard_budget": "total",
+        "sqlite_shards": 4,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "049f212cfb9c3056f9f8c500a198839e296347c0e3d2e8800c597b157583cad0",
+      "metrics_sha256": "d94dac43c3b2003213f89eec8ea3d403521744aae91219de4ab7d15f6838407f",
+      "jtl_sha256": "92dc9f27dfe27c0d55ea638accb07b88609064eb8e925b8d97c9e447353b5745"
+    },
+    {
+      "label": "total-8",
+      "run_id": "70a7133994af78ad",
+      "manifest": {
+        "backend": "sqlite-fs",
+        "bucket": null,
+        "database": "SQLite in fixture",
+        "db_connections": 256,
+        "faults": false,
+        "fixture": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-2adv49s0/core-load-70a7133994af78ad",
+        "host": {
+          "logical_cpus": 10,
+          "platform": "macOS-27.2.1-arm64-arm-64bit",
+          "runner_arch": null,
+          "runner_os": null
+        },
+        "html": false,
+        "listener": "127.0.0.1:64222",
+        "min_free_mib": 4096,
+        "object_store": "fs",
+        "pace_ms": 100,
+        "pinned_connections": 2,
+        "profile": "calibration",
+        "resource_slots": 24,
+        "run_id": "70a7133994af78ad",
+        "scratch": "/Volumes/Data/core-v3-load.eV22TVak/tmp/zubrium-core-load-2adv49s0",
+        "sqlite_shard_budget": "total",
+        "sqlite_shards": 8,
+        "stages": [
+          {
+            "ramp_seconds": 10,
+            "rps": 610,
+            "seconds": 60,
+            "users": 153
+          }
+        ],
+        "storage_timing": false,
+        "workload": "balanced"
+      },
+      "summary_sha256": "2da742c2833cd70b022bed82d57561cc0ccb89cc5f789b7e0664e50256e44528",
+      "metrics_sha256": "4793c3813ac420e2c012ed1f6dc149ea1fbe3c55ab3307eaad930412729b0460",
+      "jtl_sha256": "84be10f35c8b3e20bc35533dde2de149173d0af27ce4a21e5568b71420cec50c"
+    }
+  ],
+  "test_source_sha256": {
+    "tests/load/fixture/fixture.go": "b096a96f577781fe4b6f58515b88cd95e11835a8f67e4d73f756197733c0ff45",
+    "tests/load/run.py": "ba0d1bd384464423a15030299c51cc8e368c501a7a05d42ca9e070763d169d40",
+    "tests/load/datasets/workloads.json": "598436bcfd2e3a5f873cc83bb6c5ef53d2d4da1d4919aecb10515a2bad053a05"
+  }
+}

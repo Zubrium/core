@@ -65,7 +65,7 @@ def overlay(source, destination):
 func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {
  start := time.Now()
  release, err := d.acquireWriterMeasured(ctx)
- telemetry.GateWait(start)
+ telemetry.WriterAcquire(start)
  return release, err
 }
 """

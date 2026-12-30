@@ -28,6 +28,14 @@ IMAGES = {"postgres": "postgres:16-alpine", "mariadb": "mariadb:11.4",
           "minio": "RELEASE.2025-09-07T16-13-09Z"}
 
 
+def comparison_violations(measurements, target):
+    return [name for name, failed in (
+        ("errors", measurements["errors"] != 0),
+        ("missed", measurements["missed"] != 0),
+        ("throughput", measurements["rps"] < target * .95),
+    ) if failed]
+
+
 def command(args, *, env=None, data=None, check=True):
     result = subprocess.run(args, input=data, text=True, capture_output=True, env=env, cwd=ROOT, check=False)
     if check and result.returncode:
@@ -54,15 +62,30 @@ def main():
     parser.add_argument("--target-rps", type=int)
     parser.add_argument("--resource-slots", type=int, default=3)
     parser.add_argument("--db-connections", type=int, default=12)
+    parser.add_argument("--pinned-connections", type=int, default=2)
+    parser.add_argument("--sqlite-shards", type=int, choices=(1, 2, 4, 8, 16, 32), default=1)
+    parser.add_argument("--sqlite-shard-budget", choices=("total", "per-shard"))
     parser.add_argument("--minio-binary", type=Path)
     parser.add_argument("--compare-binary", type=Path)
     parser.add_argument("--compare-v2", action="store_true")
     parser.add_argument("--compare-init", type=Path)
     parser.add_argument("--compare-rps", type=int)
     parser.add_argument("--compare-seconds", type=int)
+    parser.add_argument("--compare-observe", action="store_true", help="Retain a failed comparison gate for diagnosis")
     args = parser.parse_args()
-    if not (3 <= args.resource_slots and args.resource_slots + 3 <= args.db_connections <= 256):
-        parser.error("database connections must cover resource slots, two pinned connections and one listener (max 256)")
+    if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
+            args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
+        parser.error("database connections must cover resource slots, pinned connections and one listener (max 256)")
+    if args.sqlite_shards > 1:
+        if not args.backend.startswith("sqlite-") or args.sqlite_shard_budget is None or args.compare_v2:
+            parser.error("multiple SQLite shards require a SQLite backend, explicit budget and a v3 candidate")
+        per_shard = args.db_connections if args.sqlite_shard_budget == "per-shard" else args.db_connections // args.sqlite_shards
+        if per_shard < args.resource_slots + args.pinned_connections:
+            parser.error("each SQLite shard pool must cover resource slots and pinned connections")
+    elif args.sqlite_shard_budget is not None:
+        parser.error("--sqlite-shard-budget requires more than one shard")
+    if args.compare_v2 and args.pinned_connections != 2:
+        parser.error("v2 has no configurable pinned lane")
     if args.storage_timing and args.profile == "compare":
         parser.error("timing is not supported on baseline comparison")
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
@@ -71,7 +94,7 @@ def main():
         if not (args.compare_binary and args.compare_binary.is_file() and args.compare_init and args.compare_init.is_file()
                 and args.compare_rps and 1 <= args.compare_rps <= 10000 and args.compare_seconds and 1 <= args.compare_seconds <= 3600):
             parser.error("compare requires explicit binaries, RPS and duration")
-    elif any((args.compare_v2, args.compare_binary, args.compare_init, args.compare_rps, args.compare_seconds)):
+    elif any((args.compare_v2, args.compare_binary, args.compare_init, args.compare_rps, args.compare_seconds, args.compare_observe)):
         parser.error("comparison options require compare profile")
     run = secrets.token_hex(8)
     dbtype, storage = args.backend.split("-", 1)
@@ -90,7 +113,9 @@ def main():
                 "bucket": f"zubrium-core-load-{run}" if storage == "minio" else None,
                 "volumes": [], "storage": "container tmpfs and private fixture temporary directory",
                 "report": str(report), "target_rps": args.target_rps,
-                "resource_slots": args.resource_slots, "db_connections": args.db_connections}
+                "resource_slots": args.resource_slots, "db_connections": args.db_connections,
+                "pinned_connections": args.pinned_connections,
+                "sqlite_shards": args.sqlite_shards, "sqlite_shard_budget": args.sqlite_shard_budget}
     (report / "preflight.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest), flush=True)
     # Refuse to take over any listener, container or network.
@@ -109,7 +134,13 @@ def main():
     REDACTIONS.update((password, runtime_password))
     env = {**os.environ, "CORE_LOAD_RUN_ID": run, "CORE_LOAD_CONFIRM": run,
            "CORE_LOAD_RESOURCE_SLOTS": str(args.resource_slots),
+           "CORE_LOAD_PINNED_CONNECTIONS": str(args.pinned_connections),
            "CORE_LOAD_DB_CONNECTIONS": str(args.db_connections)}
+    env.pop("CORE_LOAD_SQLITE_SHARDS", None)
+    env.pop("CORE_LOAD_SQLITE_SHARD_BUDGET", None)
+    if args.sqlite_shards > 1:
+        env["CORE_LOAD_SQLITE_SHARDS"] = str(args.sqlite_shards)
+        env["CORE_LOAD_SQLITE_SHARD_BUDGET"] = args.sqlite_shard_budget
     try:
         if names:
             net_id = docker("network", "create", "--label", "zubrium.qa.run=" + run, network).stdout.strip()
@@ -204,19 +235,25 @@ def main():
             workspace.rmdir()  # The fixture must remove its own run directory.
             if dbtype in ("sqlite", "postgres") and measurements["sql"]["sql_reads"] < 1:
                 raise RuntimeError("SQL instrumentation produced no reads")
-            if measurements["errors"] or measurements["missed"] or measurements["rps"] < args.compare_rps * .95:
+            violations = comparison_violations(measurements, args.compare_rps)
+            (report / "comparison-gate.json").write_text(json.dumps(
+                {"passed": not violations, "violations": violations, "observation_only": args.compare_observe}, indent=2) + "\n")
+            if violations and not args.compare_observe:
                 raise RuntimeError("comparison failed to sustain the requested rate")
             return
         cmd = [sys.executable, str(ROOT / "tests/load/run.py"), "--profile", "smoke" if args.profile == "recovery" else args.profile, "--backend", args.backend,
                "--atlas", args.atlas, "--jmeter", args.jmeter, "--no-html", "--report-root", str(report / "results"),
                "--max-requests", "20000000", "--workload", args.workload,
                "--resource-slots", str(args.resource_slots), "--db-connections", str(args.db_connections)]
+        cmd += ["--pinned-connections", str(args.pinned_connections)]
         if args.storage_timing:
             cmd.append("--storage-timing")
         if args.profile == "recovery":
             cmd.append("--faults")
         if args.target_rps:
             cmd += ["--target-rps", str(args.target_rps)]
+        if args.sqlite_shards > 1:
+            cmd += ["--sqlite-shards", str(args.sqlite_shards), "--sqlite-shard-budget", args.sqlite_shard_budget]
         subprocess.run(cmd, cwd=ROOT, env=env, check=True)
     finally:
         cleaned = []

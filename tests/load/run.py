@@ -169,6 +169,9 @@ def main():
     parser.add_argument("--max-requests", type=int, default=1_000_000)
     parser.add_argument("--resource-slots", type=int, default=3, help="Core resource-manager slots in the test fixture")
     parser.add_argument("--db-connections", type=int, default=12, help="Server database pool size in the test fixture")
+    parser.add_argument("--pinned-connections", type=int, default=2, help="Pinned connection budget in the test fixture")
+    parser.add_argument("--sqlite-shards", type=int, choices=(1, 2, 4, 8, 16, 32), default=1)
+    parser.add_argument("--sqlite-shard-budget", choices=("total", "per-shard"))
     parser.add_argument("--max-inflight", type=int, default=1024)
     parser.add_argument("--request-timeout", type=int, default=30)
     parser.add_argument("--pace-ms", type=int, default=100, help="Think time between requests per virtual user")
@@ -176,8 +179,17 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
     parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
     args = parser.parse_args()
-    if not (3 <= args.resource_slots and args.resource_slots + 3 <= args.db_connections <= 256):
-        parser.error("database connections must cover resource slots, two pinned connections and one listener (max 256)")
+    if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
+            args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
+        parser.error("database connections must cover resource slots, pinned connections and one listener (max 256)")
+    if args.sqlite_shards > 1:
+        if not args.backend.startswith("sqlite-") or args.sqlite_shard_budget is None:
+            parser.error("multiple SQLite shards require a SQLite backend and explicit shard budget")
+        per_shard = args.db_connections if args.sqlite_shard_budget == "per-shard" else args.db_connections // args.sqlite_shards
+        if per_shard < args.resource_slots + args.pinned_connections:
+            parser.error("each SQLite shard pool must cover resource slots and pinned connections")
+    elif args.sqlite_shard_budget is not None:
+        parser.error("--sqlite-shard-budget requires more than one shard")
     if args.profile in ("release-peak", "release-endurance"):
         if args.target_rps is None or args.target_rps < 1:
             parser.error("release profiles require a positive --target-rps")
@@ -257,7 +269,13 @@ def main():
     report.mkdir(parents=True, mode=0o700, exist_ok=False)
     env = {**os.environ, "CORE_LOAD_CONFIRM": run_id,
            "CORE_LOAD_RESOURCE_SLOTS": str(args.resource_slots),
+           "CORE_LOAD_PINNED_CONNECTIONS": str(args.pinned_connections),
            "CORE_LOAD_DB_CONNECTIONS": str(args.db_connections)}
+    env.pop("CORE_LOAD_SQLITE_SHARDS", None)
+    env.pop("CORE_LOAD_SQLITE_SHARD_BUDGET", None)
+    if args.sqlite_shards > 1:
+        env["CORE_LOAD_SQLITE_SHARDS"] = str(args.sqlite_shards)
+        env["CORE_LOAD_SQLITE_SHARD_BUDGET"] = args.sqlite_shard_budget
 
     with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch:
         scratch = Path(scratch)
@@ -268,7 +286,9 @@ def main():
                     "bucket": "zubrium-core-load-" + run_id if args.backend.endswith(("-s3", "-minio")) else None,
                     "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
                     "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults,
-                    "resource_slots": args.resource_slots, "db_connections": args.db_connections}
+                    "resource_slots": args.resource_slots, "db_connections": args.db_connections,
+                    "pinned_connections": args.pinned_connections,
+                    "sqlite_shards": args.sqlite_shards, "sqlite_shard_budget": args.sqlite_shard_budget}
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
                             "runner_os": os.environ.get("RUNNER_OS"),
                             "runner_arch": os.environ.get("RUNNER_ARCH")}

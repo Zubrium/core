@@ -151,8 +151,8 @@ source tree. Use an empty disposable workspace with sufficient build space.
 The report counts attempted SQL by leading keyword. SQLite transaction
 starts are counted as `sql_other`, while driver commit and rollback calls
 are not counted. PostgreSQL counts traced queries, including transaction
-commands sent through the tracer. SQLite reports contended local writer-gate
-acquisitions and their elapsed wait time. PostgreSQL samples server lock waits
+commands sent through the tracer. SQLite reports all local writer acquisitions
+and their elapsed time, including uncontended acquisitions. PostgreSQL samples server lock waits
 every 10 ms from a separate connection. Short waits can be missed, and sampled
 backend counts are not exact wait durations. SQL instrumentation and sampling
 add overhead to both versions. Compare throughput, latency, CPU and peak RSS
@@ -182,7 +182,7 @@ rate and deterministic mixed operation sequence. A median regression above 5%
 in throughput, p95 or p99 triggers three new pairs. A repeated regression fails
 the job. Reports contain SQL, lock, CPU and RSS observations. PostgreSQL lock
 samples can miss short waits; MariaDB counters cover its dedicated server.
-SQLite writer wait metrics measure contended local acquisitions. The Go
+SQLite writer acquisition metrics include uncontended acquisitions. The Go
 comparison measures direct capabilities and includes scheduling delay, while
 JMeter measures HTTP. Results from these two harnesses are not interchangeable.
 The workflow does not promote releases automatically.
@@ -212,3 +212,55 @@ operations can be isolated with `run.py --operation NAME`. Use
 `--operation hot-counter` for the single-key counter workload. Atomic-counter
 uses 64 keys. The JMeter sampler randomly selects from the weighted list, so
 observed shares vary. Reports include the selected workload.
+
+## SQLite shard scaling
+
+The opt-in direct-routing experiment compares 1, 2, 4, 8, 16 and 32
+SQLite files with 16 workers. Select a fixed total of 32 pool connections
+with `CORE_QA_SCALE_BUDGET=total` or four connections per shard with
+`CORE_QA_SCALE_BUDGET=per-shard`. Each configuration runs three
+10-second rounds of approximately 80% reads
+and 20% CAS writes. It reports throughput, bounded latency histograms and
+process CPU, then verifies every final revision. The catalog is a separate
+file. This measures the routing and SQL layers without HTTP or the public
+runtime resource manager.
+
+Set `TMPDIR` to a new private disposable directory on the desired filesystem.
+Run without the race detector for performance measurements.
+
+```sh
+CORE_QA_SCALE_RUN_ID="$(python3 -c 'import secrets; print(secrets.token_hex(16))')" \
+  CORE_QA_SCALE_BUDGET=total GOMAXPROCS=2 \
+  python3 tests/run.py e2e --package ./infrastructure/db/repositories \
+  --run '^TestSQLiteShardScale$' --verbose
+```
+
+## Sharded runtime and diagnostics
+
+The HTTP harness can place the load engine's records and counters across
+SQLite files. The system database still owns identity, files and Coordinator
+state. The files are not independent physical disks. Report actual device
+identities separately before making physical scaling claims.
+
+```sh
+python3 tests/load/run.py --profile calibration --calibration-rates 300,450,600 \
+  --backend sqlite-fs --sqlite-shards 4 --sqlite-shard-budget total \
+  --resource-slots 24 --db-connections 128 --jmeter "$JMETER" --no-html
+```
+
+With `total`, the connection budget is divided across files. With
+`per-shard`, each file receives the stated connection budget. Every pool
+must cover the resource slots and pinned connections. Both modes share the
+same Core process and CPU budget. `--pinned-connections` explicitly sets the
+pinned lane budget. A comparison with `profile-real.py --compare-observe`
+retains diagnostic output even when its comparison gate fails. The gate
+result remains recorded as failed.
+
+`profile-real.py --candidate-only --windows --contention-profiles` collects
+CPU, mutex and block profiles plus one-second runtime, admission and SQL
+counter snapshots. Use explicit shard and resource flags as above. Profiling
+adds overhead and is separate from release measurements. SQL call duration
+covers driver execution until return, excluding pool acquisition and row
+consumption. SQLite commit, writer acquisition and database/sql pool waits
+are recorded separately. PostgreSQL pool wait is unavailable in this harness.
+Missing OS or pool measurements cannot establish a physical bottleneck.

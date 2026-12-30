@@ -6,16 +6,27 @@
 MultiDisk/MultiNode placement, trusted physical balancing measurements and
 dedicated capacity remain unverified. MultiZone is deferred.
 
-[Local balanced SQLite/FS load](../tests/evidence/core-v3-local-load.md)
-passed 15 minutes at 50 RPS and two hours at 40 RPS on a shared host.
-This does not establish a maximum or dedicated-host capacity.
+[Confirmed local Balanced load](../tests/evidence/core-v3-confirmed-load.md)
+passed 325 RPS for 15 minutes and 260 RPS for two hours on a shared
+SQLite/FS host. [The 610 RPS exploration](../tests/evidence/core-v3-shared-610.md)
+failed all 12 configurations. These runs do not establish dedicated
+physical capacity. The proposed 600/480 RPS targets remain unverified.
 
-Recent local checks include [two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md),
-[SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md) and
-[PostgreSQL startup rollback](../tests/evidence/core-v3-postgres-startup-rollback.md).
-The controlled recovery test verified 240 acknowledged writes. These tests do
-not establish production fencing or independent nodes. See the open gates
-below for the remaining scope.
+[Controlled cross-node PostgreSQL recovery](../tests/evidence/core-v3-postgres-cross-node.md)
+verified 240 acknowledged writes and 6.357375 s to the first write after
+fencing. This is a test-controller fence, not production placement proof.
+[Controlled cross-node MariaDB recovery](../tests/evidence/core-v3-mariadb-cross-node.md)
+verified the replayed row and rejected a stale transaction in 7.459027 s.
+Its asynchronous replication does not establish synchronous durability.
+[The paired local comparison](../tests/evidence/core-v3-paired-comparison-local.md)
+failed the p99 regression gate in both rounds. [SQLite shard budget
+experiments](../tests/evidence/core-v3-shard-budget.md) used one physical
+device and cannot establish physical scaling.
+
+Recent local checks also include [two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md),
+[SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md),
+[PostgreSQL startup rollback](../tests/evidence/core-v3-postgres-startup-rollback.md)
+and [MariaDB startup rollback](../tests/evidence/core-v3-mariadb-startup-rollback.md).
 
 ## Earlier quota checks
 
@@ -192,9 +203,10 @@ release load evidence are recorded in the linked quota acceptance report.
 - **Physical resilience.** No fully accepted MultiDisk/MultiNode deployment or
   trusted infrastructure authority was available for acceptance. Physical
   MultiZone acceptance is explicitly deferred. The signed
-  verifier tests use a test signer. The PostgreSQL fenced failover uses a
-  controlled local fence and does not prove production placement or MariaDB
-  failover. A [two-filesystem smoke](../tests/evidence/core-v3-two-filesystems-smoke.md)
+  verifier tests use a test signer. The PostgreSQL cross-node failover uses a
+  controlled fence and does not prove production placement.
+  [MariaDB cross-node recovery](../tests/evidence/core-v3-mariadb-cross-node.md)
+  covers controlled promotion after catch-up, without synchronous durability. A [two-filesystem smoke](../tests/evidence/core-v3-two-filesystems-smoke.md)
   verified object failover and repair on an external SSD without a disk outage.
   A [cross-node smoke](../tests/evidence/core-v3-cross-node-smoke.md) also
   verified FS/MinIO object recovery over SSH. See
@@ -218,7 +230,8 @@ release load evidence are recorded in the linked quota acceptance report.
   rates and do not establish maximum capacity or independent failure zones.
   [Local calibration](../tests/evidence/core-v3-calibration.md) brackets all four
   workloads on SQLite/FS on a shared host.
-  The reproducible dedicated-host tests remain open.
+  The reproducible dedicated-host tests remain open. The local paired
+  p99 comparison failed twice, and the 600/480 RPS targets remain open.
 - **CDN.** Stage 7 is gated on an independently accepted immutable Core RC.
   CDN `dev_v2` has not been migrated or accepted against this candidate.
   Admin, product E2E and stable release remain open.

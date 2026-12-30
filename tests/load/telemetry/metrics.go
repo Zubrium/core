@@ -19,7 +19,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var reads, writes, other, gateWaits, gateNanos atomic.Int64
+var reads, writes, other, writerAcquisitions, writerAcquireNanos atomic.Int64
+var sqlCalls, sqlNanos, commits, commitNanos atomic.Int64
+var measureSQL = os.Getenv("CORE_SQL_TIMINGS") == "1"
+var poolMu sync.Mutex
+var sqlitePools = make(map[*sql.DB]sql.DBStats)
 var traceStacks = os.Getenv("CORE_SQL_TRACE_STACKS") == "1"
 var stackMu sync.Mutex
 var stacks = make(map[string]int64)
@@ -73,20 +77,58 @@ func Statement(query string) {
 	}
 }
 
-func GateWait(start time.Time) { gateWaits.Add(1); gateNanos.Add(time.Since(start).Nanoseconds()) }
+// WriterAcquire includes both immediate and queued acquisitions.
+func WriterAcquire(start time.Time) {
+	writerAcquisitions.Add(1)
+	writerAcquireNanos.Add(time.Since(start).Nanoseconds())
+}
+func startSQL() time.Time {
+	if !measureSQL {
+		return time.Time{}
+	}
+	return time.Now()
+}
+func finishSQL(start time.Time) {
+	if !start.IsZero() {
+		sqlCalls.Add(1)
+		sqlNanos.Add(time.Since(start).Nanoseconds())
+	}
+}
 func Reset() {
 	reads.Store(0)
 	writes.Store(0)
 	other.Store(0)
-	gateWaits.Store(0)
-	gateNanos.Store(0)
+	writerAcquisitions.Store(0)
+	writerAcquireNanos.Store(0)
+	sqlCalls.Store(0)
+	sqlNanos.Store(0)
+	commits.Store(0)
+	commitNanos.Store(0)
 	stackMu.Lock()
 	clear(stacks)
 	stackMu.Unlock()
+	poolMu.Lock()
+	for pool := range sqlitePools {
+		sqlitePools[pool] = pool.Stats()
+	}
+	poolMu.Unlock()
 }
 func Snapshot() map[string]int64 {
 	result := map[string]int64{"sql_reads": reads.Load(), "sql_writes": writes.Load(), "sql_other": other.Load(),
-		"sqlite_contended_writer_acquisitions": gateWaits.Load(), "sqlite_contended_writer_wait_ns": gateNanos.Load()}
+		"sqlite_writer_acquisitions": writerAcquisitions.Load(), "sqlite_writer_acquire_ns": writerAcquireNanos.Load()}
+	if measureSQL {
+		result["sql_calls"], result["sql_call_ns"] = sqlCalls.Load(), sqlNanos.Load()
+		result["sqlite_commits"], result["sqlite_commit_ns"] = commits.Load(), commitNanos.Load()
+		poolMu.Lock()
+		var waits, waitNanos int64
+		for pool, baseline := range sqlitePools {
+			now := pool.Stats()
+			waits += now.WaitCount - baseline.WaitCount
+			waitNanos += int64(now.WaitDuration - baseline.WaitDuration)
+		}
+		poolMu.Unlock()
+		result["sqlite_pool_waits"], result["sqlite_pool_wait_ns"] = waits, waitNanos
+	}
 	stackMu.Lock()
 	for stack, count := range stacks {
 		result["stack:"+stack] = count
@@ -96,15 +138,25 @@ func Snapshot() map[string]int64 {
 }
 
 type PGTracer struct{}
+type sqlStartKey struct{}
 
 func (PGTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	Statement(data.SQL)
 	if traceStacks {
 		recordStack()
 	}
+	if measureSQL {
+		return context.WithValue(ctx, sqlStartKey{}, startSQL())
+	}
 	return ctx
 }
-func (PGTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+func (PGTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if measureSQL {
+		if start, ok := ctx.Value(sqlStartKey{}).(time.Time); ok {
+			finishSQL(start)
+		}
+	}
+}
 
 // OpenSQLite counts SQL statements and transaction starts from the SQLite
 // driver. Commit and rollback calls are not counted.
@@ -118,7 +170,13 @@ func OpenSQLite(dsn string) (*sql.DB, error) {
 	registerSQLite.Do(func() {
 		sql.Register("core-load-instrumented-sqlite", countedDriver{originalDriver})
 	})
-	return sql.Open("core-load-instrumented-sqlite", dsn)
+	pool, err := sql.Open("core-load-instrumented-sqlite", dsn)
+	if err == nil && measureSQL {
+		poolMu.Lock()
+		sqlitePools[pool] = pool.Stats()
+		poolMu.Unlock()
+	}
+	return pool, err
 }
 
 var registerSQLite sync.Once
@@ -137,10 +195,12 @@ type countedConn struct{ driver.Conn }
 
 func (c *countedConn) ExecContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
 	Statement(q)
+	defer finishSQL(startSQL())
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, args)
 }
 func (c *countedConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	Statement(q)
+	defer finishSQL(startSQL())
 	return c.Conn.(driver.QueryerContext).QueryContext(ctx, q, args)
 }
 func (c *countedConn) PrepareContext(ctx context.Context, q string) (driver.Stmt, error) {
@@ -157,10 +217,31 @@ func (c *countedConn) Prepare(q string) (driver.Stmt, error) {
 	}
 	return &countedStmt{Stmt: s, query: q}, nil
 }
-func (c *countedConn) Begin() (driver.Tx, error) { other.Add(1); return c.Conn.Begin() }
+func (c *countedConn) Begin() (driver.Tx, error) {
+	other.Add(1)
+	tx, err := c.Conn.Begin()
+	if err != nil || !measureSQL {
+		return tx, err
+	}
+	return &countedTx{tx}, nil
+}
 func (c *countedConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	other.Add(1)
-	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	tx, err := c.Conn.(driver.ConnBeginTx).BeginTx(ctx, opts)
+	if err != nil || !measureSQL {
+		return tx, err
+	}
+	return &countedTx{tx}, nil
+}
+
+type countedTx struct{ driver.Tx }
+
+func (tx *countedTx) Commit() error {
+	start := time.Now()
+	err := tx.Tx.Commit()
+	commits.Add(1)
+	commitNanos.Add(time.Since(start).Nanoseconds())
+	return err
 }
 func (c *countedConn) Ping(ctx context.Context) error { return c.Conn.(driver.Pinger).Ping(ctx) }
 func (c *countedConn) ResetSession(ctx context.Context) error {
@@ -175,17 +256,21 @@ type countedStmt struct {
 
 func (s *countedStmt) Exec(args []driver.Value) (driver.Result, error) {
 	Statement(s.query)
+	defer finishSQL(startSQL())
 	return s.Stmt.Exec(args)
 }
 func (s *countedStmt) Query(args []driver.Value) (driver.Rows, error) {
 	Statement(s.query)
+	defer finishSQL(startSQL())
 	return s.Stmt.Query(args)
 }
 func (s *countedStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
 	Statement(s.query)
+	defer finishSQL(startSQL())
 	return s.Stmt.(driver.StmtExecContext).ExecContext(ctx, args)
 }
 func (s *countedStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
 	Statement(s.query)
+	defer finishSQL(startSQL())
 	return s.Stmt.(driver.StmtQueryContext).QueryContext(ctx, args)
 }

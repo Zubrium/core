@@ -94,6 +94,7 @@ type Fixture struct {
 	observer                                *sql.DB
 	credential, fileID, deniedCredential    string
 	store                                   *core.ModuleDataStore
+	placement                               core.Placement
 	workflow                                *core.WorkflowClient
 	root, sqlitePath                        string
 	mock                                    *s3mock.Server
@@ -134,18 +135,18 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	f.sqlitePath = filepath.Join(root, "database", "core.db")
 	// Standalone Go benchmarks use the same explicit baseline as run.py.
-	slots, connections := 3, 12
-	for name, dest := range map[string]*int{"CORE_LOAD_RESOURCE_SLOTS": &slots, "CORE_LOAD_DB_CONNECTIONS": &connections} {
+	slots, connections, pinned := 3, 12, 2
+	for name, dest := range map[string]*int{"CORE_LOAD_RESOURCE_SLOTS": &slots, "CORE_LOAD_DB_CONNECTIONS": &connections, "CORE_LOAD_PINNED_CONNECTIONS": &pinned} {
 		if raw := os.Getenv(name); raw != "" {
 			n, e := strconv.Atoi(raw)
-			if e != nil || n < 2 || n > 512 {
+			if e != nil || n < 1 || n > 512 {
 				return fail(errors.New("invalid load fixture resource limits"))
 			}
 			*dest = n
 		}
 	}
-	// Two pinned connections and one dedicated PostgreSQL listener fit in the pool.
-	if slots < 3 || connections > 256 || slots > connections-3 {
+	// Pinned connections and one dedicated PostgreSQL listener fit in the pool.
+	if slots < 3 || pinned < 1 || pinned > slots || connections > 256 || slots+pinned+1 > connections {
 		return fail(errors.New("invalid load fixture resource limits"))
 	}
 
@@ -153,7 +154,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		ExecutionProfile:      core.Full,
 		ResilienceProfile:     core.Standalone,
 		FileReadPolicies:      map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileRebuildable: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileEphemeral: {Mode: core.DrainActive, MaxLifetime: time.Minute}},
-		Resources:             core.ResourceConfig{Total: slots, PinnedConnections: 2, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
+		Resources:             core.ResourceConfig{Total: slots, PinnedConnections: pinned, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
 		CacheObserver:         f.metrics,
@@ -243,6 +244,59 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		cfg.Database = core.DatabaseConfig{PrimaryMode: core.StablePrimary, Type: core.DatabaseTypePostgres, URL: dsn, MaxConnections: int32(connections),
 			MinConnections: 1, ConnectTimeout: 5 * time.Second, MaxLifetime: time.Hour, MaxIdleTime: time.Minute, HealthInterval: time.Second}
 		cfg.MigrationDatabaseURL, cfg.AtlasBinary, cfg.MigrationLockTimeout = migration, opts.Atlas, 30*time.Second
+	}
+	f.placement = core.Placement{Strategy: "single", Partitions: 1}
+	shards := 1
+	if raw := os.Getenv("CORE_LOAD_SQLITE_SHARDS"); raw != "" {
+		var err error
+		shards, err = strconv.Atoi(raw)
+		if err != nil || (shards != 1 && shards != 2 && shards != 4 && shards != 8 && shards != 16 && shards != 32) ||
+			!strings.HasPrefix(opts.Backend, "sqlite-") {
+			return fail(errors.New("invalid SQLite shard count"))
+		}
+	}
+	if shards > 1 {
+		budget := os.Getenv("CORE_LOAD_SQLITE_SHARD_BUDGET")
+		if budget != "total" && budget != "per-shard" {
+			return fail(errors.New("explicit SQLite shard budget required"))
+		}
+		poolSize := func(i int) int {
+			if budget == "per-shard" {
+				return connections
+			}
+			n := connections / shards
+			if i < connections%shards {
+				n++
+			}
+			return n
+		}
+		if poolSize(shards-1) < slots+pinned {
+			return fail(errors.New("each SQLite shard pool must cover resource slots and pinned connections"))
+		}
+		groups := core.ShardingAccess{Monitoring: "load_monitor", Shards: "load_shards", Balancing: "load_balance",
+			Resources: "load_resources", Coordinator: "load_coordinator", Audit: "load_audit"}
+		for _, group := range []string{groups.Monitoring, groups.Shards, groups.Balancing, groups.Resources, groups.Coordinator, groups.Audit} {
+			cfg.AccessGroups[group] = core.AccessLevelWrite
+		}
+		cfg.Database.MaxConnections = int32(poolSize(0))
+		f.placement = core.Placement{Strategy: "hash", Partitions: 64}
+		owners := make([]string, f.placement.Partitions)
+		for i := range owners {
+			owners[i] = fmt.Sprintf("load-%02d", i%shards)
+		}
+		cfg.Sharding = &core.ShardingConfig{Access: groups, SystemID: "load-00", MaxJournalChangeBytes: 16 << 20,
+			MigrationWorker: core.MigrationWorkerConfig{Concurrency: 1, PageRows: 10, PageBytes: 32 << 20,
+				StepsPerTask: 1, LeaseDuration: 6 * time.Second, TaskTimeout: 3 * time.Second, PollInterval: time.Second},
+			Assignments: []core.PartitionAssignment{
+				{ModuleID: "load.engine", Namespace: "records", Policy: f.placement, InitialOwners: owners, Initialize: true},
+				{ModuleID: "load.engine", Namespace: "counters", Policy: f.placement, InitialOwners: owners, Initialize: true},
+			}}
+		for i := 1; i < shards; i++ {
+			database := cfg.Database
+			database.SQLitePath = filepath.Join(root, "database", fmt.Sprintf("shard-%02d.db", i))
+			database.MaxConnections = int32(poolSize(i))
+			cfg.Sharding.Shards = append(cfg.Sharding.Shards, core.ShardConfig{ID: fmt.Sprintf("load-%02d", i), Database: database})
+		}
 	}
 	switch {
 	case strings.HasSuffix(opts.Backend, "-fs"):
@@ -374,8 +428,8 @@ func (f *Fixture) start(ctx context.Context, seed bool) error {
 		}
 	}
 	f.store, err = rt.Data().RegisterDataModule(core.ModuleDataDescriptor{ModuleID: "load.engine",
-		Namespaces: []core.ModuleDataNamespace{{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}},
-			{Placement: core.Placement{Strategy: "single", Partitions: 1}, Mode: core.ModuleDataPersistent, Name: "counters",
+		Namespaces: []core.ModuleDataNamespace{{Placement: f.placement, Mode: core.ModuleDataPersistent, Name: "records", ScopeTypes: []string{"global"}},
+			{Placement: f.placement, Mode: core.ModuleDataPersistent, Name: "counters",
 				ScopeTypes: []string{"global"}, Counter: &core.ModuleDataCounterConfig{Mode: core.ModuleDataCounterStrict, MaxAttempts: 100}}}})
 	if err != nil {
 		return err

@@ -108,6 +108,7 @@ func main() {
 		}()
 	}
 	telemetry.Reset()
+	stopWindows := startDiagnosticWindows(f)
 	var before, after syscall.Rusage
 	syscall.Getrusage(syscall.RUSAGE_SELF, &before)
 	timings := os.Getenv("CORE_COMPARE_TIMINGS") == "1"
@@ -199,6 +200,7 @@ func main() {
 	close(jobs)
 	wg.Wait()
 	elapsed := time.Since(start).Seconds()
+	stopWindows()
 
 	if stop != nil {
 		close(stop)
@@ -274,6 +276,59 @@ func main() {
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 		panic(fmt.Errorf("encode report: %w", err))
+	}
+}
+
+// Optional diagnostics use a separate time series and never change the normal
+// comparison output. Only bounded counters are exported, never error text or SQL.
+func startDiagnosticWindows(f *fixture.Fixture) func() {
+	path := os.Getenv("CORE_DIAGNOSTIC_WINDOWS")
+	if path == "" {
+		return func() {}
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		panic(err)
+	}
+	stop, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		encoder := json.NewEncoder(file)
+		for {
+			snapshot := f.Snapshot()
+			window := make(map[string]any)
+			for _, key := range []string{"time", "heap_bytes", "sys_bytes", "goroutines", "gc_cycles",
+				"gc_pause_ns", "process_cpu_seconds", "mutex_wait_seconds", "admission",
+				"workflow_submitted", "workflow_completed", "workflow_running", "workflow_queue",
+				"workflow_ready_age_ms", "runtime_errors", "coordinator_fatal"} {
+				if value, ok := snapshot[key]; ok {
+					window[key] = value
+				}
+			}
+			window["sql"] = telemetry.Snapshot()
+			if err := encoder.Encode(window); err != nil {
+				done <- err
+				return
+			}
+			select {
+			case <-stop:
+				done <- nil
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		err := <-done
+		closeErr := file.Close()
+		if err != nil {
+			panic(err)
+		}
+		if closeErr != nil {
+			panic(closeErr)
+		}
 	}
 }
 
