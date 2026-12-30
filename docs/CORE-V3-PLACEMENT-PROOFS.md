@@ -21,6 +21,11 @@ Read-only transactions remain available without a current proof. A failed
 verification prevents new writes. Multi-profile built-in file replication
 requires at least two acknowledgements.
 
+The SQL guard recognizes only Core's restricted read syntax and known
+read-only functions. Multiple statements, comments, unknown or quoted
+function calls, locking reads and non-ASCII SQL require a write proof.
+Values belong in parameters. This classifier is not a general SQL parser.
+
 No provider-specific verifier ships with Core yet. Multi-profile production
 acceptance requires a trusted adapter and real independent resources. A
 synthetic verifier only tests the validation logic and cannot establish

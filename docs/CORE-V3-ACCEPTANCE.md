@@ -50,6 +50,8 @@ Local checks also passed `python3 tests/run.py lint`,
 `go test ./...`, `go vet ./...` and `go build ./...`.
 The Linux process sampler is tested on Linux CI. It supplies raw counters,
 not partition attribution or a complete physical measurement source.
+[SQL write guard](../tests/evidence/core-v3-sql-write-guard.md) covers the
+restricted read classifier and the SQLite multi-statement regression.
 Signed placement verification uses a test authority in automated tests.
 Neither establishes physical zone isolation. Release load, comparison and
 deployment-specific acceptance remain separate.

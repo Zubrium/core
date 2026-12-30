@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"strings"
 )
 
 // WriteGuard checks externally enforced durability and fencing before writes
@@ -12,48 +11,6 @@ type WriteGuard interface{ Check(context.Context) error }
 type GuardedPool struct {
 	Pool
 	Guard WriteGuard
-}
-
-func readStatement(q string) bool {
-	// Most Core queries are ASCII. Avoid allocating an uppercase copy and
-	// splitting the entire statement on every read. Preserve Unicode folding
-	// and whitespace behavior for non-ASCII input.
-	for i := 0; i < len(q); i++ {
-		if q[i] >= 128 {
-			return readStatementUnicode(q)
-		}
-	}
-	q = strings.TrimLeft(q, " \t\n\v\f\r")
-	if len(q) < 6 || !strings.EqualFold(q[:6], "SELECT") ||
-		len(q) > 6 && !strings.ContainsRune(" \t\n\v\f\r", rune(q[6])) {
-		return false
-	}
-	for i := 6; i < len(q); i++ {
-		switch q[i] {
-		case 'n', 'N':
-			if len(q)-i >= 8 && strings.EqualFold(q[i:i+8], "NEXTVAL(") {
-				return false
-			}
-		case 's', 'S':
-			if len(q)-i >= 7 && strings.EqualFold(q[i:i+7], "SETVAL(") {
-				return false
-			}
-		case 'p', 'P':
-			if len(q)-i >= 10 && strings.EqualFold(q[i:i+10], "PG_NOTIFY(") {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func readStatementUnicode(q string) bool {
-	q = strings.ToUpper(q)
-	fields := strings.Fields(q)
-	if len(fields) == 0 || fields[0] != "SELECT" {
-		return false
-	}
-	return !strings.Contains(q, "NEXTVAL(") && !strings.Contains(q, "SETVAL(") && !strings.Contains(q, "PG_NOTIFY(")
 }
 
 func (p GuardedPool) Exec(ctx context.Context, q string, args ...any) (CommandTag, error) {
