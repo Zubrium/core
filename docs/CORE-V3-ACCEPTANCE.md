@@ -14,7 +14,7 @@ The opt-in composite source has local verification only at this point.
 Physical placement, dedicated capacity and the complete physical balancing
 source acceptance remain unverified. No Core RC has been issued.
 
-## Current runtime checks
+## Earlier quota checks
 
 Runtime `71fc528`, followed by test-only correction `c371bbc`.
 [Distributed quota evidence](../tests/evidence/core-v3-quota-acceptance.md)
@@ -174,8 +174,9 @@ release load evidence are recorded in the linked quota acceptance report.
 
 ## Open release gates
 
-- **Physical resilience.** No independent MultiNode/MultiZone deployment or
-  trusted infrastructure authority was available for acceptance. The signed
+- **Physical resilience.** No independent MultiDisk/MultiNode deployment or
+  trusted infrastructure authority was available for acceptance. Physical
+  MultiZone acceptance is explicitly deferred. The signed
   verifier tests use a test signer. The PostgreSQL fenced failover uses a
   controlled local fence and does not prove production placement or MariaDB
   failover. See [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
@@ -199,8 +200,8 @@ release load evidence are recorded in the linked quota acceptance report.
 
 ## Required infrastructure for the remaining gates
 
-Provide an isolated, disposable deployment with independently verified nodes
-and zones, PostgreSQL and MariaDB primary/replica pairs with an externally
+Provide an isolated, disposable deployment with independently verified disks
+and nodes, PostgreSQL and MariaDB primary/replica pairs with an externally
 enforced write fence, independent file copies, and credentials scoped to the
 test resources. The trusted authority must sign fresh placement challenges
 and verify actual placement and synchronous durability. Configure a trusted
@@ -208,6 +209,8 @@ measurement source and complete runtime inventory. Provide SSH or a
 self-hosted CI runner with access to that deployment and permission to
 interrupt only the disposable resources. Record the inventory, resource
 identities, failure injections, recovery times and cleanup evidence.
+
+Independent zones are required for the separately deferred MultiZone acceptance.
 
 A repository runner inventory returned zero self-hosted runners. The
 configured office SSH alias rejected authentication in a read-only probe.

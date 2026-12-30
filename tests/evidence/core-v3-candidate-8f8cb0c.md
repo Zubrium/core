@@ -64,3 +64,43 @@ No RC is accepted on this evidence alone.
 Extended local SQLite scaling passed 18/18 combinations on an Apple M4 with
 10 logical CPUs. The operation benchmarks used `-benchtime=100x -cpu=1,4
 -count=3 -benchmem`. These short runs do not establish maximum capacity.
+
+## Routing observer workload on `ccc4471`
+
+The opt-in test used four concurrent readers and disposable SQLite/FS. Each
+round ran for three seconds, alternating observer order. All 12 runs reported
+zero errors and histogram overflow. Values are medians of three rounds.
+
+| Run | Observer | RPS | p95 upper µs | p99 upper µs | CPU seconds | Heap bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Initial | Off | 11782.15 | 445 | 587 | 6.914 | 4155784 |
+| Initial | On | 11769.68 | 443 | 588 | 6.911 | 4771864 |
+| Repeat | Off | 11832.14 | 439 | 579 | 6.901 | 4281216 |
+| Repeat | On | 11839.03 | 436 | 578 | 6.904 | 4058504 |
+
+The initial third enabled round fell to 10182.89 RPS with p95/p99 720/1058 µs.
+The repeat did not reproduce that outlier. The short test does not establish
+physical attribution or sustained production capacity. Temporary test roots
+were removed after each run.
+
+Command `CORE_ROUTING_LOAD_CONFIRM=disposable python3 tests/run.py e2e
+--run '^TestRoutingObservationLoad$' --verbose`, repeated twice with separate
+temporary directories.
+
+## SQLite scaling on `ccc4471`
+
+`CORE_SQLITE_SCALE_EXTENDED=1 python3 tests/run.py e2e --run
+'^TestSQLiteShardScaling$' --verbose` passed 18/18 combinations. Each row
+contains 4096 successful read-modify-write cycles, with CAS retries included.
+Rates below are cycles per second on the local Apple M4, not HTTP RPS.
+
+| Files | Uniform | Hot group | Hot key | Hot-key conflicts |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2904.6 | 2919.0 | 630.5 | 19360 |
+| 2 | 3464.4 | 2905.5 | 634.4 | 19192 |
+| 4 | 3491.1 | 2897.1 | 636.4 | 19235 |
+| 8 | 3459.9 | 2897.9 | 636.1 | 19331 |
+| 16 | 3393.9 | 2907.1 | 638.8 | 19104 |
+| 32 | 3361.5 | 2910.6 | 633.1 | 19222 |
+
+The test verified final values for every key. Its disposable root was removed.
