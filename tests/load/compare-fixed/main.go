@@ -110,16 +110,23 @@ func main() {
 	telemetry.Reset()
 	var before, after syscall.Rusage
 	syscall.Getrusage(syscall.RUSAGE_SELF, &before)
+	timings := os.Getenv("CORE_COMPARE_TIMINGS") == "1"
+	var hostBefore map[string]int64
+	if timings {
+		hostBefore = hostCounters()
+	}
 	start := time.Now()
 	end := start.Add(time.Duration(seconds) * time.Second)
 	type result struct {
 		lat         []int64
+		timings     [3][]int64
 		errors      int
 		byOperation map[string][]int64
 		errorKinds  map[string]int
 	}
 	type job struct {
 		scheduled time.Time
+		submitted time.Time
 		operation string
 	}
 	const workers = 64
@@ -133,10 +140,20 @@ func main() {
 		go func(i int) {
 			defer wg.Done()
 			for j := range jobs {
+				var started time.Time
+				if timings {
+					started = time.Now()
+				}
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				err := f.Execute(ctx, j.operation)
+				finished := time.Now()
 				cancel()
-				latency := time.Since(j.scheduled).Microseconds()
+				latency := finished.Sub(j.scheduled).Microseconds()
+				if timings {
+					results[i].timings[0] = append(results[i].timings[0], j.submitted.Sub(j.scheduled).Microseconds())
+					results[i].timings[1] = append(results[i].timings[1], started.Sub(j.submitted).Microseconds())
+					results[i].timings[2] = append(results[i].timings[2], finished.Sub(started).Microseconds())
+				}
 				results[i].lat = append(results[i].lat, latency)
 				results[i].byOperation[j.operation] = append(results[i].byOperation[j.operation], latency)
 				if err != nil {
@@ -166,8 +183,12 @@ func main() {
 		if delay := time.Until(scheduled); delay > 0 {
 			time.Sleep(delay)
 		}
+		var submitted time.Time
+		if timings {
+			submitted = time.Now()
+		}
 		select {
-		case jobs <- job{scheduled, ops[i%len(ops)]}:
+		case jobs <- job{scheduled: scheduled, submitted: submitted, operation: ops[i%len(ops)]}:
 		default:
 			missed++
 		}
@@ -216,6 +237,18 @@ func main() {
 	report["scheduled"] = total
 	report["missed"] = missed
 	report["duration_seconds"] = seconds
+	if timings {
+		var parts [3][]int64
+		for _, result := range results {
+			for i, values := range result.timings {
+				parts[i] = append(parts[i], values...)
+			}
+		}
+		report["timing_diagnostics"] = map[string]any{
+			"dispatch": timingPercentiles(parts[0]), "worker_queue": timingPercentiles(parts[1]),
+			"service": timingPercentiles(parts[2]), "host_counter_delta": counterDelta(hostBefore, hostCounters()),
+		}
+	}
 	if maria != nil {
 		after := mariaStatus(maria)
 		for k, v := range mariaBefore {
@@ -242,6 +275,75 @@ func main() {
 	if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 		panic(fmt.Errorf("encode report: %w", err))
 	}
+}
+
+func timingPercentiles(values []int64) map[string]float64 {
+	if len(values) == 0 {
+		return nil
+	}
+	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+	percentile := func(p float64) float64 { return float64(values[int(float64(len(values)-1)*p)]) / 1000 }
+	return map[string]float64{"p50_ms": percentile(.5), "p95_ms": percentile(.95), "p99_ms": percentile(.99)}
+}
+
+// Host counters describe the runner's visible kernel and cgroup, not the
+// individual benchmark process. Missing counters are omitted.
+func hostCounters() map[string]int64 {
+	values := make(map[string]int64)
+	if runtime.GOOS != "linux" {
+		return values
+	}
+	if data, err := os.ReadFile("/proc/stat"); err == nil {
+		fields := strings.Fields(strings.SplitN(string(data), "\n", 2)[0])
+		for name, index := range map[string]int{"host_iowait_ticks": 5, "host_steal_ticks": 8} {
+			if len(fields) > index && fields[0] == "cpu" {
+				if n, err := strconv.ParseInt(fields[index], 10, 64); err == nil {
+					values[name] = n
+				}
+			}
+		}
+	}
+	for _, kind := range []string{"cpu", "io", "memory"} {
+		data, err := os.ReadFile("/proc/pressure/" + kind)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) == 0 || (fields[0] != "some" && fields[0] != "full") {
+				continue
+			}
+			for _, field := range fields[1:] {
+				if raw, ok := strings.CutPrefix(field, "total="); ok {
+					if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+						values["pressure_"+kind+"_"+fields[0]+"_us"] = n
+					}
+				}
+			}
+		}
+	}
+	if data, err := os.ReadFile("/sys/fs/cgroup/cpu.stat"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) != 2 || (fields[0] != "nr_throttled" && fields[0] != "throttled_usec" && fields[0] != "usage_usec") {
+				continue
+			}
+			if n, err := strconv.ParseInt(fields[1], 10, 64); err == nil {
+				values["cgroup_"+fields[0]] = n
+			}
+		}
+	}
+	return values
+}
+
+func counterDelta(before, after map[string]int64) map[string]int64 {
+	delta := make(map[string]int64)
+	for key, start := range before {
+		if end, ok := after[key]; ok && end >= start {
+			delta[key] = end - start
+		}
+	}
+	return delta
 }
 
 // MariaDB status is measured on a dedicated disposable server. The counters

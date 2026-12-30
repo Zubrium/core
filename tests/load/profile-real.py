@@ -72,12 +72,13 @@ def main():
         base = subprocess.check_output(["git", "rev-parse", "v2.0.1^{commit}"], cwd=ROOT, text=True).strip()
         (report / "manifest.json").write_text(json.dumps(
             {"sha": sha, "baseline": base, "backend": args.backend,
-             "rps": args.rps, "seconds": args.seconds, "purpose": "CPU diagnosis only"}, indent=2) + "\n")
+             "rps": args.rps, "seconds": args.seconds, "purpose": "CPU and scheduling diagnosis only"}, indent=2) + "\n")
         baseline = compare.prepare_baseline(temp, base)
         shutil.copytree(ROOT / "tests/load/telemetry", baseline / "tests/load/telemetry", dirs_exist_ok=True)
         for label, source in (("old", baseline), ("new", ROOT)):
             binary, init = build(source, temp, label)
-            env = {**os.environ, "CORE_DIAGNOSTIC_CPU_PROFILE": str(report / (label + ".pprof"))}
+            env = {**os.environ, "CORE_DIAGNOSTIC_CPU_PROFILE": str(report / (label + ".pprof")),
+                   "CORE_COMPARE_TIMINGS": "1"}
             if args.query_stacks:
                 env["CORE_SQL_TRACE_STACKS"] = "1"
             cmd = ["python3", str(ROOT / "tests/load/real-matrix.py"), "--profile", "compare",
