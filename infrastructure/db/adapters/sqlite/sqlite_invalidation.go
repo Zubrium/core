@@ -60,8 +60,15 @@ func (d *SQLiteDatabase) publish(payloads []string) {
 			select {
 			case channel <- payload:
 			default:
-				for len(channel) > 0 {
-					<-channel
+				// A subscriber can drain the channel after a length check.
+				// Receive non-blockingly while replacing pending entries with a full clear.
+			drain:
+				for {
+					select {
+					case <-channel:
+					default:
+						break drain
+					}
 				}
 				channel <- "*"
 			}

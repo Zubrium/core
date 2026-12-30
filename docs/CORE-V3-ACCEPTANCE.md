@@ -2,7 +2,9 @@
 
 ## Current release decision
 
-**Open.** [Resource admission checks](../tests/evidence/core-v3-admission.md)
+**Open.** [SQLite invalidation regression](../tests/evidence/core-v3-sqlite-invalidation.md)
+reproduced and fixes a blocked publisher. It is not established as the cause
+of the earlier latency failures. [Resource admission checks](../tests/evidence/core-v3-admission.md)
 record a cancellation regression and local checks. The preceding SQLite/FS
 endurance run failed; the cause of the overload burst remains unconfirmed.
 Physical placement and dedicated capacity remain unverified. No Core RC has

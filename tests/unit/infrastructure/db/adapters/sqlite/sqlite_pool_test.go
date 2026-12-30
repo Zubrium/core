@@ -7,11 +7,59 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+func TestSQLiteInvalidationOverflowConcurrentReader(t *testing.T) {
+	ctx, cancelContext := context.WithCancel(context.Background())
+	defer cancelContext()
+	db := &SQLiteDatabase{}
+	channel, cancel, err := db.SubscribeInvalidations(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			select {
+			case _, ok := <-channel:
+				if !ok {
+					return
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	var writers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			for j := 0; j < 50000; j++ {
+				db.publish([]string{"record"})
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { writers.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("invalidation publisher blocked while subscriber consumed overflow")
+	}
+	cancel()
+	select {
+	case <-readDone:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber did not stop")
+	}
+}
 
 func openTestPool(t *testing.T) (*SQLiteDatabase, context.Context) {
 	t.Helper()
