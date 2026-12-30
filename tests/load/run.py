@@ -164,8 +164,8 @@ def main():
     parser.add_argument("--min-free-mib", type=int, default=1024, help="Minimum free space on scratch and report filesystems")
     parser.add_argument("--report-root", type=Path, default=LOAD / "reports")
     args = parser.parse_args()
-    if not 3 <= args.resource_slots < args.db_connections <= 256:
-        parser.error("resource slots must be at least 3 and fewer than database connections (max 256)")
+    if not (3 <= args.resource_slots and args.resource_slots + 3 <= args.db_connections <= 256):
+        parser.error("database connections must cover resource slots, two pinned connections and one listener (max 256)")
     if args.profile in ("release-peak", "release-endurance"):
         if args.target_rps is None or args.target_rps < 1:
             parser.error("release profiles require a positive --target-rps")

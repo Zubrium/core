@@ -17,6 +17,18 @@ own the host's HTTP listener and cannot disable it. Cache invalidation remains
 active in every profile. Gateway cache warmup is enabled for Full and Gateway.
 File repair and partition migration are Core maintenance pools.
 
+## SQL connection budgets
+
+Set `Resources.Total` for active SQL operations and explicitly set
+`Resources.PinnedConnections` for connections held across external I/O.
+The physical database pool must accommodate both budgets and, for PostgreSQL,
+one dedicated notification listener. Each pinned SQL statement or transaction
+also acquires ordinary SQL admission. Connection limits are per Core process.
+Session advisory lock waits and unlocks use the pinned budget so the lock holder
+can still obtain SQL admission to finish its work.
+Pinned requests use the configured class queue and wait bounds. A full queue
+returns an overload error. Release or discard the connection when finished.
+
 ## Task admission
 
 Configure `Admissions` for every declared task class and `CoreAdmission` for

@@ -144,7 +144,8 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 			*dest = n
 		}
 	}
-	if slots < 3 || connections > 256 || slots >= connections {
+	// Two pinned connections and one dedicated PostgreSQL listener fit in the pool.
+	if slots < 3 || connections > 256 || slots > connections-3 {
 		return fail(errors.New("invalid load fixture resource limits"))
 	}
 
@@ -152,7 +153,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		ExecutionProfile:      core.Full,
 		ResilienceProfile:     core.Standalone,
 		FileReadPolicies:      map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileRebuildable: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileEphemeral: {Mode: core.DrainActive, MaxLifetime: time.Minute}},
-		Resources:             core.ResourceConfig{Total: slots, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
+		Resources:             core.ResourceConfig{Total: slots, PinnedConnections: 2, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
 		CacheObserver:         f.metrics,

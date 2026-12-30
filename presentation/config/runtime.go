@@ -263,8 +263,8 @@ func (cfg RuntimeConfig) validate(requireObserver bool) error {
 	if cfg.Database.Type == DatabaseTypePostgres {
 		maxSQL--
 	} // dedicated LISTEN connection
-	if cfg.Resources.Total > maxSQL {
-		return errors.New("resource budget exceeds database connection capacity")
+	if cfg.Resources.PinnedConnections < 1 || cfg.Resources.Total > maxSQL || cfg.Resources.PinnedConnections > maxSQL-cfg.Resources.Total {
+		return errors.New("explicit SQL and pinned resource budgets must fit database connection capacity")
 	}
 
 	if cfg.MaxMetadataBytes <= 0 || cfg.MaxMetadataBytes > 16<<20 || cfg.MaxObjectBytes <= 0 || cfg.MaxCachedObjectBytes < 0 || cfg.MaxCachedObjectBytes > cfg.MaxObjectBytes ||

@@ -36,7 +36,7 @@ type Lane struct {
 	Wait          time.Duration
 }
 type Config struct {
-	Total                             int
+	Total, PinnedConnections          int
 	Critical, Interactive, Background Lane
 }
 type waiter struct {
@@ -56,6 +56,7 @@ type Manager struct {
 	queues             [classCount][]*waiter
 	total, used, turn  int
 	closed             bool
+	pinned             *Manager
 }
 
 // Critical and interactive work receive more turns for shared capacity.
@@ -64,7 +65,7 @@ var schedule = [...]Class{Critical, Interactive, Critical, Background, Interacti
 
 func New(cfg Config) (*Manager, error) {
 	lanes := [classCount]Lane{cfg.Critical, cfg.Interactive, cfg.Background}
-	if cfg.Total < 1 {
+	if cfg.Total < 1 || cfg.PinnedConnections < 0 || cfg.PinnedConnections > cfg.Total {
 		return nil, ErrInvalid
 	}
 	reserved := 0
@@ -79,7 +80,28 @@ func New(cfg Config) (*Manager, error) {
 		(cfg.Background.Reserved == 0 && reserved == cfg.Total) {
 		return nil, ErrInvalid
 	}
-	return &Manager{lanes: lanes, total: cfg.Total}, nil
+	m := &Manager{lanes: lanes, total: cfg.Total}
+	if cfg.PinnedConnections > 0 {
+		// Pinned connections have their own bounded, weighted queue. SQL work
+		// on those connections still acquires the ordinary admission budget.
+		for i := range lanes {
+			lanes[i].Reserved = 0
+			if lanes[i].MaxConcurrent > cfg.PinnedConnections {
+				lanes[i].MaxConcurrent = cfg.PinnedConnections
+			}
+		}
+		m.pinned = &Manager{lanes: lanes, total: cfg.PinnedConnections}
+	}
+	return m, nil
+}
+
+// AcquirePinned reserves a physical connection for an external-I/O lifetime.
+// Its caller must acquire ordinary admission separately for SQL operations.
+func (m *Manager) AcquirePinned(ctx context.Context, c Class) (func(), error) {
+	if m == nil || m.pinned == nil {
+		return nil, ErrInvalid
+	}
+	return m.pinned.Acquire(ctx, c)
 }
 
 func (m *Manager) eligible(c Class) bool {
@@ -281,8 +303,8 @@ func (m *Manager) Close() {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.closed {
+		m.mu.Unlock()
 		return
 	}
 	m.closed = true
@@ -292,6 +314,8 @@ func (m *Manager) Close() {
 		}
 		m.queues[c] = nil
 	}
+	m.pinned.Close()
+	m.mu.Unlock()
 }
 
 type classKey struct{}
@@ -315,9 +339,11 @@ func ClassOf(ctx context.Context) Class {
 // NewSerial uses the configured queue and wait bounds for a single
 // non-preemptible writer. The weighted scheduler selects the next writer.
 func NewSerial(cfg Config) (*Manager, error) {
-	if _, err := New(cfg); err != nil {
+	validated, err := New(cfg)
+	if err != nil {
 		return nil, err
 	}
+	validated.Close()
 	lanes := [classCount]Lane{cfg.Critical, cfg.Interactive, cfg.Background}
 	for i := range lanes {
 		lanes[i].MaxConcurrent = 1
@@ -340,10 +366,16 @@ type LaneStats struct {
 
 func (m *Manager) Snapshot() []LaneStats {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make([]LaneStats, classCount)
 	for i, name := range [...]string{"critical", "interactive", "background"} {
 		out[i] = LaneStats{Lane: name, Active: m.active[i], Queued: len(m.queues[i]), Limit: m.lanes[i].MaxConcurrent, Admitted: m.admitted[i], Rejected: m.rejected[i], WaitMS: m.waited[i].Milliseconds()}
+	}
+	m.mu.Unlock()
+	if m.pinned != nil {
+		for _, lane := range m.pinned.Snapshot() {
+			lane.Lane = "pinned_" + lane.Lane
+			out = append(out, lane)
+		}
 	}
 	return out
 }

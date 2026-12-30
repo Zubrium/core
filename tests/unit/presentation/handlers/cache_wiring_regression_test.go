@@ -82,7 +82,7 @@ func validCacheEnabledRuntimeConfig(observer appcache.Observer) hostconfig.Runti
 		ExecutionProfile:  hostconfig.Full,
 		ResilienceProfile: hostconfig.Standalone,
 		FileReadPolicies:  map[hostconfig.FileClass]hostconfig.FileReadPolicy{hostconfig.FileCritical: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileRebuildable: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}, hostconfig.FileEphemeral: {Mode: hostconfig.DrainActive, MaxLifetime: time.Minute}},
-		Resources:         hostconfig.ResourceConfig{Total: 3, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
+		Resources:         hostconfig.ResourceConfig{Total: 3, PinnedConnections: 1, Critical: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: hostconfig.ResourceLane{MaxConcurrent: 3, Reserved: 1, Queue: 64, Wait: time.Second}, Background: hostconfig.ResourceLane{MaxConcurrent: 2, Queue: 16, Wait: time.Second}},
 		Database: hostconfig.DatabaseConfig{PrimaryMode: hostconfig.StablePrimary, Type: hostconfig.DatabaseTypePostgres,
 			URL:            "postgres://runtime:secret@127.0.0.1:5432/zubrium_core_qa_unit",
 			MaxConnections: 32,
@@ -142,5 +142,28 @@ func TestValidateRuntimeConfigDefersInternalCacheDependencies(t *testing.T) {
 	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("runtime configuration without a cache observer was accepted")
+	}
+}
+
+func TestRuntimeSQLAndPinnedConnectionBudgets(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		pinned      int
+		connections int32
+		valid       bool
+	}{
+		{"missing pinned limit", 0, 5, false},
+		{"insufficient physical connections", 2, 5, false},
+		{"exact capacity with postgres listener", 1, 5, true},
+		{"additional capacity", 2, 6, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validCacheEnabledRuntimeConfig(wiringObserver{})
+			cfg.Resources.PinnedConnections = tc.pinned
+			cfg.Database.MaxConnections = tc.connections
+			if err := cfg.ValidateSettings(); (err == nil) != tc.valid {
+				t.Fatalf("valid=%v: %v", tc.valid, err)
+			}
+		})
 	}
 }

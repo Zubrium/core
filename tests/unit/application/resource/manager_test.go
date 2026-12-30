@@ -13,6 +13,48 @@ func testConfig() Config {
 	lane := Lane{MaxConcurrent: 3, Reserved: 1, Queue: 2, Wait: time.Second}
 	return Config{Total: 3, Critical: lane, Interactive: lane, Background: Lane{MaxConcurrent: 2, Queue: 2, Wait: time.Second}}
 }
+
+func TestPinnedAdmissionCancellationAndClose(t *testing.T) {
+	cfg := testConfig()
+	cfg.PinnedConnections = 1
+	m, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	release, err := m.AcquirePinned(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() {
+		r, e := m.AcquirePinned(ctx, Interactive)
+		if e == nil {
+			r()
+		}
+		result <- e
+	}()
+	waitQueued(t, m.pinned, Interactive, 1)
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	go func() {
+		r, e := m.AcquirePinned(t.Context(), Interactive)
+		if e == nil {
+			r()
+		}
+		result <- e
+	}()
+	waitQueued(t, m.pinned, Interactive, 1)
+	m.Close()
+	if err := <-result; !errors.Is(err, ErrClosed) {
+		t.Fatalf("close: %v", err)
+	}
+	release()
+	release()
+}
 func waitQueued(t *testing.T, m *Manager, c Class, n int) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)

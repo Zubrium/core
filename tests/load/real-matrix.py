@@ -61,8 +61,8 @@ def main():
     parser.add_argument("--compare-rps", type=int)
     parser.add_argument("--compare-seconds", type=int)
     args = parser.parse_args()
-    if not 3 <= args.resource_slots < args.db_connections <= 256:
-        parser.error("resource slots must be at least 3 and fewer than database connections (max 256)")
+    if not (3 <= args.resource_slots and args.resource_slots + 3 <= args.db_connections <= 256):
+        parser.error("database connections must cover resource slots, two pinned connections and one listener (max 256)")
     if args.storage_timing and args.profile == "compare":
         parser.error("timing is not supported on baseline comparison")
     if args.profile.startswith("release-") != bool(args.target_rps and args.target_rps > 0):
