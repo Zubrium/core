@@ -537,15 +537,15 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	if err := verifyCoordinatorInstance(ctx, pool, owner, epoch); err != nil {
 		return nil, err
 	}
-	var work bool
+	var queued, expiredLease, expiredPending bool
 	if err := pool.QueryRow(ctx, `SELECT
 		EXISTS(SELECT 1 FROM coordination.tasks WHERE task_kind='operation' AND state='queued'
-			AND task_class_id=ANY($1::text[]) AND available_at<=clock_timestamp())
-		OR EXISTS(SELECT 1 FROM coordination.tasks WHERE state='running' AND lease_until<=clock_timestamp())
-        OR EXISTS(SELECT 1 FROM coordination.workflows WHERE state='queued' AND owner_class_id=ANY($1::text[]) AND pending_until<=clock_timestamp())`, taskClasses).Scan(&work); err != nil {
+			AND task_class_id=ANY($1::text[]) AND available_at<=clock_timestamp()),
+		EXISTS(SELECT 1 FROM coordination.tasks WHERE state='running' AND lease_until<=clock_timestamp()),
+		EXISTS(SELECT 1 FROM coordination.workflows WHERE state='queued' AND owner_class_id=ANY($1::text[]) AND pending_until<=clock_timestamp())`, taskClasses).Scan(&queued, &expiredLease, &expiredPending); err != nil {
 		return nil, err
 	}
-	if !work {
+	if !queued && !expiredLease && !expiredPending {
 		return []Task{}, nil
 	}
 	tx, err := pool.Begin(ctx)
@@ -556,15 +556,14 @@ func ClaimTasks(ctx context.Context, pool sqldb.Pool, owner uuid.UUID, epoch int
 	if err := verifyCoordinatorInstance(ctx, tx, owner, epoch); err != nil {
 		return nil, err
 	}
-	if err := expirePendingWorkflows(ctx, tx, taskClasses, workflowRetention); err != nil {
-		return nil, err
+	// Expiry discovered after the probe is handled on the next poll. The claim
+	// predicates below still reject expired pending workflows and leases.
+	if expiredPending {
+		if err := expirePendingWorkflows(ctx, tx, taskClasses, workflowRetention); err != nil {
+			return nil, err
+		}
 	}
-	var expired bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM coordination.tasks
-		WHERE state='running' AND lease_until<=clock_timestamp())`).Scan(&expired); err != nil {
-		return nil, err
-	}
-	if expired {
+	if expiredLease {
 		// Lock each affected workflow before changing its tasks. Other branches
 		// remain runnable after a lease exhausts its attempts.
 		affected, err := tx.Query(ctx, `SELECT w.workflow_id FROM coordination.workflows w

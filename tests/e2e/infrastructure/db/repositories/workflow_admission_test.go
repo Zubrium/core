@@ -160,6 +160,29 @@ func testWorkflowExpiry(t *testing.T, pool sqldb.Pool, owner uuid.UUID, epoch in
 	if err != nil || status.Outcome != "expired" || status.State != "cancelled" {
 		t.Fatalf("expired status: %+v %v", status, err)
 	}
+	// An expired workflow must still be settled when another workflow is ready
+	// in the same claim cycle.
+	req.ID, req.Root.ID, req.IdempotencyKey = uuid.New(), uuid.New(), "expired-with-work"
+	req.Admission.MaxPending = 2
+	if _, created, err := store.StartWorkflow(ctx, req); err != nil || !created {
+		t.Fatalf("expiring start: %v %v", created, err)
+	}
+	expiredID := req.ID
+	if _, err := pool.Exec(ctx, `UPDATE coordination.workflows SET pending_until=clock_timestamp() WHERE workflow_id=$1`, expiredID); err != nil {
+		t.Fatal(err)
+	}
+	req.ID, req.Root.ID, req.IdempotencyKey = uuid.New(), uuid.New(), "ready-with-expiry"
+	if _, created, err := store.StartWorkflow(ctx, req); err != nil || !created {
+		t.Fatalf("ready start: %v %v", created, err)
+	}
+	tasks, err = store.Claim(ctx, owner, epoch, []string{"worker.expiry"}, 2, time.Minute, time.Hour)
+	if err != nil || len(tasks) != 1 || tasks[0].ID != req.Root.ID {
+		t.Fatalf("mixed claim: %v %v", tasks, err)
+	}
+	status, err = store.GetWorkflowStatus(ctx, "worker.expiry", owner, epoch, expiredID)
+	if err != nil || status.Outcome != "expired" || status.State != "cancelled" {
+		t.Fatalf("mixed expiry: %+v %v", status, err)
+	}
 	// An already claimed task cannot expire while it runs.
 	req.ID = uuid.New()
 	req.Root.ID = uuid.New()
