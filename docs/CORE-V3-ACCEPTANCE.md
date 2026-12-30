@@ -14,6 +14,8 @@ The [cross-node PostgreSQL test](../tests/evidence/core-v3-cross-node-postgres.m
 passed 1/1 with synchronous replication and a controlled primary stop.
 The [MariaDB test](../tests/evidence/core-v3-mariadb-failover.md) passed 1/1
 with explicit catch-up and a controlled single-host fence.
+The [SQLite shard test](../tests/evidence/core-v3-physical-sqlite-shards.md)
+passed 1/1 across two filesystems with a simulated loss of shard access.
 This does not validate production fencing or full physical placement.
 Complete MultiDisk/MultiNode acceptance, dedicated capacity and trusted
 physical balancing measurements remain unverified. MultiZone is explicitly

@@ -44,7 +44,7 @@ func TestSQLiteFourShardPaginationAndOutage(t *testing.T) {
 
 // The caller owns five pre-migrated disposable databases. Each dialect runs
 // exactly the same scenario with its own pools.
-func testFourShardPaginationAndOutage(t *testing.T, pools map[string]db.Pool) {
+func testFourShardPaginationAndOutage(t *testing.T, pools map[string]db.Pool, closeAfterMigration ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -138,6 +138,14 @@ func testFourShardPaginationAndOutage(t *testing.T, pools map[string]db.Pool) {
 	}
 	if err = pools["four"].Close(); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range closeAfterMigration {
+		if name == "four" || pools[name] == nil {
+			t.Fatalf("invalid additional offline shard %q", name)
+		}
+		if err = pools[name].Close(); err != nil {
+			t.Fatalf("close additional offline shard %s: %v", name, err)
+		}
 	}
 	if _, err = repo.Get(ctx, module, healthy); err != nil {
 		t.Fatalf("independent read: %v", err)
