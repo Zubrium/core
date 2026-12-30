@@ -5,6 +5,7 @@ package telemetry
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -39,5 +40,21 @@ func TestSQLiteCountsExecutedStatements(t *testing.T) {
 	if got["sql_reads"] != 1 || got["sql_writes"] != 2 || got["sql_other"] != 1 ||
 		got["sqlite_contended_writer_acquisitions"] != 1 || got["sqlite_contended_writer_wait_ns"] < int64(time.Millisecond) {
 		t.Fatalf("unexpected metrics: %v", got)
+	}
+}
+
+func TestSQLStackDiagnostics(t *testing.T) {
+	Reset()
+	recordStack()
+	recordStack()
+	got := Snapshot()
+	var count int64
+	for key, value := range got {
+		if strings.HasPrefix(key, "stack:") {
+			count += value
+		}
+	}
+	if count != 2 {
+		t.Fatalf("stack observations = %d", count)
 	}
 }

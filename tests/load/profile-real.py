@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -52,12 +53,13 @@ def build(source, temp, label):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--backend", choices=("postgres-fs", "mariadb-fs"), required=True)
+    parser.add_argument("--backend", choices=("postgres-fs", "postgres-minio", "mariadb-fs", "mariadb-minio", "sqlite-fs", "sqlite-minio"), required=True)
     parser.add_argument("--rps", type=int, required=True)
     parser.add_argument("--seconds", type=int, required=True)
     parser.add_argument("--atlas", type=Path, required=True)
     parser.add_argument("--minio-binary", type=Path, required=True)
     parser.add_argument("--report-root", type=Path, required=True)
+    parser.add_argument("--query-stacks", action="store_true", help="Collect SQL caller symbols; adds diagnostic overhead")
     args = parser.parse_args()
     if not 1 <= args.rps <= 10000 or not 1 <= args.seconds <= 3600:
         parser.error("invalid rate or duration")
@@ -72,9 +74,12 @@ def main():
             {"sha": sha, "baseline": base, "backend": args.backend,
              "rps": args.rps, "seconds": args.seconds, "purpose": "CPU diagnosis only"}, indent=2) + "\n")
         baseline = compare.prepare_baseline(temp, base)
+        shutil.copytree(ROOT / "tests/load/telemetry", baseline / "tests/load/telemetry", dirs_exist_ok=True)
         for label, source in (("old", baseline), ("new", ROOT)):
             binary, init = build(source, temp, label)
             env = {**os.environ, "CORE_DIAGNOSTIC_CPU_PROFILE": str(report / (label + ".pprof"))}
+            if args.query_stacks:
+                env["CORE_SQL_TRACE_STACKS"] = "1"
             cmd = ["python3", str(ROOT / "tests/load/real-matrix.py"), "--profile", "compare",
                    "--backend", args.backend, "--atlas", str(args.atlas.resolve()), "--jmeter", "/usr/bin/true",
                    "--minio-binary", str(args.minio_binary.resolve()), "--report-root", str(report / label),

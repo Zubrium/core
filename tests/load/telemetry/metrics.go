@@ -8,6 +8,8 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,42 @@ import (
 )
 
 var reads, writes, other, gateWaits, gateNanos atomic.Int64
+var traceStacks = os.Getenv("CORE_SQL_TRACE_STACKS") == "1"
+var stackMu sync.Mutex
+var stacks = make(map[string]int64)
+
+// recordStack records code symbols only, never SQL text or query arguments.
+// It is enabled exclusively for diagnostic runs because unwinding adds cost.
+func recordStack() {
+	var pcs [48]uintptr
+	n := runtime.Callers(3, pcs[:])
+	frames := runtime.CallersFrames(pcs[:n])
+	var names []string
+	for len(names) < 6 {
+		frame, more := frames.Next()
+		name := frame.Function
+		if strings.HasPrefix(name, "github.com/Zubrium/core/v2/") || strings.HasPrefix(name, "github.com/Zubrium/core/v3/") {
+			name = strings.Replace(name, "github.com/Zubrium/core/v2/", "core/", 1)
+			name = strings.Replace(name, "github.com/Zubrium/core/v3/", "core/", 1)
+			if !strings.Contains(name, "/tests/load/telemetry.") {
+				names = append(names, name)
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	key := strings.Join(names, " > ")
+	if key == "" {
+		key = "unknown"
+	}
+	stackMu.Lock()
+	if _, ok := stacks[key]; !ok && len(stacks) >= 512 {
+		key = "overflow"
+	}
+	stacks[key]++
+	stackMu.Unlock()
+}
 
 func Statement(query string) {
 	fields := strings.Fields(query)
@@ -36,16 +74,34 @@ func Statement(query string) {
 }
 
 func GateWait(start time.Time) { gateWaits.Add(1); gateNanos.Add(time.Since(start).Nanoseconds()) }
-func Reset()                   { reads.Store(0); writes.Store(0); other.Store(0); gateWaits.Store(0); gateNanos.Store(0) }
+func Reset() {
+	reads.Store(0)
+	writes.Store(0)
+	other.Store(0)
+	gateWaits.Store(0)
+	gateNanos.Store(0)
+	stackMu.Lock()
+	clear(stacks)
+	stackMu.Unlock()
+}
 func Snapshot() map[string]int64 {
-	return map[string]int64{"sql_reads": reads.Load(), "sql_writes": writes.Load(), "sql_other": other.Load(),
+	result := map[string]int64{"sql_reads": reads.Load(), "sql_writes": writes.Load(), "sql_other": other.Load(),
 		"sqlite_contended_writer_acquisitions": gateWaits.Load(), "sqlite_contended_writer_wait_ns": gateNanos.Load()}
+	stackMu.Lock()
+	for stack, count := range stacks {
+		result["stack:"+stack] = count
+	}
+	stackMu.Unlock()
+	return result
 }
 
 type PGTracer struct{}
 
 func (PGTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	Statement(data.SQL)
+	if traceStacks {
+		recordStack()
+	}
 	return ctx
 }
 func (PGTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
