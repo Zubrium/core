@@ -189,6 +189,19 @@ The workflow does not promote releases automatically.
 
 ## Core v3 operation mixes
 
+Use the bounded `calibration` profile to find a candidate sustainable rate
+before the release runs. It tests 25–1,200 RPS in 60-second steps, stopping
+at the first SLO violation, runtime error or generator abort. A failed
+calibration exits nonzero and retains the failed stage in its report.
+The highest passing target is a candidate for this host and workload, not
+an intrinsic maximum. Confirm it with `release-peak` for 15 minutes and
+`release-endurance` for two hours at 80% using the same workload and backend.
+
+```sh
+python3 tests/load/run.py --profile calibration --workload balanced \
+  --backend sqlite-fs --jmeter "$JMETER" --no-html --max-requests 500000
+```
+
 Use `--workload balanced|read-heavy|write-heavy|cdn` with run.py or real-matrix.py.
 Balanced is the default benchmark mix. The weights in datasets/workloads.json
 are percentages in this order: ModuleData reads, ModuleData writes, sessions

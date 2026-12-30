@@ -6,6 +6,10 @@
 MultiDisk/MultiNode placement, trusted physical balancing measurements and
 dedicated capacity remain unverified. MultiZone is deferred.
 
+[Local balanced SQLite/FS load](../tests/evidence/core-v3-local-load.md)
+passed 15 minutes at 50 RPS and two hours at 40 RPS on a shared host.
+This does not establish a maximum or dedicated-host capacity.
+
 Recent local checks include [two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md),
 [SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md) and
 [PostgreSQL startup rollback](../tests/evidence/core-v3-postgres-startup-rollback.md).

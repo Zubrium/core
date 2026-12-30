@@ -1,0 +1,47 @@
+{
+  "backend": "sqlite-fs",
+  "commit": "0f3486fb1fb2b842fbada304fea6d129788dcc05",
+  "db_connections": 32,
+  "go_max_procs": 2,
+  "host": {
+    "cpu": "Apple M4",
+    "logical_cpus": 10,
+    "memory_bytes": 17179869184,
+    "os": "macOS 27.2.1 arm64",
+    "physical_cpus": 10,
+    "shared": true
+  },
+  "jvm_active_processor_count": 2,
+  "resource_slots": 24,
+  "runs": [
+    {
+      "goroutines_max": 95,
+      "harness_cpu_core_equivalents": 0.1923647616975341,
+      "harness_cpu_seconds": 1385.1737170000001,
+      "heap_bytes_max": 5474888,
+      "heap_bytes_min": 2559712,
+      "jtl_sha256": "9081b108b0793a2947b5b65d1bbdd8cf18b6d6397e4da7375cc1836f26df352e",
+      "metric_samples": 3574,
+      "metrics_sha256": "a9f519155e45c2f8fe8ba07a533a7d7e7de1c0232dd475dbd482e0420b8b5540",
+      "observed_seconds": 7200.766423,
+      "profile": "release-endurance",
+      "run_id": "652bbd03e8b8b835",
+      "runtime_errors_max": 0
+    },
+    {
+      "goroutines_max": 124,
+      "harness_cpu_core_equivalents": 0.21372171854299646,
+      "harness_cpu_seconds": 192.621455,
+      "heap_bytes_max": 5329784,
+      "heap_bytes_min": 2596568,
+      "jtl_sha256": "c7b2bd880d03d8fcd7a7450f147e76e97fe764b105dfb5684a3859b64ab1dd0d",
+      "metric_samples": 449,
+      "metrics_sha256": "3c1098016956614dd3cc97d22acdeb6e57e7fdc258be1010afdb42489b47d23f",
+      "observed_seconds": 901.272254,
+      "profile": "release-peak",
+      "run_id": "d8852d5726ad924b",
+      "runtime_errors_max": 0
+    }
+  ],
+  "workload": "balanced"
+}
