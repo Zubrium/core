@@ -2,29 +2,16 @@
 
 ## Current release decision
 
-[Active placement consistency](../tests/evidence/core-v3-placement-consistency.md)
-records the latest local checks and their physical-verification limits.
+**Open.** Core RC and CDN release acceptance remain gated. Complete
+MultiDisk/MultiNode placement, trusted physical balancing measurements and
+dedicated capacity remain unverified. MultiZone is deferred.
 
-**Open.** Runtime `60180d1` separates pinned SQL connections from query
-admission and defers background recovery when pinned capacity is exhausted.
-The subsequent `ec3caf5` changes only OpenSpec. Local Go, lint, race unit and
-race E2E checks passed. Server integration, Atlas, failover, offline transfer,
-smoke, recovery, 15-minute peak and two-hour endurance passed. The paired
-comparison passed five backends initially and SQLite/MinIO on repeat. See
-[commands, metrics and failed attempts](../tests/evidence/core-v3-pinned-admission.md).
-
-The [cross-node PostgreSQL test](../tests/evidence/core-v3-cross-node-postgres.md)
-passed 1/1 with synchronous replication and a controlled primary stop.
-The [MariaDB test](../tests/evidence/core-v3-mariadb-failover.md) passed 1/1
-with explicit catch-up and a controlled single-host fence.
-The [SQLite shard test](../tests/evidence/core-v3-physical-sqlite-shards.md)
-passed 1/1 across two filesystems with a simulated loss of shard access.
-This does not validate production fencing or full physical placement.
-Complete MultiDisk/MultiNode acceptance, dedicated capacity and trusted
-physical balancing measurements remain unverified. MultiZone is explicitly
-deferred. CDN release integration and an immutable Core RC remain open.
-The [local verification](../tests/evidence/core-v3-local-verification-6496b94.md)
-records the current checks and their scope.
+Recent local checks include [two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md),
+[SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md) and
+[PostgreSQL startup rollback](../tests/evidence/core-v3-postgres-startup-rollback.md).
+The controlled recovery test verified 240 acknowledged writes. These tests do
+not establish production fencing or independent nodes. See the open gates
+below for the remaining scope.
 
 ## Earlier quota checks
 
@@ -192,8 +179,8 @@ release load evidence are recorded in the linked quota acceptance report.
   preserves failed snapshots while refreshing healthy namespaces.
 - **Shard reconciliation.** [Independent reconciliation](../tests/evidence/core-v3-isolated-shard-sync.md)
   now continues after individual shard failures. [SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md)
-  verifies acquired lock release and corrected restart. Server-pool rollback
-  remains unverified.
+  verifies acquired lock release and corrected restart. [PostgreSQL rollback](../tests/evidence/core-v3-postgres-startup-rollback.md)
+  verifies connection release. MariaDB startup rollback remains unverified.
 - **Server settings.** [New-connection durability checks](../tests/evidence/core-v3-server-durability.md)
   reject unsafe PostgreSQL and MariaDB settings. This does not establish
   ongoing configuration safety or independent replicas.
