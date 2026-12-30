@@ -205,6 +205,8 @@ release load evidence are recorded in the linked quota acceptance report.
   verified object failover and repair on an external SSD without a disk outage.
   A [cross-node smoke](../tests/evidence/core-v3-cross-node-smoke.md) also
   verified FS/MinIO object recovery over SSH. See
+  [native two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md)
+  preserved 240 acknowledged writes after a controlled primary stop. See
   [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
   [controlled failover](../tests/evidence/core-v3-fenced-failover.md).
 - **Physical balancing measurements.** Routing observations, the Linux
