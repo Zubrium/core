@@ -2,17 +2,19 @@
 
 ## Current release decision
 
-**Open.** [SQLite invalidation regression](../tests/evidence/core-v3-sqlite-invalidation.md)
-reproduced and fixes a blocked publisher. It is not established as the cause
-of the earlier latency failures. [Resource admission checks](../tests/evidence/core-v3-admission.md)
-record a cancellation regression and local checks. The preceding SQLite/FS
-endurance run failed; the cause of the overload burst remains unconfirmed.
-The subsequent `8f8cb0c` candidate passed the six-backend peak and endurance
-matrices and the paired comparison after a focused repeat. See
-[candidate evidence](../tests/evidence/core-v3-candidate-8f8cb0c.md).
-The opt-in composite source has local verification only at this point.
-Physical placement, dedicated capacity and the complete physical balancing
-source acceptance remain unverified. No Core RC has been issued.
+**Open.** Runtime `6a74ff2` includes the Coordinator expiry-probe optimization.
+The subsequent `f4bb4dc` changes only load diagnostics and evidence. Local
+Go, lint, race unit and race E2E checks passed. The [peak](https://github.com/Zubrium/core/actions/runs/52680225259)
+and [recovery](https://github.com/Zubrium/core/actions/runs/52679905051)
+matrices passed 6/6. The [comparison](../tests/evidence/core-v3-comparison-6a74ff2.md)
+passed 5/6 initially; the longer PostgreSQL/FS repeat passed, giving 6/6 across
+the recorded runs. The
+[two-hour endurance](https://github.com/Zubrium/core/actions/runs/52680228982)
+is also in progress. Neither is counted as a pass yet.
+
+Physical MultiDisk/MultiNode placement, dedicated capacity and complete trusted
+physical balancing measurements remain unverified. MultiZone is explicitly
+deferred. CDN release integration and an immutable Core RC remain open.
 
 ## Earlier quota checks
 

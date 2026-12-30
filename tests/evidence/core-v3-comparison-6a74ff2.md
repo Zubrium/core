@@ -20,6 +20,34 @@ worker queue and service time separately, along with visible Linux host and
 cgroup counter deltas. Those counters are not per-process measurements and
 diagnostic runs cannot replace uninstrumented release comparisons.
 
+The [timing diagnostic](https://github.com/Zubrium/core/actions/runs/52683369017)
+at 250 RPS showed 0.999/0.996 ms dispatch p95 and 236.611/15.373 ms service
+p95 for v2/v3. Visible host I/O pressure (`full`) rose by 5.853/0.408 seconds;
+CPU throttling was zero in both samples. No PostgreSQL lock wait was observed
+in 6,000 samples per version. This is evidence of differing host I/O pressure,
+not proof that it caused the earlier regression. The longer uninstrumented
+[comparison](https://github.com/Zubrium/core/actions/runs/52683938356) passed
+with three 180-second pairs at 250 RPS. Median v2/v3 p95 was 12.719/10.816 ms,
+p99 was 13.320/11.798 ms. The earlier failed result remains recorded above.
+This repeat used the same target and tolerance, with longer samples after the
+I/O diagnostic. The five other backends passed their 60-second paired runs.
+
+The three additional smoke workloads passed 6/6 each at their smoke settings.
+[Read-heavy](https://github.com/Zubrium/core/actions/runs/52681085683),
+[write-heavy](https://github.com/Zubrium/core/actions/runs/52681089179), and
+[CDN](https://github.com/Zubrium/core/actions/runs/52681092746) do not establish
+release-profile capacity. All reported cleanup counts matched the expected
+counts for these runs and the peak and recovery runs.
+
+| Peak backend | Offered RPS | Achieved RPS | p95 ms | p99 ms | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MariaDB/FS | 75 | 75.00 | 23 | 29 | 0 |
+| MariaDB/MinIO | 75 | 75.00 | 23 | 32 | 0 |
+| PostgreSQL/FS | 250 | 249.99 | 10 | 14 | 0 |
+| PostgreSQL/MinIO | 250 | 249.98 | 10 | 16 | 0 |
+| SQLite/FS | 25 | 25.00 | 11 | 13 | 0 |
+| SQLite/MinIO | 50 | 50.00 | 13 | 15 | 0 |
+
 Local `go test ./...`, `go vet ./...`, `go build ./...`,
 `python3 tests/run.py lint`, and race-enabled unit and E2E suites passed.
 The [recovery matrix](https://github.com/Zubrium/core/actions/runs/52679905051)
