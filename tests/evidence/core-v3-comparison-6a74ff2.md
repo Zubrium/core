@@ -52,5 +52,27 @@ Local `go test ./...`, `go vet ./...`, `go build ./...`,
 `python3 tests/run.py lint`, and race-enabled unit and E2E suites passed.
 The [recovery matrix](https://github.com/Zubrium/core/actions/runs/52679905051)
 passed 6/6, as did [15-minute peak](https://github.com/Zubrium/core/actions/runs/52680225259).
-The [two-hour endurance](https://github.com/Zubrium/core/actions/runs/52680228982)
-was still running when this record was written.
+## Two-hour endurance
+
+The [endurance matrix](https://github.com/Zubrium/core/actions/runs/52680228982)
+passed 6/6 against the specified SLOs. All six cleanup reports matched their
+expected resource counts. No runtime errors or fatal Coordinator events were
+reported. These are shared-runner results at 80% of the tested peak targets.
+
+| Backend | Offered RPS | Achieved RPS | p95 ms | p99 ms | Request errors | Samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| MariaDB/FS | 60 | 60.000 | 32 | 45 | 0 | 431935 |
+| MariaDB/MinIO | 60 | 60.000 | 15 | 20 | 0 | 431966 |
+| PostgreSQL/FS | 200 | 199.999 | 8 | 14 | 0 | 1439838 |
+| PostgreSQL/MinIO | 200 | 199.682 | 17 | 71 | 16 | 1437531 |
+| SQLite/FS | 20 | 20.000 | 14 | 16 | 0 | 143984 |
+| SQLite/MinIO | 40 | 40.000 | 14 | 17 | 0 | 287958 |
+
+The 16 PostgreSQL/MinIO errors were HTTP 503s within a 75 ms arrival window
+at 06:10:01 UTC. The harness logged resource queue timeouts. Interactive
+admission recorded 16 rejections and background admission recorded four.
+The request error rate was 0.001113%, below the 0.1% SLO. No PostgreSQL lock
+or I/O wait was present in the adjacent periodic samples. The available
+evidence does not identify which resource holders caused the wait. Long-lived
+advisory connections during file transfers are a possible contributor and
+require targeted reproduction before attributing the incident to them.

@@ -10,7 +10,8 @@ matrices passed 6/6. The [comparison](../tests/evidence/core-v3-comparison-6a74f
 passed 5/6 initially; the longer PostgreSQL/FS repeat passed, giving 6/6 across
 the recorded runs. The
 [two-hour endurance](https://github.com/Zubrium/core/actions/runs/52680228982)
-is also in progress. Neither is counted as a pass yet.
+passed 6/6 against the specified SLOs. PostgreSQL/MinIO had 16 HTTP 503s during
+one short resource-queue timeout burst. Its cause is not established.
 
 Physical MultiDisk/MultiNode placement, dedicated capacity and complete trusted
 physical balancing measurements remain unverified. MultiZone is explicitly
