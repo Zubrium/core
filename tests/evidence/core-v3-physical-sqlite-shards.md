@@ -25,3 +25,10 @@ test now removes the known lock files after closing the pools.
 The outage is a simulated loss of database access by closing test pools.
 It does not physically disconnect a disk, establish replicated SQLite
 durability, or validate an independent node or trusted placement authority.
+
+The current test also closes all pools, opens the existing databases without
+initialization, reloads the catalog and reads all 100 records after the move.
+Run `6b69f1e1b53f74a6128d5e67728451b2` passed 1/1 with the race detector
+in 3.71 s. Test-source SHA-256
+`a064e0a7a063410bd99e55082e05f1fe2aecbc998bcd86456c5296f13f57ee95`.
+Both run directories were independently verified absent.
