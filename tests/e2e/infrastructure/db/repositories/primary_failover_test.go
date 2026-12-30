@@ -25,10 +25,14 @@ type failoverResolver struct {
 
 func (r failoverResolver) ResolvePrimary(_ context.Context, _ topology.Resource) (topology.PrimaryLease, error) {
 	endpoint, generation := r.primary, uint64(1)
+	validFor := 500 * time.Millisecond
 	if _, err := os.Stat(r.marker); err == nil {
 		endpoint, generation = r.promoted, 2
+		// A remote pool may take longer to open than a local one. The new
+		// fence remains valid for the entire connection and role check.
+		validFor = 5 * time.Second
 	}
-	return topology.PrimaryLease{Resource: r.resource, Endpoint: endpoint, Generation: generation, ValidUntil: time.Now().Add(500 * time.Millisecond), WriteFenced: true}, nil
+	return topology.PrimaryLease{Resource: r.resource, Endpoint: endpoint, Generation: generation, ValidUntil: time.Now().Add(validFor), WriteFenced: true}, nil
 }
 
 // Requires the isolated controller in tests/replica/postgres-failover.sh.

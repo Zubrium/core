@@ -48,7 +48,7 @@ cleanup() {
   fi
   for c in "$standby" "$primary"; do
     if [[ "$(docker container inspect -f '{{index .Config.Labels "core.qa.run"}}' "$c" 2>/dev/null)" == "$id" ]]; then
-      docker rm -fv "$c" >/dev/null || result=1
+      docker rm -f "$c" >/dev/null || result=1
     fi
   done
   for v in "$sv" "$pv"; do
@@ -85,7 +85,8 @@ sql() {
 start_server() {
   local name=$1 volume=$2 port=$3 number=$4
   MARIADB_ROOT_PASSWORD="$MARIADB_ROOT_PASSWORD" docker run -d --pull=never --label "core.qa.run=$id" \
-    --name "$name" --network "$network" -e MARIADB_ROOT_PASSWORD -e MARIADB_ROOT_HOST=localhost \
+    --name "$name" --network "$network" --memory 384m --cpus 0.5 --pids-limit 96 \
+    -e MARIADB_ROOT_PASSWORD -e MARIADB_ROOT_HOST=localhost \
     -v "$volume:/var/lib/mysql" -p "127.0.0.1:$port:3306" "$image" \
     --server-id="$number" --log-bin=qa-bin --relay-log=qa-relay --binlog-format=ROW \
     --sync-binlog=1 --innodb-flush-log-at-trx-commit=1 >/dev/null

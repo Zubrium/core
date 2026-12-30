@@ -10,10 +10,14 @@ smoke, recovery, 15-minute peak and two-hour endurance passed. The paired
 comparison passed five backends initially and SQLite/MinIO on repeat. See
 [commands, metrics and failed attempts](../tests/evidence/core-v3-pinned-admission.md).
 
-Physical MultiDisk/MultiNode placement, dedicated capacity and complete trusted
-physical balancing measurements remain unverified. No independent stand is
-currently available. MultiZone is explicitly deferred. CDN release integration
-and an immutable Core RC remain open.
+The [cross-node PostgreSQL test](../tests/evidence/core-v3-cross-node-postgres.md)
+passed 1/1 with synchronous replication and a controlled primary stop.
+The [MariaDB test](../tests/evidence/core-v3-mariadb-failover.md) passed 1/1
+with explicit catch-up and a controlled single-host fence.
+This does not validate production fencing or full physical placement.
+Complete MultiDisk/MultiNode acceptance, dedicated capacity and trusted
+physical balancing measurements remain unverified. MultiZone is explicitly
+deferred. CDN release integration and an immutable Core RC remain open.
 
 ## Earlier quota checks
 
