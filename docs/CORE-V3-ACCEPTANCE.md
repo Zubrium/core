@@ -191,8 +191,9 @@ release load evidence are recorded in the linked quota acceptance report.
 - **Directory refresh.** [Independent namespace refresh](../tests/evidence/core-v3-isolated-directory-refresh.md)
   preserves failed snapshots while refreshing healthy namespaces.
 - **Shard reconciliation.** [Independent reconciliation](../tests/evidence/core-v3-isolated-shard-sync.md)
-  now continues after individual shard failures. Startup with an unavailable
-  shard remains unverified and is not included in this result.
+  now continues after individual shard failures. [SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md)
+  verifies acquired lock release and corrected restart. Server-pool rollback
+  remains unverified.
 - **Server settings.** [New-connection durability checks](../tests/evidence/core-v3-server-durability.md)
   reject unsafe PostgreSQL and MariaDB settings. This does not establish
   ongoing configuration safety or independent replicas.
