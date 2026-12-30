@@ -14,6 +14,9 @@ const (
 	ResourceInteractive
 	ResourceBackground
 	CoordinatorStart
+	ResourcePinnedCritical
+	ResourcePinnedInteractive
+	ResourcePinnedBackground
 )
 
 type Outcome uint8

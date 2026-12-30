@@ -13,6 +13,10 @@ type GuardedPool struct {
 	Guard WriteGuard
 }
 
+func (p GuardedPool) PrepareWrite(ctx context.Context, query string, args ...any) (context.Context, func(), error) {
+	return prepareWrite(ctx, p.Pool, query, args...)
+}
+
 func (p GuardedPool) Exec(ctx context.Context, q string, args ...any) (CommandTag, error) {
 	if err := p.Guard.Check(ctx); err != nil {
 		return nil, err
@@ -53,6 +57,10 @@ func (p GuardedPool) Acquire(ctx context.Context) (Conn, error) {
 type guardedConn struct {
 	Conn
 	guard WriteGuard
+}
+
+func (c guardedConn) PrepareWrite(ctx context.Context, query string, args ...any) (context.Context, func(), error) {
+	return prepareWrite(ctx, c.Conn, query, args...)
 }
 
 func (c guardedConn) Exec(ctx context.Context, q string, args ...any) (CommandTag, error) {

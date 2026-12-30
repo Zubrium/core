@@ -14,6 +14,7 @@ import (
 // the resource scheduler on logging, aggregation or report I/O.
 type admissionStats struct {
 	lanes            [3]waitStats
+	pinned           [3]waitStats
 	starts           waitStats
 	fatal, uncertain atomic.Uint64
 }
@@ -44,6 +45,8 @@ func (a *admissionStats) Observe(_ context.Context, op core.TelemetryOperation, 
 	switch op {
 	case core.TelemetryResourceCritical, core.TelemetryResourceInteractive, core.TelemetryResourceBackground:
 		a.lanes[op-core.TelemetryResourceCritical].record(out, d)
+	case core.TelemetryResourcePinnedCritical, core.TelemetryResourcePinnedInteractive, core.TelemetryResourcePinnedBackground:
+		a.pinned[op-core.TelemetryResourcePinnedCritical].record(out, d)
 	case core.TelemetryCoordinatorStart:
 		a.starts.record(out, d)
 	}
@@ -70,5 +73,7 @@ func (s measuredSpan) End(out core.TelemetryOutcome) {
 	s.stats.Observe(context.Background(), s.op, out, time.Since(s.start))
 }
 func (a *admissionStats) snapshot() map[string]any {
-	return map[string]any{"critical": a.lanes[0].snapshot(), "interactive": a.lanes[1].snapshot(), "background": a.lanes[2].snapshot(), "coordinator_start": a.starts.snapshot(), "fatal": a.fatal.Load(), "unconfirmed": a.uncertain.Load()}
+	return map[string]any{"critical": a.lanes[0].snapshot(), "interactive": a.lanes[1].snapshot(), "background": a.lanes[2].snapshot(),
+		"pinned_critical": a.pinned[0].snapshot(), "pinned_interactive": a.pinned[1].snapshot(), "pinned_background": a.pinned[2].snapshot(),
+		"coordinator_start": a.starts.snapshot(), "fatal": a.fatal.Load(), "unconfirmed": a.uncertain.Load()}
 }

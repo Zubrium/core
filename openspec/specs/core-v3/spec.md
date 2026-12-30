@@ -719,3 +719,39 @@ through 1,200 to refine an observed interval.
 #### Scenario: All calibration stages pass
 - **WHEN** every configured stage passes
 - **THEN** the report identifies the highest passing target for subsequent release confirmation
+
+
+### Requirement: Pinned admission is observed independently
+
+Core MUST report pinned-connection admission separately from ordinary SQL
+admission, by priority and outcome. Observations MUST exclude credentials,
+SQL, paths and resource identifiers. A pinned queue refusal MUST remain an
+explicit overload result and MUST NOT consume ordinary admission capacity.
+
+#### Scenario: Pinned queue is exhausted
+
+- **WHEN** a pinned connection is held and the configured pinned queue is full
+- **THEN** the observer receives a pinned overload and ordinary admission remains available
+
+#### Scenario: Pinned request is cancelled
+
+- **WHEN** a caller cancels while waiting for a pinned connection
+- **THEN** the observer receives a pinned cancellation and the permit is not leaked
+
+### Requirement: SQLite writers wait before ordinary SQL admission
+
+SQLite write operations and transactions MUST acquire the per-database
+writer reservation before consuming an ordinary SQL permit. Waiting writers
+MUST NOT prevent independent reads from using available ordinary permits.
+All failure, cancellation, commit and rollback paths MUST release reservations.
+Write fencing MUST still be checked on writes and commits.
+
+#### Scenario: Independent read while writers are queued
+
+- **WHEN** a SQLite transaction holds the writer and two more writers wait
+- **THEN** an independent read succeeds within its deadline when ordinary permits are available
+
+#### Scenario: A fenced write fails
+
+- **WHEN** a guarded write is denied on a pool or pinned connection
+- **THEN** the reservation is released and a subsequent allowed write succeeds

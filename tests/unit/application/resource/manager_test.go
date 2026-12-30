@@ -7,7 +7,101 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Zubrium/core/v3/domain/telemetry"
 )
+
+type acquireObservation struct {
+	op      telemetry.Operation
+	outcome telemetry.Outcome
+}
+
+type acquireObserver struct{ events chan acquireObservation }
+
+func (o acquireObserver) Observe(_ context.Context, op telemetry.Operation, outcome telemetry.Outcome, _ time.Duration) {
+	o.events <- acquireObservation{op, outcome}
+}
+func (acquireObserver) Emit(context.Context, telemetry.Event, telemetry.Outcome) {}
+func (acquireObserver) Start(ctx context.Context, _ telemetry.Operation) (context.Context, telemetry.Span) {
+	return ctx, nil
+}
+
+func TestPinnedAdmissionObservationsAreSeparate(t *testing.T) {
+	cfg := testConfig()
+	cfg.PinnedConnections = 1
+	cfg.Interactive.Queue = 0
+	observer := acquireObserver{make(chan acquireObservation, 4)}
+	m, err := NewObserved(cfg, observer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	release, err := m.AcquirePinned(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := m.AcquirePinned(t.Context(), Interactive); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("pinned overflow: %v", err)
+	}
+	ordinary, err := m.Acquire(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinary()
+	for _, want := range []acquireObservation{
+		{telemetry.ResourcePinnedInteractive, telemetry.Success},
+		{telemetry.ResourcePinnedInteractive, telemetry.Overloaded},
+		{telemetry.ResourceInteractive, telemetry.Success},
+	} {
+		if got := <-observer.events; got != want {
+			t.Fatalf("observation=%+v want=%+v", got, want)
+		}
+	}
+}
+
+func TestPinnedAdmissionCancellationIsObserved(t *testing.T) {
+	cfg := testConfig()
+	cfg.PinnedConnections = 1
+	observer := acquireObserver{make(chan acquireObservation, 4)}
+	m, err := NewObserved(cfg, observer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	release, err := m.AcquirePinned(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	<-observer.events
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		r, err := m.AcquirePinned(ctx, Interactive)
+		if err == nil {
+			r()
+		}
+		done <- err
+	}()
+	waitQueued(t, m.pinned, Interactive, 1)
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel: %v", err)
+	}
+	if got := <-observer.events; got != (acquireObservation{telemetry.ResourcePinnedInteractive, telemetry.Cancelled}) {
+		t.Fatalf("observation: %+v", got)
+	}
+	release()
+	next, err := m.AcquirePinned(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next()
+	if got := <-observer.events; got != (acquireObservation{telemetry.ResourcePinnedInteractive, telemetry.Success}) {
+		t.Fatalf("reacquisition: %+v", got)
+	}
+}
 
 func testConfig() Config {
 	lane := Lane{MaxConcurrent: 3, Reserved: 1, Queue: 2, Wait: time.Second}

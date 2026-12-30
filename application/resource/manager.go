@@ -97,11 +97,30 @@ func New(cfg Config) (*Manager, error) {
 
 // AcquirePinned reserves a physical connection for an external-I/O lifetime.
 // Its caller must acquire ordinary admission separately for SQL operations.
-func (m *Manager) AcquirePinned(ctx context.Context, c Class) (func(), error) {
+func (m *Manager) AcquirePinned(ctx context.Context, c Class) (release func(), result error) {
 	if m == nil || m.pinned == nil {
 		return nil, ErrInvalid
 	}
+	if m.observer != nil && ctx != nil && c < classCount {
+		start := time.Now()
+		defer func() {
+			m.observeAcquire(ctx, telemetry.ResourcePinnedCritical+telemetry.Operation(c), result, time.Since(start))
+		}()
+	}
 	return m.pinned.Acquire(ctx, c)
+}
+
+func (m *Manager) observeAcquire(ctx context.Context, op telemetry.Operation, err error, elapsed time.Duration) {
+	outcome := telemetry.Success
+	switch {
+	case errors.Is(err, ErrOverloaded):
+		outcome = telemetry.Overloaded
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		outcome = telemetry.Cancelled
+	case err != nil:
+		outcome = telemetry.Failed
+	}
+	m.observer.Observe(ctx, op, outcome, elapsed)
 }
 
 func (m *Manager) eligible(c Class) bool {
@@ -183,16 +202,7 @@ func (m *Manager) Acquire(ctx context.Context, c Class) (release func(), result 
 	if m != nil && m.observer != nil && ctx != nil && c < classCount {
 		start := time.Now()
 		defer func() {
-			outcome := telemetry.Success
-			switch {
-			case errors.Is(result, ErrOverloaded):
-				outcome = telemetry.Overloaded
-			case errors.Is(result, context.Canceled), errors.Is(result, context.DeadlineExceeded):
-				outcome = telemetry.Cancelled
-			case result != nil:
-				outcome = telemetry.Failed
-			}
-			m.observer.Observe(ctx, telemetry.ResourceCritical+telemetry.Operation(c), outcome, time.Since(start))
+			m.observeAcquire(ctx, telemetry.ResourceCritical+telemetry.Operation(c), result, time.Since(start))
 		}()
 	}
 	return m.acquire(ctx, c)

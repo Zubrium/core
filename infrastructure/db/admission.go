@@ -60,6 +60,11 @@ func (r *leasedRows) Next() bool {
 }
 func (r *leasedRows) Close() error { defer r.release(); return r.Rows.Close() }
 func (p LimitedPool) Exec(ctx context.Context, q string, args ...any) (CommandTag, error) {
+	ctx, writeDone, err := prepareWrite(ctx, p.Pool, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer writeDone()
 	release, err := p.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -95,16 +100,22 @@ type leasedTx struct {
 func (t *leasedTx) Commit(ctx context.Context) error   { defer t.release(); return t.Tx.Commit(ctx) }
 func (t *leasedTx) Rollback(ctx context.Context) error { defer t.release(); return t.Tx.Rollback(ctx) }
 func (p LimitedPool) Begin(ctx context.Context) (Tx, error) {
+	ctx, writeDone, err := prepareWrite(ctx, p.Pool, "")
+	if err != nil {
+		return nil, err
+	}
 	release, err := p.acquire(ctx)
 	if err != nil {
+		writeDone()
 		return nil, err
 	}
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
 		release()
+		writeDone()
 		return nil, err
 	}
-	return &leasedTx{tx, release}, nil
+	return &leasedTx{tx, sync.OnceFunc(func() { writeDone(); release() })}, nil
 }
 
 type leasedConn struct {
@@ -119,6 +130,11 @@ func (c *leasedConn) acquire(ctx context.Context) (func(), error) {
 }
 
 func (c *leasedConn) Exec(ctx context.Context, q string, args ...any) (CommandTag, error) {
+	ctx, writeDone, err := prepareWrite(ctx, c.Conn, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer writeDone()
 	release, err := c.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -149,16 +165,22 @@ func (c *leasedConn) Query(ctx context.Context, q string, args ...any) (Rows, er
 }
 
 func (c *leasedConn) Begin(ctx context.Context) (Tx, error) {
+	ctx, writeDone, err := prepareWrite(ctx, c.Conn, "")
+	if err != nil {
+		return nil, err
+	}
 	release, err := c.acquire(ctx)
 	if err != nil {
+		writeDone()
 		return nil, err
 	}
 	tx, err := c.Conn.Begin(ctx)
 	if err != nil {
 		release()
+		writeDone()
 		return nil, err
 	}
-	return &leasedTx{tx, release}, nil
+	return &leasedTx{tx, sync.OnceFunc(func() { writeDone(); release() })}, nil
 }
 
 func (c *leasedConn) Release() { c.once.Do(func() { defer c.release(); c.Conn.Release() }) }

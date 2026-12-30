@@ -22,6 +22,7 @@ type sqlExecutor interface {
 }
 
 type sqlitePool struct{ database *SQLiteDatabase }
+type writerLeaseKey struct{}
 type sqliteTx struct {
 	database      *SQLiteDatabase
 	tx            *gorm.DB
@@ -47,6 +48,41 @@ type sqliteRows struct{ rows *sql.Rows }
 type sqliteTag struct{ affected int64 }
 
 func (d *SQLiteDatabase) RelationalPool() sqldb.Pool { return sqlitePool{database: d} }
+
+// PrepareWrite waits for SQLite's single writer before consuming a shared
+// SQL permit. Advisory locks and notifications do not use the SQLite writer.
+func (p sqlitePool) PrepareWrite(ctx context.Context, query string, args ...any) (context.Context, func(), error) {
+	return p.database.prepareWrite(ctx, query, args...)
+}
+
+func (c *sqliteConn) PrepareWrite(ctx context.Context, query string, args ...any) (context.Context, func(), error) {
+	if c == nil || c.conn == nil {
+		return nil, nil, errors.New("SQLite connection is unavailable")
+	}
+	return c.database.prepareWrite(ctx, query, args...)
+}
+
+func (d *SQLiteDatabase) prepareWrite(ctx context.Context, query string, args ...any) (context.Context, func(), error) {
+	if query != "" {
+		if _, ok := adapters.Notification(query, args); ok || adapters.IsTransactionAdvisoryLock(query) {
+			return ctx, func() {}, nil
+		}
+		if _, _, ok := adapters.AdvisoryCall(query, args); ok {
+			return ctx, func() {}, nil
+		}
+	}
+	if ctx == nil || d == nil {
+		return nil, nil, errors.New("invalid SQLite writer configuration")
+	}
+	if ctx.Value(writerLeaseKey{}) == d {
+		return ctx, func() {}, nil
+	}
+	release, err := d.acquireWriter(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return context.WithValue(ctx, writerLeaseKey{}, d), sync.OnceFunc(release), nil
+}
 
 func (p sqlitePool) Exec(ctx context.Context, query string, args ...any) (sqldb.CommandTag, error) {
 	if p.database == nil || p.database.SQL == nil {
@@ -132,6 +168,9 @@ func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if ctx.Value(writerLeaseKey{}) == d {
+		return func() {}, nil
 	}
 	wait, cancel := context.WithTimeout(ctx, d.busyTimeout)
 	defer cancel()

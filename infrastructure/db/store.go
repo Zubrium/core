@@ -67,3 +67,17 @@ type Pool interface {
 	Acquire(context.Context) (Conn, error)
 	Close() error
 }
+
+// WriteAdmission optionally queues a write before ordinary SQL admission.
+// The returned context is used only for the corresponding operation. The
+// caller releases the reservation after that operation or transaction ends.
+type WriteAdmission interface {
+	PrepareWrite(context.Context, string, ...any) (context.Context, func(), error)
+}
+
+func prepareWrite(ctx context.Context, target any, query string, args ...any) (context.Context, func(), error) {
+	if admission, ok := target.(WriteAdmission); ok {
+		return admission.PrepareWrite(ctx, query, args...)
+	}
+	return ctx, func() {}, nil
+}

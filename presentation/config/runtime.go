@@ -32,6 +32,9 @@ const (
 	TelemetryResourceInteractive                   = telemetry.ResourceInteractive
 	TelemetryResourceBackground                    = telemetry.ResourceBackground
 	TelemetryCoordinatorStart                      = telemetry.CoordinatorStart
+	TelemetryResourcePinnedCritical                = telemetry.ResourcePinnedCritical
+	TelemetryResourcePinnedInteractive             = telemetry.ResourcePinnedInteractive
+	TelemetryResourcePinnedBackground              = telemetry.ResourcePinnedBackground
 	TelemetrySuccess                               = telemetry.Success
 	TelemetryOverloaded                            = telemetry.Overloaded
 	TelemetryCancelled                             = telemetry.Cancelled
