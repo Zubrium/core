@@ -175,12 +175,14 @@ release load evidence are recorded in the linked quota acceptance report.
 
 ## Open release gates
 
-- **Physical resilience.** No independent MultiDisk/MultiNode deployment or
+- **Physical resilience.** No fully accepted MultiDisk/MultiNode deployment or
   trusted infrastructure authority was available for acceptance. Physical
   MultiZone acceptance is explicitly deferred. The signed
   verifier tests use a test signer. The PostgreSQL fenced failover uses a
   controlled local fence and does not prove production placement or MariaDB
-  failover. See [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
+  failover. A [two-filesystem smoke](../tests/evidence/core-v3-two-filesystems-smoke.md)
+  verified object failover and repair on an external SSD without a disk outage.
+  See [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
   [controlled failover](../tests/evidence/core-v3-fenced-failover.md).
 - **Physical balancing measurements.** Routing observations, the Linux
   process sampler, mTLS transport and evidence validation are tested.
