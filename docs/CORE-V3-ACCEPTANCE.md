@@ -182,7 +182,9 @@ release load evidence are recorded in the linked quota acceptance report.
   controlled local fence and does not prove production placement or MariaDB
   failover. A [two-filesystem smoke](../tests/evidence/core-v3-two-filesystems-smoke.md)
   verified object failover and repair on an external SSD without a disk outage.
-  See [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
+  A [cross-node smoke](../tests/evidence/core-v3-cross-node-smoke.md) also
+  verified FS/MinIO object recovery over SSH. See
+  [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
   [controlled failover](../tests/evidence/core-v3-fenced-failover.md).
 - **Physical balancing measurements.** Routing observations, the Linux
   process sampler, mTLS transport and evidence validation are tested.
