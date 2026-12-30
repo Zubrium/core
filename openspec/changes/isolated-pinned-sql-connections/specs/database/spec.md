@@ -44,3 +44,13 @@ and any dedicated listener before opening the database.
 
 - **WHEN** the configured pool cannot hold the SQL and pinned budgets
 - **THEN** Runtime configuration is rejected before opening the database
+
+### Requirement: Recovery yields when pinned capacity is exhausted
+
+Background object recovery SHALL defer the remaining batch when admission
+rejects work. Unfinished objects SHALL remain available for the next pass.
+
+#### Scenario: An active transfer occupies the pinned budget
+
+- **WHEN** recovery cannot acquire a connection within the configured budget
+- **THEN** recovery leaves the object unchanged and returns for a later pass

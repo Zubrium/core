@@ -48,10 +48,19 @@ func RecoverPendingWithReplicas(ctx context.Context, pool sqldb.Pool, store Obje
 	}
 	for _, item := range items {
 		if err := recoverOne(ctx, pool, store, item.id, item.key, before, replicas); err != nil {
+			// Recovery is best effort. A later maintenance pass can retry when
+			// active transfers release their pinned connections.
+			if errors.Is(err, sqldb.ErrOverloaded) {
+				return nil
+			}
 			return err
 		}
 	}
-	return recoverStaged(ctx, pool, store, before, limit-len(items))
+	err = recoverStaged(ctx, pool, store, before, limit-len(items))
+	if errors.Is(err, sqldb.ErrOverloaded) {
+		return nil
+	}
+	return err
 }
 
 func recoverOne(ctx context.Context, pool sqldb.Pool, store ObjectWriter, id uuid.UUID, key string, before time.Time, replicas *objectinfra.ReplicaWriter) error {

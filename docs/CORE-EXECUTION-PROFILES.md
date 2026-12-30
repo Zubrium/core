@@ -26,6 +26,8 @@ one dedicated notification listener. Each pinned SQL statement or transaction
 also acquires ordinary SQL admission. Connection limits are per Core process.
 Session advisory lock waits and unlocks use the pinned budget so the lock holder
 can still obtain SQL admission to finish its work.
+Object recovery defers the remaining batch on admission overload and retries
+on a subsequent maintenance pass.
 Pinned requests use the configured class queue and wait bounds. A full queue
 returns an overload error. Release or discard the connection when finished.
 
