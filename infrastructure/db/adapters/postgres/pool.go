@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -16,6 +17,15 @@ type PostgreSQLPoolConfig struct {
 }
 
 func OpenPostgreSQL(ctx context.Context, cfg PostgreSQLPoolConfig) (*pgxpool.Pool, error) {
+	return openPostgreSQL(ctx, cfg, false)
+}
+
+// OpenDurablePostgreSQL verifies every new physical connection before use.
+func OpenDurablePostgreSQL(ctx context.Context, cfg PostgreSQLPoolConfig) (*pgxpool.Pool, error) {
+	return openPostgreSQL(ctx, cfg, true)
+}
+
+func openPostgreSQL(ctx context.Context, cfg PostgreSQLPoolConfig, durable bool) (*pgxpool.Pool, error) {
 	if cfg.URL == "" || cfg.MinConnections < 0 || cfg.MaxConnections < 1 || cfg.MinConnections > cfg.MaxConnections || cfg.ConnectTimeout <= 0 || cfg.MaxLifetime <= 0 || cfg.MaxIdleTime <= 0 || cfg.HealthInterval <= 0 {
 		return nil, errors.New("invalid database pool configuration")
 	}
@@ -26,6 +36,11 @@ func OpenPostgreSQL(ctx context.Context, cfg PostgreSQLPoolConfig) (*pgxpool.Poo
 	// Every Core query names its bounded-context schema explicitly. Restrict
 	// search_path to built-ins so a relation cannot be shadowed by user objects.
 	parsed.ConnConfig.RuntimeParams["search_path"] = "pg_catalog"
+	if durable {
+		parsed.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+			return VerifyDurability(ctx, conn)
+		}
+	}
 	parsed.MinConns, parsed.MaxConns = cfg.MinConnections, cfg.MaxConnections
 	parsed.MaxConnLifetime, parsed.MaxConnIdleTime, parsed.HealthCheckPeriod = cfg.MaxLifetime, cfg.MaxIdleTime, cfg.HealthInterval
 	connectCtx, cancel := context.WithTimeout(ctx, cfg.ConnectTimeout)

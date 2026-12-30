@@ -188,6 +188,9 @@ release load evidence are recorded in the linked quota acceptance report.
 
 ## Open release gates
 
+- **Server settings.** [New-connection durability checks](../tests/evidence/core-v3-server-durability.md)
+  reject unsafe PostgreSQL and MariaDB settings. This does not establish
+  ongoing configuration safety or independent replicas.
 - **Physical resilience.** No fully accepted MultiDisk/MultiNode deployment or
   trusted infrastructure authority was available for acceptance. Physical
   MultiZone acceptance is explicitly deferred. The signed

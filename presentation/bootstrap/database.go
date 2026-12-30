@@ -31,11 +31,15 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 	batchSize := cfg.InvalidationBatchSize
 	switch cfg.Database.Type {
 	case config.DatabaseTypePostgres:
+		open := pgadapter.OpenPostgreSQL
+		if cfg.ResilienceProfile != topology.Standalone {
+			open = pgadapter.OpenDurablePostgreSQL
+		}
 		migrationDatabase := cfg.Database
 		migrationDatabase.URL = cfg.MigrationDatabaseURL
 		migrationDatabase.MinConnections = 0
 		migrationDatabase.MaxConnections = 2
-		migrationPool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(migrationDatabase))
+		migrationPool, err := open(ctx, postgresPoolConfig(migrationDatabase))
 		if err != nil {
 			return nil, fmt.Errorf("open Core migration database: %w", err)
 		}
@@ -60,10 +64,14 @@ func openDatabase(ctx context.Context, cfg config.RuntimeConfig, existingSQLite 
 			database.WatchCacheInvalidations(ctx, batchSize*2, reset, deliver, report)
 		}}, nil
 	case config.DatabaseTypeMariaDB:
+		open := mariaadapter.OpenMariaDB
+		if cfg.ResilienceProfile != topology.Standalone {
+			open = mariaadapter.OpenDurableMariaDB
+		}
 		migrationConfig := cfg.Database
 		migrationConfig.URL = cfg.MigrationDatabaseURL
 		migrationConfig.MinConnections, migrationConfig.MaxConnections = 0, 2
-		migration, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(migrationConfig))
+		migration, err := open(ctx, mariaPoolConfig(migrationConfig))
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +175,11 @@ func openServerRuntime(ctx context.Context, cfg config.RuntimeConfig, resourceID
 	open := func(ctx context.Context, database config.DatabaseConfig) (*watchedPool, error) {
 		switch database.Type {
 		case config.DatabaseTypePostgres:
-			pool, err := pgadapter.OpenPostgreSQL(ctx, postgresPoolConfig(database))
+			open := pgadapter.OpenPostgreSQL
+			if cfg.ResilienceProfile != topology.Standalone {
+				open = pgadapter.OpenDurablePostgreSQL
+			}
+			pool, err := open(ctx, postgresPoolConfig(database))
 			if err != nil {
 				return nil, err
 			}
@@ -188,7 +200,11 @@ func openServerRuntime(ctx context.Context, cfg config.RuntimeConfig, resourceID
 				pgadapter.WatchCacheInvalidations(ctx, pool, reset, deliver, report)
 			}}, nil
 		case config.DatabaseTypeMariaDB:
-			pool, err := mariaadapter.OpenMariaDB(ctx, mariaPoolConfig(database))
+			open := mariaadapter.OpenMariaDB
+			if cfg.ResilienceProfile != topology.Standalone {
+				open = mariaadapter.OpenDurableMariaDB
+			}
+			pool, err := open(ctx, mariaPoolConfig(database))
 			if err != nil {
 				return nil, err
 			}

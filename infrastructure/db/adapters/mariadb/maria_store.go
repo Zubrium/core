@@ -34,6 +34,15 @@ type MariaDBConfig struct {
 }
 
 func OpenMariaDB(ctx context.Context, cfg MariaDBConfig) (*MariaDB, error) {
+	return openMariaDB(ctx, cfg, false)
+}
+
+// OpenDurableMariaDB verifies every new physical connection before use.
+func OpenDurableMariaDB(ctx context.Context, cfg MariaDBConfig) (*MariaDB, error) {
+	return openMariaDB(ctx, cfg, true)
+}
+
+func openMariaDB(ctx context.Context, cfg MariaDBConfig, durable bool) (*MariaDB, error) {
 	if ctx == nil || cfg.MinConnections < 0 || cfg.MaxConnections < 1 || cfg.MinConnections > cfg.MaxConnections ||
 		cfg.ConnectTimeout <= 0 || cfg.MaxLifetime <= 0 || cfg.MaxIdleTime <= 0 {
 		return nil, errors.New("invalid MariaDB connection limits")
@@ -50,6 +59,9 @@ func OpenMariaDB(ctx context.Context, cfg MariaDBConfig) (*MariaDB, error) {
 	if err != nil {
 		return nil, errors.New("invalid MariaDB connection configuration")
 	}
+	if durable {
+		connector = durableConnector{connector}
+	}
 	sqlDB := sql.OpenDB(connector)
 	sqlDB.SetMaxOpenConns(cfg.MaxConnections)
 	sqlDB.SetMaxIdleConns(cfg.MaxConnections)
@@ -59,6 +71,10 @@ func OpenMariaDB(ctx context.Context, cfg MariaDBConfig) (*MariaDB, error) {
 	defer cancel()
 	if err := sqlDB.PingContext(connectCtx); err != nil {
 		_ = sqlDB.Close()
+		var inspection durabilityInspectionError
+		if errors.As(err, &inspection) {
+			return nil, fmt.Errorf("verify MariaDB durability: %w", inspection)
+		}
 		return nil, errors.New("connect to MariaDB failed")
 	}
 	orm, err := gorm.Open(gormmysql.New(gormmysql.Config{Conn: sqlDB, SkipInitializeWithVersion: true, DontSupportRenameIndex: true}), &gorm.Config{
