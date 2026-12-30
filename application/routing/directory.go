@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -226,17 +227,26 @@ func (d *Directory) RemoveStore(id string) error {
 	return nil
 }
 
+// RefreshAll attempts every namespace, retaining the previous verified
+// snapshot for any namespace whose refresh fails.
 func (d *Directory) RefreshAll(ctx context.Context) error {
+	if ctx == nil {
+		return ErrPlacement
+	}
 	d.mu.RLock()
 	keys := make([]location, 0, len(d.routes))
 	for key := range d.routes {
 		keys = append(keys, key)
 	}
 	d.mu.RUnlock()
+	var errs []error
 	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
 		if err := d.refresh(ctx, key); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("refresh %s/%s: %w", key.module, key.namespace, err))
 		}
 	}
-	return nil
+	return errors.Join(append(errs, ctx.Err())...)
 }

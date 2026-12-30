@@ -188,6 +188,8 @@ release load evidence are recorded in the linked quota acceptance report.
 
 ## Open release gates
 
+- **Directory refresh.** [Independent namespace refresh](../tests/evidence/core-v3-isolated-directory-refresh.md)
+  preserves failed snapshots while refreshing healthy namespaces.
 - **Shard reconciliation.** [Independent reconciliation](../tests/evidence/core-v3-isolated-shard-sync.md)
   now continues after individual shard failures. Startup with an unavailable
   shard remains unverified and is not included in this result.
