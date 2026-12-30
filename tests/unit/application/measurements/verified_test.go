@@ -136,3 +136,39 @@ func TestVerifiedMeasuredReturnsDetachedEvidence(t *testing.T) {
 		t.Fatalf("source modified through returned data: %v", err)
 	}
 }
+
+func TestVerifiedSourceRejectsIncompletePhysicalInventoryAndWindows(t *testing.T) {
+	for _, scenario := range []string{"missing shard", "unsynchronized windows", "excess partition demand"} {
+		t.Run(scenario, func(t *testing.T) {
+			value, policy := verifiedFixture()
+			switch scenario {
+			case "missing shard":
+				policy.Shards["other"] = policy.Shards["system"]
+			case "unsynchronized windows":
+				policy.Shards["other"] = policy.Shards["system"]
+				shard := value.Snapshot.Shards[0]
+				shard.ID = "other"
+				value.Snapshot.Shards = append(value.Snapshot.Shards, shard)
+				sample := value.Snapshot.Samples[0]
+				sample.Shard, sample.At = "other", sample.At.Add(time.Second)
+				value.Snapshot.Samples = append(value.Snapshot.Samples, sample)
+				for _, e := range append([]Evidence(nil), value.Evidence...) {
+					if e.IsPartition {
+						continue
+					}
+					e.Shard, e.From, e.To = "other", e.From.Add(time.Second), e.To.Add(time.Second)
+					value.Evidence = append(value.Evidence, e)
+				}
+			case "excess partition demand":
+				value.Snapshot.Partitions[0].Demand[balancing.CPU] = 31
+			}
+			source, err := NewVerifiedSource(measuredStub{value}, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = source.ReadMeasured(t.Context(), "engine", "records"); !errors.Is(err, ErrIncomplete) {
+				t.Fatalf("accepted %s: %v", scenario, err)
+			}
+		})
+	}
+}

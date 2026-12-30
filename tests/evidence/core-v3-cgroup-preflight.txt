@@ -1,0 +1,13 @@
+run=d9010fb016054c81b16fb0a0dfa3c5a8
+container=core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8
+workdir=/private/tmp/core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8
+binary=/private/tmp/core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8/metrics.test
+overlay=/private/tmp/core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8/overlay.json
+tool_temp=/private/tmp/core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8/tmp
+container_probe=/tmp/core-cgroup-d9010fb016054c81b16fb0a0dfa3c5a8-probe
+image=sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+network=none
+volumes=none; read-only host binary bind
+ports=none
+limits=0.5 CPU, 128 MiB, 32 pids; 1 MiB probe
+cleanup=only labeled container and exact run files

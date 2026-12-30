@@ -187,13 +187,15 @@ release load evidence are recorded in the linked quota acceptance report.
   [placement requirements](CORE-V3-PLACEMENT-PROOFS.md) and
   [controlled failover](../tests/evidence/core-v3-fenced-failover.md).
 - **Physical balancing measurements.** Routing observations, the Linux
-  process sampler, mTLS transport and evidence validation are tested.
+  process and cgroup samplers, mTLS transport and evidence validation are tested.
   A trusted source of all eight metrics, physical resource identities and
   verified partition attribution across every runtime is still required.
   The source must pass the eight scenarios in
   [the measurement contract](../openspec/specs/core-v3-balancing-measurements/spec.md).
   Signed placement and measured-evidence transport checks are recorded in
   [local transport evidence](../tests/evidence/core-v3-authority-transport.md).
+  The [cgroup smoke](../tests/evidence/core-v3-cgroup-sampling.md) covers raw
+  counters only.
 - **Dedicated capacity.** Shared GitHub runners passed the recorded offered
   rates and do not establish maximum capacity or independent failure zones.
   The reproducible dedicated-host tests remain open.

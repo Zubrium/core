@@ -140,7 +140,7 @@ func (s *VerifiedSource) ReadMeasured(ctx context.Context, module, namespace str
 	}
 	snapshot := measured.Snapshot
 	const metrics = int(balancing.Queue) + 1
-	if len(snapshot.Shards) == 0 || len(snapshot.Samples) < len(snapshot.Shards) ||
+	if len(snapshot.Shards) == 0 || len(snapshot.Shards) != len(s.policy.Shards) || len(snapshot.Samples) < len(snapshot.Shards) ||
 		len(snapshot.Samples) > s.policy.MaxEvidence/metrics ||
 		len(snapshot.Partitions) > s.policy.MaxEvidence/metrics-len(snapshot.Samples) {
 		return MeasuredSnapshot{}, ErrIncomplete
@@ -178,6 +178,8 @@ func (s *VerifiedSource) ReadMeasured(ctx context.Context, module, namespace str
 	}
 	expected := make(map[key]Resource)
 	latest := make(map[string]time.Time)
+	latestUsage := make(map[string]balancing.Vector)
+	windowShards := make(map[int64]int)
 	add := func(k key, shard balancing.Shard) bool {
 		if _, exists := expected[k]; exists || len(expected) >= s.policy.MaxEvidence {
 			return false
@@ -192,7 +194,9 @@ func (s *VerifiedSource) ReadMeasured(ctx context.Context, module, namespace str
 		}
 		if sample.At.After(latest[sample.Shard]) {
 			latest[sample.Shard] = sample.At
+			latestUsage[sample.Shard] = sample.Usage
 		}
+		windowShards[sample.At.UnixNano()]++
 		for m, v := range sample.Usage {
 			if !validError(v) || !add(key{shard: sample.Shard, metric: balancing.Metric(m), end: sample.At.UnixNano()}, shard) {
 				return MeasuredSnapshot{}, ErrIncomplete
@@ -204,18 +208,30 @@ func (s *VerifiedSource) ReadMeasured(ctx context.Context, module, namespace str
 			return MeasuredSnapshot{}, ErrIncomplete
 		}
 	}
+	// Each observation window must cover the entire inventory. Duplicate
+	// shard/time pairs are rejected by add above.
+	for _, count := range windowShards {
+		if count != len(shards) {
+			return MeasuredSnapshot{}, ErrIncomplete
+		}
+	}
 	parts := make(map[uint32]bool)
+	assigned := make(map[string]balancing.Vector)
 	for _, part := range snapshot.Partitions {
 		shard, ok := shards[part.Owner]
 		if !ok || part.Namespace != namespace || part.Generation <= 0 || parts[part.ID] || part.Present != balancing.AllMetrics {
 			return MeasuredSnapshot{}, ErrIncomplete
 		}
 		parts[part.ID] = true
+		contribution := assigned[part.Owner]
 		for m, v := range part.Demand {
-			if !validError(v) || !add(key{shard: part.Owner, part: part.ID, demand: true, metric: balancing.Metric(m), end: latest[part.Owner].UnixNano()}, shard) {
+			contribution[m] += v
+			if !validError(v) || !validError(contribution[m]) || contribution[m] > latestUsage[part.Owner][m] ||
+				!add(key{shard: part.Owner, part: part.ID, demand: true, metric: balancing.Metric(m), end: latest[part.Owner].UnixNano()}, shard) {
 				return MeasuredSnapshot{}, ErrIncomplete
 			}
 		}
+		assigned[part.Owner] = contribution
 	}
 	if len(expected) != len(measured.Evidence) {
 		return MeasuredSnapshot{}, ErrIncomplete
