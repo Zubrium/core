@@ -20,6 +20,8 @@ This does not validate production fencing or full physical placement.
 Complete MultiDisk/MultiNode acceptance, dedicated capacity and trusted
 physical balancing measurements remain unverified. MultiZone is explicitly
 deferred. CDN release integration and an immutable Core RC remain open.
+The [local verification](../tests/evidence/core-v3-local-verification-6496b94.md)
+records the current checks and their scope.
 
 ## Earlier quota checks
 
