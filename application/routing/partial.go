@@ -26,7 +26,7 @@ func (s *Snapshot) ListPartial(ctx context.Context, module, ns, scope, id string
 	result := data.PartialPage{Complete: true}
 	var merged pageMerge
 	for owner, owned := range relevant {
-		finished := s.observe(owner, 0, false)
+		finished := s.observePartitions(owner, owned)
 		keys, records, next, e := s.stores[owner].List(ctx, module, ns, scope, id, "", selectors, limit)
 		finished.finish()
 		if e != nil {

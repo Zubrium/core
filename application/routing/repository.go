@@ -20,7 +20,21 @@ type Snapshot struct {
 	owners            []string
 	stores            map[string]data.Repository
 	all               []string
+	hashAttribution   map[string]partitionAttribution
 	observer          OperationObserver
+}
+
+type partitionAttribution struct {
+	partition uint32
+	known     bool
+}
+
+func addAttribution(index map[string]partitionAttribution, owner string, partition uint32) {
+	if _, exists := index[owner]; exists {
+		index[owner] = partitionAttribution{}
+	} else {
+		index[owner] = partitionAttribution{partition: partition, known: true}
+	}
 }
 
 // Attempt describes one completed call to a physical owner. Lists may span
@@ -56,6 +70,16 @@ func (s *Snapshot) observe(shard string, part uint32, known bool) attemptTimer {
 	return attemptTimer{observer: s.observer, start: time.Now(), attempt: Attempt{Module: s.module, Namespace: s.namespace, Shard: shard, Partition: part, PartitionKnown: known, Generation: s.generation}}
 }
 
+// A scoped list can be attributed only when this owner serves exactly one of
+// the partitions that may contain the scope. The returned rows alone cannot
+// establish that, since a page can be empty or truncated.
+func (s *Snapshot) observePartitions(owner string, partitions []uint32) attemptTimer {
+	if len(partitions) == 1 {
+		return s.observe(owner, partitions[0], true)
+	}
+	return s.observe(owner, 0, false)
+}
+
 func (s *Snapshot) observeKey(module string, key data.Key) attemptTimer {
 	if s.observer == nil {
 		return attemptTimer{}
@@ -72,13 +96,21 @@ func NewSnapshot(module, namespace string, generation uint64, p topology.Placeme
 		return nil, ErrPlacement
 	}
 	s := &Snapshot{module: module, namespace: namespace, generation: generation, policy: p, owners: append([]string(nil), owners...), stores: make(map[string]data.Repository)}
-	for _, id := range s.owners {
+	if p.Strategy == topology.Hash {
+		// Ordinary hash lists can touch every partition. Compute their owner
+		// attribution once rather than allocating a partition list per request.
+		s.hashAttribution = make(map[string]partitionAttribution)
+	}
+	for part, id := range s.owners {
 		if id == "" || stores[id] == nil {
 			return nil, ErrPlacement
 		}
 		if _, ok := s.stores[id]; !ok {
 			s.all = append(s.all, id)
 			s.stores[id] = stores[id]
+		}
+		if s.hashAttribution != nil {
+			addAttribution(s.hashAttribution, id, uint32(part))
 		}
 	}
 	return s, nil
@@ -265,6 +297,21 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 	if err != nil {
 		return nil, nil, "", err
 	}
+	var observedPartitions map[string]partitionAttribution
+	if s.observer != nil {
+		if s.policy.Strategy == topology.Hash && t != topology.InternalScope {
+			observedPartitions = s.hashAttribution
+		} else {
+			parts, err := topology.ScopePartitions(s.policy, t, id)
+			if err != nil {
+				return nil, nil, "", err
+			}
+			observedPartitions = make(map[string]partitionAttribution)
+			for _, part := range parts {
+				addAttribution(observedPartitions, s.owners[part], part)
+			}
+		}
+	}
 	var merged pageMerge
 	for _, owner := range owners {
 		if err := ctx.Err(); err != nil {
@@ -275,7 +322,11 @@ func (s *Snapshot) page(ctx context.Context, m, ns, t, id, after string, selecto
 		var records []data.Record
 		var next string
 		var err error
-		finished := s.observe(owner, 0, false)
+		var finished attemptTimer
+		if s.observer != nil {
+			attribution := observedPartitions[owner]
+			finished = s.observe(owner, attribution.partition, attribution.known)
+		}
 		if expired {
 			keys, records, next, err = r.ListExpired(ctx, m, ns, t, id, after, limit)
 		} else {

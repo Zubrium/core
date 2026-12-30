@@ -192,7 +192,7 @@ func TestSQLiteRuntimeRecordsRoutingAttempts(t *testing.T) {
 			continue
 		}
 		for series, total := range values {
-			if series.Module != "engine.test" || series.Namespace != "records" || series.Shard != "system" {
+			if series.Module != "engine.test" || series.Namespace != "records" || series.Shard != "system" || series.PartitionKnown && series.Partition != 0 {
 				t.Fatalf("unexpected series %+v", series)
 			}
 			if series.PartitionKnown {
@@ -202,7 +202,7 @@ func TestSQLiteRuntimeRecordsRoutingAttempts(t *testing.T) {
 			}
 		}
 	}
-	if known != 2 || unknown != 1 {
+	if known != 3 || unknown != 0 {
 		t.Fatalf("known=%d unknown=%d", known, unknown)
 	}
 }

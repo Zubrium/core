@@ -196,6 +196,8 @@ release load evidence are recorded in the linked quota acceptance report.
   [local transport evidence](../tests/evidence/core-v3-authority-transport.md).
   The [cgroup smoke](../tests/evidence/core-v3-cgroup-sampling.md) covers raw
   counters only.
+  [Scoped list attribution](../tests/evidence/core-v3-list-attribution.md)
+  covers unique-owner partition observations and the SQLite runtime.
 - **Dedicated capacity.** Shared GitHub runners passed the recorded offered
   rates and do not establish maximum capacity or independent failure zones.
   The reproducible dedicated-host tests remain open.
