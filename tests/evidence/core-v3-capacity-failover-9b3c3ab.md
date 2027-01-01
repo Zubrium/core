@@ -27,7 +27,7 @@ a code regression. A targeted repeat and diagnostic profiles are recorded separa
 | Core Go, vet, build, lint, race unit and E2E | PASS on runtime 9b3c3ab |
 | [Real storage smoke](https://github.com/Zubrium/core/actions/runs/53195874475) | 6/6 |
 | [Two-hour 480/s endurance](https://github.com/Zubrium/core/actions/runs/53196012931) | In progress at time of this record |
-| [Instrumented peak](https://github.com/Zubrium/core/actions/runs/53197298672) | In progress at time of this record |
+| [Instrumented peak](https://github.com/Zubrium/core/actions/runs/53197298672) | 3/3 passed on targeted configurations |
 | [Paired v3 comparison](https://github.com/Zubrium/core/actions/runs/53197914551) | 4/6 passed, two inconclusive |
 
 The paired comparison used baseline `8c5cbf2`, identical 12 resource slots,
@@ -37,6 +37,16 @@ samples per version. PostgreSQL FS showed p95 133.682 → 146.935 ms and p99
 in the new version. SQLite MinIO stopped in the first baseline sample with
 3591 missed of 18000 scheduled and 82 errors. Neither is a confirmed
 regression or a passing comparison.
+
+The uninstrumented targeted peak repeat passed 3/3
+[run](https://github.com/Zubrium/core/actions/runs/53198808036).
+An additional paired comparison
+[run](https://github.com/Zubrium/core/actions/runs/53199315705) passed
+PostgreSQL FS and stopped at an invalid SQLite MinIO baseline. The baseline
+sample missed 1366 of 18000 scheduled requests and had 45 errors. The comparison
+tool now retains invalid samples from both versions and marks the result
+inconclusive. Its nine Python tests pass. No performance regression is
+confirmed by this invalid pair.
 
 ## Logical shard scaling
 
@@ -76,3 +86,23 @@ on one host do not establish MultiNode. The cross-node tests do not establish
 4/8 independent disks or zones. A trusted physical measurement and placement
 authority is still required for production automatic balancing and strict
 multi-profile claims. MultiZone is deferred.
+
+## Physical file replication under load
+
+On macOS, `diskutil list physical` identified internal disk0 and external
+disk4. The test checked distinct filesystem device IDs 16777234 and 16777240.
+The run used newly created private directories on each device, 8 workers,
+256 objects, 64 deliberate copy deletions and repairs. Every returned object
+and each repaired copy was read and verified. Race detection passed.
+
+| Run | Objects/s | p50 ms | p95 ms | p99 ms | Errors | Cleanup |
+|---|---:|---:|---:|---:|---:|---|
+| 4225c71cbe2e42e18f0d368ac8498ff7 | 47.50 | 148.01 | 312.11 | 359.43 | 0/256 | Both directories absent |
+
+This measures the replica writer, verified reader and repair together,
+including per-object cleanup. It does not establish a general HTTP capacity,
+independent nodes, a production placement proof, or MultiZone.
+
+```sh
+CORE_QA_RUN_ID=<unique-32-hex> CORE_QA_DISK_A=<new-internal-path> CORE_QA_DISK_B=<new-external-path> GOFLAGS=-race python3 tests/run.py e2e --package ./infrastructure/storage --run '^TestPhysicalFilesystemReplica(Smoke|LoadRecovery)$' --verbose
+```
