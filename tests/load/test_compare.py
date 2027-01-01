@@ -68,6 +68,26 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(set(compare.evaluate({'old': old, 'new': new})['regressions']),
                          {'rps', 'p95_ms', 'p99_ms'})
 
+    def test_saturated_samples_are_retained_but_cannot_pass(self):
+        rows = [{'rps': 100, 'p95_ms': 10, 'p99_ms': 20}] * 3
+        good = {'passed': True, 'violations': []}
+        bad = {'passed': False, 'violations': ['missed']}
+        result = compare.classify_round({'old': rows, 'new': rows},
+                                        {'old': [bad, good, good], 'new': [good] * 3})
+        self.assertFalse(result['valid'])
+        self.assertEqual(compare.decision([result]), 'repeat')
+        self.assertEqual(compare.decision([result, result]), 'inconclusive')
+
+    def test_only_repeated_valid_metric_regressions_are_confirmed(self):
+        regression = {'valid': True, 'regressions': ['p95_ms']}
+        other = {'valid': True, 'regressions': ['p99_ms']}
+        invalid = {'valid': False, 'regressions': ['p95_ms']}
+        passing = {'valid': True, 'regressions': []}
+        self.assertEqual(compare.decision([regression, regression]), 'confirmed_regression')
+        self.assertEqual(compare.decision([regression, other]), 'inconclusive')
+        self.assertEqual(compare.decision([invalid, regression]), 'inconclusive')
+        self.assertEqual(compare.decision([regression, passing]), 'pass')
+
     def test_exact_tolerance_passes(self):
         old = [{'rps': 100, 'p95_ms': 100, 'p99_ms': 100}] * 3
         new = [{'rps': 95, 'p95_ms': 105, 'p99_ms': 105}] * 3

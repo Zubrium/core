@@ -45,6 +45,34 @@ def evaluate(pairs):
     return {'medians': medians, 'new_over_old': ratios, 'regressions': regressions}
 
 
+
+def classify_round(samples, gates):
+    """Keep saturated observations, but never use them to approve a comparison."""
+    if set(samples) != {'old', 'new'} or any(len(rows) != 3 for rows in samples.values()):
+        raise ValueError('comparison requires three samples per version')
+    if set(gates) != {'old', 'new'} or any(len(rows) != 3 for rows in gates.values()):
+        raise ValueError('comparison requires a gate for each sample')
+    valid = all(gate['passed'] for rows in gates.values() for gate in rows)
+    if not valid:
+        return {'valid': False, 'gates': gates, 'regressions': []}
+    return {**evaluate(samples), 'valid': True, 'gates': gates}
+
+
+def decision(rounds):
+    if not rounds:
+        return 'repeat'
+    latest = rounds[-1]
+    if latest['valid'] and not latest['regressions']:
+        return 'pass'
+    if len(rounds) < 2:
+        return 'repeat'
+    previous = rounds[-2]
+    if previous['valid'] and latest['valid']:
+        if set(previous['regressions']) & set(latest['regressions']):
+            return 'confirmed_regression'
+    return 'inconclusive'
+
+
 def prepare_baseline(tmp, base_sha, baseline_v3=False):
     baseline = tmp / 'baseline'; baseline.mkdir()
     archive = tmp / 'baseline.tar'
@@ -145,6 +173,7 @@ def main():
             binaries[version] = (binary, init)
         for round_number in (1, 2):
             samples = {'old': [], 'new': []}
+            gates = {'old': [], 'new': []}
             for index in range(3):
                 order = ('old', 'new') if index % 2 == 0 else ('new', 'old')
                 for version in order:
@@ -154,7 +183,7 @@ def main():
                            '--backend', args.backend, '--atlas', str(args.atlas.resolve()), '--jmeter', str(args.jmeter.resolve()),
                            '--minio-binary', str(args.minio_binary.resolve()), '--report-root', str(sample),
                            '--compare-binary', str(binary), '--compare-init', str(init),
-                           '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds),
+                           '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds), '--compare-observe',
                            '--resource-slots', str(args.resource_slots), '--db-connections', str(args.db_connections)]
                     cmd += ['--pinned-connections', str(args.pinned_connections)]
                     if version == "old" and not args.baseline_v3:
@@ -164,12 +193,21 @@ def main():
                     if len(files) != 1:
                         raise RuntimeError('missing or ambiguous sample')
                     samples[version].append(json.loads(files[0].read_text()))
-            result = evaluate(samples)
-            summary['rounds'].append({'samples': samples, **result}); save()
-            if not result['regressions']:
-                summary['passed'] = True; save(); return
-        summary['passed'] = False; save()
-        raise SystemExit('confirmed performance regression')
+                    gate = files[0].with_name('comparison-gate.json')
+                    gates[version].append(json.loads(gate.read_text()))
+            result = classify_round(samples, gates)
+            summary['rounds'].append({'samples': samples, **result})
+            outcome = decision(summary['rounds'])
+            summary['decision'] = outcome
+            save()
+            if outcome == 'pass':
+                summary['passed'] = True
+                save()
+                return
+        summary['passed'] = False
+        save()
+        raise SystemExit('confirmed performance regression' if outcome == 'confirmed_regression'
+                         else 'comparison inconclusive: saturated or inconsistent rounds')
 
 
 if __name__ == '__main__':
