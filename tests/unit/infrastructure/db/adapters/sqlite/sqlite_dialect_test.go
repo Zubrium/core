@@ -93,3 +93,22 @@ func TestSQLiteRewriteKeywordVariants(t *testing.T) {
 		}
 	}
 }
+
+func TestSQLiteCachedPlansBindEachCall(t *testing.T) {
+	query := `SELECT $2::jsonb, $1::text, $2::jsonb FROM access.users`
+	for _, value := range []string{"first", "second"} {
+		_, args, err := rewriteSQL(query, []any{value, []byte(value)})
+		if err != nil || !reflect.DeepEqual(args, []any{value, value, value}) {
+			t.Fatalf("bound arguments: %#v, %v", args, err)
+		}
+	}
+	for _, values := range [][]string{{"a"}, {"b", "c"}, {}} {
+		_, args, err := rewriteSQL(`SELECT id FROM files.objects WHERE id=ANY($1::text[])`, []any{values})
+		if err != nil || len(args) != len(values) {
+			t.Fatalf("array: %#v, %v", args, err)
+		}
+	}
+	if _, _, err := rewriteSQL(query, nil); err == nil {
+		t.Fatal("missing arguments accepted")
+	}
+}
