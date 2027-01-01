@@ -83,6 +83,7 @@ type TaskExecutor struct {
 	cfg      TaskExecutorConfig
 	executor OperationExecutor
 	wake     *taskWake
+	children map[string]*taskWake
 	changes  *workflowWake
 
 	mu      sync.Mutex
@@ -271,8 +272,24 @@ func (p *TaskExecutor) execute(ctx context.Context, task Task) {
 			p.cfg.MaxWorkflowTasks, p.cfg.MaxChildrenPerTask, p.cfg.WorkflowRetention, result)
 	})
 	cancel()
-	if err == nil && p.changes != nil {
-		p.changes.notify(task.WorkflowID)
+	if err == nil {
+		// Child operations become visible only after the outcome commits.
+		// Wake their own classes without broadcasting to unrelated pools.
+		seen := make(map[string]bool)
+		for _, child := range result.Children {
+			if child.Kind != corecoord.TaskKindOperation || child.Operation == nil ||
+				(!child.AvailableAt.IsZero() && child.AvailableAt.After(time.Now())) {
+				continue
+			}
+			class := child.Operation.ClassID
+			if wake := p.children[class]; wake != nil && !seen[class] {
+				seen[class] = true
+				wake.notify()
+			}
+		}
+		if p.changes != nil {
+			p.changes.notify(task.WorkflowID)
+		}
 	}
 	if errors.Is(err, corecoord.ErrLimit) {
 		p.fail(ctx, task, NewTaskFailure("workflow_limit_exceeded", false))

@@ -219,6 +219,14 @@ func (s *Service) Start(ctx context.Context) error {
 		executors = append(executors, executor)
 		poolClasses = append(poolClasses, pool.ClassID)
 	}
+	// The class map is immutable after startup and shared by local executors.
+	childWakes := make(map[string]*taskWake, len(executors))
+	for i, executor := range executors {
+		childWakes[poolClasses[i]] = executor.wake
+	}
+	for _, executor := range executors {
+		executor.children = childWakes
+	}
 	monitorCtx, monitorStop := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.instance, s.executors, s.poolClasses = instance, executors, poolClasses

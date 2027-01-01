@@ -61,3 +61,16 @@ Core SHALL wake local workflow waiters and subscribers only for their own workfl
 
 - **WHEN** the final waiter or subscriber exits
 - **THEN** the local notification entry is removed
+
+### Requirement: Local child task wakeup
+Core SHALL wake only the local worker classes of newly committed, immediately
+available child operations. Failed commits SHALL NOT wake workers. Polling
+remains necessary for remote or scheduled work.
+
+#### Scenario: A workflow emits a child in another class
+- **WHEN** a local worker commits a child operation for a different enabled class
+- **THEN** the target class wakes immediately without waiting for its polling interval
+
+#### Scenario: Child commit fails
+- **WHEN** a worker cannot persist its outcome
+- **THEN** no child class is signaled
