@@ -11,7 +11,6 @@ import (
 	"github.com/Zubrium/core/v3/application/resource"
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
-	"gorm.io/gorm"
 	modernsqlite "modernc.org/sqlite"
 )
 
@@ -25,7 +24,7 @@ type sqlitePool struct{ database *SQLiteDatabase }
 type writerLeaseKey struct{}
 type sqliteTx struct {
 	database      *SQLiteDatabase
-	tx            *gorm.DB
+	tx            *sql.Tx
 	mu            sync.Mutex
 	closed        bool
 	notifications []string
@@ -38,10 +37,10 @@ func (t *sqliteTx) SupportsModuleDataReturning() bool { return false }
 type sqliteConn struct {
 	database *SQLiteDatabase
 	conn     *sql.Conn
-	orm      *gorm.DB
-	mu       sync.Mutex
-	locks    map[string]func()
-	closed   bool
+
+	mu     sync.Mutex
+	locks  map[string]func()
+	closed bool
 }
 type sqliteRow struct{ scan func(...any) error }
 type sqliteRows struct{ rows *sql.Rows }
@@ -104,7 +103,7 @@ func (p sqlitePool) Exec(ctx context.Context, query string, args ...any) (sqldb.
 		return nil, err
 	}
 	defer release()
-	return sqliteGORMExec(ctx, p.database.orm, rewritten, bound...)
+	return sqliteExec(ctx, p.database.SQL, rewritten, bound...)
 }
 
 func (p sqlitePool) QueryRow(ctx context.Context, query string, args ...any) sqldb.Row {
@@ -125,7 +124,7 @@ func (p sqlitePool) QueryRow(ctx context.Context, query string, args ...any) sql
 		return adapters.ErrorRow{Err: err}
 	}
 	return sqliteRow{scan: func(dest ...any) error {
-		return adapters.NormalizeScanError(classifySQLiteError, p.database.orm.WithContext(ctx).Raw(rewritten, bound...).Row().Scan, dest...)
+		return adapters.NormalizeScanError(classifySQLiteError, p.database.SQL.QueryRowContext(ctx, rewritten, bound...).Scan, dest...)
 	}}
 }
 
@@ -137,7 +136,7 @@ func (p sqlitePool) Query(ctx context.Context, query string, args ...any) (sqldb
 	if err != nil {
 		return nil, err
 	}
-	rows, err := p.database.orm.WithContext(ctx).Raw(rewritten, bound...).Rows()
+	rows, err := p.database.SQL.QueryContext(ctx, rewritten, bound...)
 	if err != nil {
 		return nil, classifySQLiteError(err)
 	}
@@ -152,8 +151,8 @@ func (p sqlitePool) Begin(ctx context.Context) (sqldb.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx := p.database.orm.WithContext(ctx).Begin()
-	if err := tx.Error; err != nil {
+	tx, err := p.database.SQL.BeginTx(ctx, nil)
+	if err != nil {
 		release()
 		return nil, classifySQLiteError(err)
 	}
@@ -211,9 +210,7 @@ func (p sqlitePool) Acquire(ctx context.Context) (sqldb.Conn, error) {
 	if err != nil {
 		return nil, classifySQLiteError(err)
 	}
-	orm := p.database.orm.Session(&gorm.Session{Initialized: true, NewDB: true})
-	orm.Statement.ConnPool = conn
-	return &sqliteConn{database: p.database, conn: conn, orm: orm, locks: make(map[string]func())}, nil
+	return &sqliteConn{database: p.database, conn: conn, locks: make(map[string]func())}, nil
 }
 
 func (p sqlitePool) Close() error {
@@ -240,7 +237,7 @@ func (t *sqliteTx) Exec(ctx context.Context, query string, args ...any) (sqldb.C
 	if err != nil {
 		return nil, err
 	}
-	return sqliteGORMExec(ctx, t.tx, rewritten, bound...)
+	return sqliteExec(ctx, t.tx, rewritten, bound...)
 }
 
 func (t *sqliteTx) QueryRow(ctx context.Context, query string, args ...any) sqldb.Row {
@@ -258,7 +255,7 @@ func (t *sqliteTx) QueryRow(ctx context.Context, query string, args ...any) sqld
 		return adapters.ErrorRow{Err: err}
 	}
 	return sqliteRow{scan: func(dest ...any) error {
-		return adapters.NormalizeScanError(classifySQLiteError, t.tx.WithContext(ctx).Raw(rewritten, bound...).Row().Scan, dest...)
+		return adapters.NormalizeScanError(classifySQLiteError, t.tx.QueryRowContext(ctx, rewritten, bound...).Scan, dest...)
 	}}
 }
 
@@ -270,7 +267,7 @@ func (t *sqliteTx) Query(ctx context.Context, query string, args ...any) (sqldb.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := t.tx.WithContext(ctx).Raw(rewritten, bound...).Rows()
+	rows, err := t.tx.QueryContext(ctx, rewritten, bound...)
 	if err != nil {
 		return nil, classifySQLiteError(err)
 	}
@@ -282,7 +279,7 @@ func (t *sqliteTx) NextModuleDataRevision(ctx context.Context) (int64, error) {
 		return 0, errors.New("SQLite transaction is unavailable")
 	}
 	var revision int64
-	err := t.tx.WithContext(ctx).Raw(`UPDATE data_revision_seq SET value=value+1 WHERE singleton=1 RETURNING value`).Row().Scan(&revision)
+	err := t.tx.QueryRowContext(ctx, `UPDATE data_revision_seq SET value=value+1 WHERE singleton=1 RETURNING value`).Scan(&revision)
 	if err != nil {
 		return 0, fmt.Errorf("allocate SQLite module data revision: %w", classifySQLiteError(err))
 	}
@@ -298,7 +295,7 @@ func (t *sqliteTx) Commit(ctx context.Context) error {
 		_ = t.Rollback(context.Background())
 		return err
 	}
-	if err := t.tx.Commit().Error; err != nil {
+	if err := t.tx.Commit(); err != nil {
 		return classifySQLiteError(err)
 	}
 	t.mu.Lock()
@@ -314,7 +311,7 @@ func (t *sqliteTx) Rollback(_ context.Context) error {
 		return nil
 	}
 	defer t.releaseWriterLock()
-	err := t.tx.Rollback().Error
+	err := t.tx.Rollback()
 	t.mu.Lock()
 	t.closed = true
 	t.notifications = nil
@@ -356,7 +353,7 @@ func (c *sqliteConn) Exec(ctx context.Context, query string, args ...any) (sqldb
 		return nil, err
 	}
 	defer release()
-	return sqliteGORMExec(ctx, c.orm, rewritten, bound...)
+	return sqliteExec(ctx, c.conn, rewritten, bound...)
 }
 
 func (c *sqliteConn) QueryRow(ctx context.Context, query string, args ...any) sqldb.Row {
@@ -371,7 +368,7 @@ func (c *sqliteConn) QueryRow(ctx context.Context, query string, args ...any) sq
 		return adapters.ErrorRow{Err: err}
 	}
 	return sqliteRow{scan: func(dest ...any) error {
-		return adapters.NormalizeScanError(classifySQLiteError, c.orm.WithContext(ctx).Raw(rewritten, bound...).Row().Scan, dest...)
+		return adapters.NormalizeScanError(classifySQLiteError, c.conn.QueryRowContext(ctx, rewritten, bound...).Scan, dest...)
 	}}
 }
 
@@ -383,7 +380,7 @@ func (c *sqliteConn) Query(ctx context.Context, query string, args ...any) (sqld
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.orm.WithContext(ctx).Raw(rewritten, bound...).Rows()
+	rows, err := c.conn.QueryContext(ctx, rewritten, bound...)
 	if err != nil {
 		return nil, classifySQLiteError(err)
 	}
@@ -398,8 +395,8 @@ func (c *sqliteConn) Begin(ctx context.Context) (sqldb.Tx, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx := c.orm.WithContext(ctx).Begin()
-	if err := tx.Error; err != nil {
+	tx, err := c.conn.BeginTx(ctx, nil)
+	if err != nil {
 		release()
 		return nil, classifySQLiteError(err)
 	}
@@ -613,12 +610,14 @@ var _ sqldb.Conn = (*sqliteConn)(nil)
 
 var _ = (*modernsqlite.Error)(nil)
 
-func sqliteGORMExec(ctx context.Context, orm *gorm.DB, query string, args ...any) (sqldb.CommandTag, error) {
-	result := orm.WithContext(ctx).Exec(query, args...)
-	if result.Error != nil {
-		return nil, classifySQLiteError(result.Error)
+// sqliteExec uses the same native executor for pools, pinned connections and transactions.
+func sqliteExec(ctx context.Context, executor sqlExecutor, query string, args ...any) (sqldb.CommandTag, error) {
+	result, err := executor.ExecContext(ctx, query, args...)
+	if err != nil {
+		return nil, classifySQLiteError(err)
 	}
-	return sqliteTag{affected: result.RowsAffected}, nil
+	affected, err := result.RowsAffected()
+	return sqliteTag{affected: affected}, classifySQLiteError(err)
 }
 
 func (t *sqliteTx) EnsureModuleDataRevision(ctx context.Context, n int64) error {
