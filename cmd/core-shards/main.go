@@ -15,7 +15,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Zubrium/core/v3/presentation/handlers"
+	"github.com/Zubrium/core/v3/presentation/lib/handlers"
 )
 
 func main() {

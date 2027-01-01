@@ -1,0 +1,291 @@
+package configuration
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	d "github.com/Zubrium/core/v3/domain/configuration"
+	data "github.com/Zubrium/core/v3/domain/data"
+)
+
+type memoryStore struct {
+	mu   sync.Mutex
+	rows map[data.Key]data.Record
+	seq  int64
+}
+
+func (m *memoryStore) Get(_ context.Context, k data.Key) (data.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.rows[k]
+	if !ok {
+		return r, data.ErrNotFound
+	}
+	if r.ExpiresAt != nil && !time.Now().Before(*r.ExpiresAt) {
+		delete(m.rows, k)
+		return data.Record{}, data.ErrNotFound
+	}
+	r.Payload = append([]byte(nil), r.Payload...)
+	return r, nil
+}
+func (m *memoryStore) Put(_ context.Context, k data.Key, v data.Value, rev data.Revision) (data.Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.rows[k]
+	if ok && old.ExpiresAt != nil && !time.Now().Before(*old.ExpiresAt) {
+		delete(m.rows, k)
+		ok = false
+	}
+	if ok && old.Revision != rev || !ok && rev != "" {
+		return data.Record{}, data.ErrConflict
+	}
+	m.seq++
+	n, _ := data.PersistentRevision(m.seq)
+	r := data.Record{Payload: append([]byte(nil), v.Payload...), Revision: n}
+	if v.TTL > 0 {
+		t := time.Now().Add(v.TTL)
+		r.ExpiresAt = &t
+	}
+	m.rows[k] = r
+	return r, nil
+}
+
+type product struct {
+	mu        sync.Mutex
+	values    map[string]map[string]any
+	calls     atomic.Int32
+	uncertain bool
+	outcome   string
+}
+
+func (p *product) Read(_ context.Context, _ string, address string) (d.Actual, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, ok := p.values[address]
+	return d.Actual{Exists: ok, Value: v, Outputs: map[string]any{"id": address}}, nil
+}
+func (p *product) Validate(_ context.Context, _, _ string, _ map[string]any) []d.Diagnostic {
+	return nil
+}
+func (p *product) Apply(_ context.Context, c d.Change) (map[string]any, error) {
+	p.calls.Add(1)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if c.Action == "delete" {
+		delete(p.values, c.Address)
+	} else {
+		p.values[c.Address] = c.Desired
+	}
+	if p.uncertain {
+		return nil, errors.New("lost response")
+	}
+	return map[string]any{"id": c.Address}, nil
+}
+func (p *product) Reconcile(_ context.Context, _, _, _ string) (d.Reconciliation, error) {
+	return d.Reconciliation{Status: p.outcome, Outputs: map[string]any{"id": "thing.one"}}, nil
+}
+func setup(t *testing.T) (*Service, *product, *memoryStore, *atomic.Bool) {
+	t.Helper()
+	m := &memoryStore{rows: map[data.Key]data.Record{}}
+	p := &product{values: map[string]map[string]any{}}
+	var allowed atomic.Bool
+	allowed.Store(true)
+	s, err := New(m, func(_ context.Context, token, group string, _ bool) (string, error) {
+		if token != "token" || !allowed.Load() {
+			return "", d.ErrDenied
+		}
+		return "actor", nil
+	},
+		func(_ context.Context, _, _, key string, b []byte) (string, error) { return "file-" + key, nil },
+		Limits{SystemID: "system", SigningKey: []byte(strings.Repeat("x", 32)), PlanTTL: time.Minute, ReceiptTTL: time.Hour, MaxResources: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]d.Field{"name": {Type: "string", Required: true}, "secret": {Type: "string", Sensitive: true}}
+	schema, err := SchemaFor(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Register(d.Descriptor{JSONSchema: schema, Type: "thing", Fields: map[string]d.Field{
+		"name": {Type: "string", Required: true}, "secret": {Type: "string", Sensitive: true},
+	}, Outputs: map[string]d.Field{"id": {Type: "string", Required: true}}, Operations: []string{"create", "update", "delete", "adopt"},
+		Access: d.Access{ReadGroup: "reader", WriteGroup: "writer"}}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	return s, p, m, &allowed
+}
+func req(t *testing.T, address, name string) d.Resource {
+	t.Helper()
+	id, err := NewOperationID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Resource{Address: address, OperationID: id, Intent: "manage", Desired: map[string]any{"name": name}, Dependencies: []string{}}
+}
+func plan(t *testing.T, s *Service, rs ...d.Resource) []d.Planned {
+	t.Helper()
+	p, e := s.Plan(context.Background(), "token", rs)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return p
+}
+func apply(t *testing.T, s *Service, r d.Resource, p d.Planned) d.Receipt {
+	t.Helper()
+	v, e := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: r, Permission: p.Permission})
+	if e != nil {
+		t.Fatal(e)
+	}
+	return v
+}
+func TestLifecycleRedactionAndIdempotency(t *testing.T) {
+	s, p, m, allowed := setup(t)
+	r := req(t, "thing.one", "first")
+	r.Desired["secret"] = "very-secret"
+	pl := plan(t, s, r)[0]
+	if pl.Action != "create" || pl.Permission == "" {
+		t.Fatalf("%+v", pl)
+	}
+	b, _ := json.Marshal(pl)
+	if strings.Contains(string(b), "very-secret") {
+		t.Fatal("plan exposed secret")
+	}
+	got := apply(t, s, r, pl)
+	if got.Status != "succeeded" {
+		t.Fatal(got.Status)
+	}
+	if again := apply(t, s, r, pl); again.Status != "succeeded" || p.calls.Load() != 1 {
+		t.Fatal("duplicate effect")
+	}
+	m.mu.Lock()
+	for _, row := range m.rows {
+		if strings.Contains(string(row.Payload), "very-secret") {
+			t.Fatal("stored secret")
+		}
+	}
+	m.mu.Unlock()
+	next := req(t, "thing.one", "first")
+	next.Desired["secret"] = "very-secret"
+	// Product may expose a redacted secret; it is never returned to the caller.
+	pl = plan(t, s, next)[0]
+	if pl.Action != "noop" {
+		t.Fatalf("expected noop, got %s", pl.Action)
+	}
+	allowed.Store(false)
+	if _, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: next, Permission: pl.Permission}); !errors.Is(err, d.ErrDenied) {
+		t.Fatalf("revocation: %v", err)
+	}
+}
+func TestCASAndUnknownRecovery(t *testing.T) {
+	s, p, _, _ := setup(t)
+	a := req(t, "thing.one", "a")
+	b := req(t, "thing.one", "b")
+	pa := plan(t, s, a)[0]
+	pb := plan(t, s, b)[0]
+	p.uncertain = true
+	if _, e := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: a, Permission: pa.Permission}); !errors.Is(e, d.ErrUnknown) {
+		t.Fatalf("unknown: %v", e)
+	}
+	if _, e := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: b, Permission: pb.Permission}); !errors.Is(e, d.ErrConflict) {
+		t.Fatalf("CAS: %v", e)
+	}
+	if p.calls.Load() != 1 {
+		t.Fatal("repeated effect")
+	}
+	read, e := s.Read(context.Background(), "token", d.ReadRequest{Source: "operation", OperationID: a.OperationID})
+	if e != nil || read.Operation.Status != "unknown" {
+		t.Fatal(read, e)
+	}
+	p.outcome = "succeeded"
+	if _, e = s.Reconcile(context.Background(), "token", a.Address, a.OperationID); e != nil {
+		t.Fatal(e)
+	}
+	read, e = s.Read(context.Background(), "token", d.ReadRequest{Source: "operation", OperationID: a.OperationID})
+	if e != nil || read.Operation.Status != "succeeded" {
+		t.Fatal(read, e)
+	}
+	if p.calls.Load() != 1 {
+		t.Fatal("reconciliation repeated effect")
+	}
+}
+func TestGraphAndTypedOutputs(t *testing.T) {
+	s, _, _, _ := setup(t)
+	a := req(t, "thing.one", "a")
+	b := req(t, "thing.two", "b")
+	b.Dependencies = []string{a.Address}
+	b.Desired["name"] = map[string]any{"$ref": "thing.one.id"}
+	plans := plan(t, s, a, b)
+	if _, e := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: b, Permission: plans[1].Permission}); !errors.Is(e, d.ErrConflict) {
+		t.Fatalf("unconfirmed dependency: %v", e)
+	}
+	apply(t, s, a, plans[0])
+	apply(t, s, b, plans[1])
+	a.Dependencies = []string{b.Address}
+	if _, e := s.Plan(context.Background(), "token", []d.Resource{a, b}); !errors.Is(e, d.ErrInvalid) {
+		t.Fatalf("cycle: %v", e)
+	}
+	a.Dependencies = nil
+	b.Desired["name"] = map[string]any{"$ref": "thing.one.missing"}
+	if v := plan(t, s, a, b)[1]; len(v.Diagnostics) == 0 || v.Permission != "" {
+		t.Fatal("invalid output accepted")
+	}
+}
+func TestConcurrentApplyAndChangedRequest(t *testing.T) {
+	s, p, _, _ := setup(t)
+	r := req(t, "thing.one", "a")
+	pl := plan(t, s, r)[0]
+	altered := r
+	altered.Desired = map[string]any{"name": "changed"}
+	if _, e := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: altered, Permission: pl.Permission}); !errors.Is(e, d.ErrConflict) {
+		t.Fatal(e)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = s.Apply(context.Background(), "token", d.ApplyRequest{Resource: r, Permission: pl.Permission})
+		}()
+	}
+	wg.Wait()
+	if p.calls.Load() != 1 {
+		t.Fatalf("effects: %d", p.calls.Load())
+	}
+}
+func TestAdoptionDeletionAndExpiredPermission(t *testing.T) {
+	s, p, _, _ := setup(t)
+	ctx := context.Background()
+	r := req(t, "thing.one", "existing")
+	p.values[r.Address] = r.Desired
+	if pl := plan(t, s, r)[0]; len(pl.Diagnostics) == 0 {
+		t.Fatal("implicit adoption")
+	}
+	r.Intent = "adopt"
+	pl := plan(t, s, r)[0]
+	apply(t, s, r, pl)
+	del := req(t, r.Address, "")
+	del.Intent = "delete"
+	del.Desired = map[string]any{}
+	dp := plan(t, s, del)[0]
+	apply(t, s, del, dp)
+	fresh := req(t, r.Address, "new")
+	if v := plan(t, s, fresh)[0]; v.Action != "create" {
+		t.Fatal(v.Action)
+	}
+	s.limits.PlanTTL = time.Nanosecond
+	expired := plan(t, s, fresh)[0]
+	time.Sleep(time.Millisecond)
+	if _, e := s.Apply(ctx, "token", d.ApplyRequest{Resource: fresh, Permission: expired.Permission}); !errors.Is(e, d.ErrConflict) {
+		t.Fatal(e)
+	}
+}

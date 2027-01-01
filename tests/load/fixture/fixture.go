@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters/mariadb"
-	core "github.com/Zubrium/core/v3/presentation"
+	core "github.com/Zubrium/core/v3/presentation/lib"
 	"github.com/Zubrium/core/v3/tests/testsupport/s3mock"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
