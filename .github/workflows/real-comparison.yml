@@ -16,6 +16,22 @@ on:
         required: true
         type: string
         default: '60'
+      baseline_v3:
+        description: Optional full v3 baseline commit SHA for paired regression checks
+        type: string
+        default: ''
+      pinned_connections:
+        description: Explicit pinned connection budget (v2 comparison requires 2)
+        type: string
+        default: '2'
+      resource_slots:
+        description: Explicit resource slot budget
+        type: string
+        default: '3'
+      db_connections:
+        description: Explicit database connection budget
+        type: string
+        default: '12'
       diagnostic:
         description: Collect one paired CPU profile per backend instead of release comparison
         type: boolean
@@ -59,6 +75,10 @@ jobs:
           SECONDS_PER_SAMPLE: ${{ inputs.seconds }}
           DIAGNOSTIC: ${{ inputs.diagnostic || false }}
           QUERY_STACKS: ${{ inputs.query_stacks || false }}
+          BASELINE_V3: ${{ inputs.baseline_v3 }}
+          PINNED: ${{ inputs.pinned_connections || '2' }}
+          SLOTS: ${{ inputs.resource_slots || '3' }}
+          CONNECTIONS: ${{ inputs.db_connections || '12' }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -71,7 +91,12 @@ jobs:
               --report-root "$RUNNER_TEMP/core-comparison-evidence" "$@"
             exit 0
           fi
-          python3 tests/load/compare-real.py --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
+          set --
+          if [ -n "$BASELINE_V3" ]; then
+            [[ "$BASELINE_V3" =~ ^[0-9a-f]{40}$ ]] || exit 1
+            set -- --baseline-v3 --baseline "$BASELINE_V3"
+          fi
+          python3 tests/load/compare-real.py "$@" --resource-slots "$SLOTS" --db-connections "$CONNECTIONS" --pinned-connections "$PINNED" --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --jmeter /usr/bin/true --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --report-root "$RUNNER_TEMP/core-comparison-evidence"
       - name: Upload evidence

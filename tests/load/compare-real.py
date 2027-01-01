@@ -45,7 +45,7 @@ def evaluate(pairs):
     return {'medians': medians, 'new_over_old': ratios, 'regressions': regressions}
 
 
-def prepare_baseline(tmp, base_sha):
+def prepare_baseline(tmp, base_sha, baseline_v3=False):
     baseline = tmp / 'baseline'; baseline.mkdir()
     archive = tmp / 'baseline.tar'
     with archive.open('wb') as out:
@@ -54,7 +54,9 @@ def prepare_baseline(tmp, base_sha):
     harness = Path('tests/load/compare-fixed/main.go')
     # Use the same harness for both revisions, changing only the module path.
     # The fixture and implementation remain those of each respective revision.
-    expected = (ROOT / harness).read_text().replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
+    expected = (ROOT / harness).read_text()
+    if not baseline_v3:
+        expected = expected.replace('github.com/Zubrium/core/v3/', 'github.com/Zubrium/core/v2/')
     if not (baseline / harness).is_file():
         raise ValueError('baseline has no comparison harness')
     (baseline / harness).write_text(expected)
@@ -102,6 +104,7 @@ def main():
     parser.add_argument('--minio-binary', required=True, type=Path)
     parser.add_argument('--report-root', required=True, type=Path)
     parser.add_argument('--baseline', default='v2.0.1')
+    parser.add_argument('--baseline-v3', action='store_true', help='Compare two v3 revisions with identical budgets')
     parser.add_argument('--resource-slots', type=int, default=3)
     parser.add_argument('--db-connections', type=int, default=12)
     parser.add_argument('--pinned-connections', type=int, default=2)
@@ -111,14 +114,16 @@ def main():
     if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
             args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
         parser.error('invalid resource or database connection budget')
-    if args.pinned_connections != 2:
+    if not args.baseline_v3 and args.pinned_connections != 2:
         parser.error('v2 has no configurable pinned lane; use the standard comparison budget')
     report = args.report_root.resolve()
     report.mkdir(mode=0o700, parents=True, exist_ok=False)
     sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    base_sha = subprocess.check_output(['git', 'rev-parse', args.baseline + '^{commit}'], cwd=ROOT, text=True).strip()
+    base_sha = subprocess.check_output(['git', 'rev-parse', '--verify', '--end-of-options', args.baseline + '^{commit}'], cwd=ROOT, text=True).strip()
+    if args.baseline_v3 and (len(args.baseline) != 40 or args.baseline != base_sha):
+        parser.error('v3 baseline must be a full immutable commit SHA')
     summary = {'sha': sha, 'baseline': base_sha, 'backend': args.backend, 'target_rps': args.rps,
-               'seconds': args.seconds, 'samples_per_version': 3, 'host': platform.platform(),
+               'baseline_v3': args.baseline_v3, 'seconds': args.seconds, 'samples_per_version': 3, 'host': platform.platform(),
                'resource_slots': args.resource_slots, 'db_connections': args.db_connections,
                'pinned_connections': args.pinned_connections,
                'logical_cpus': os.cpu_count(), 'operation': 'mixed.json deterministic sequence', 'rounds': []}
@@ -127,8 +132,12 @@ def main():
     save()
     with tempfile.TemporaryDirectory(prefix='core-compare-build-') as tmp:
         tmp = Path(tmp)
-        baseline = prepare_baseline(tmp, base_sha)
-        configure_baseline(baseline)
+        baseline = prepare_baseline(tmp, base_sha, args.baseline_v3)
+        if args.baseline_v3:
+            if (baseline / 'go.mod').read_text().splitlines()[0] != (ROOT / 'go.mod').read_text().splitlines()[0]:
+                parser.error('v3 baseline must use the current module path')
+        else:
+            configure_baseline(baseline)
         binaries = {}
         for version, source in (('old', baseline), ('new', ROOT)):
             binary, init = tmp / (version + '-bench'), tmp / (version + '-init')
@@ -148,7 +157,7 @@ def main():
                            '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds),
                            '--resource-slots', str(args.resource_slots), '--db-connections', str(args.db_connections)]
                     cmd += ['--pinned-connections', str(args.pinned_connections)]
-                    if version == "old":
+                    if version == "old" and not args.baseline_v3:
                         cmd.append("--compare-v2")
                     subprocess.run(cmd, check=True)
                     files = list(sample.glob('*/comparison.json'))

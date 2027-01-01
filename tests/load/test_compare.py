@@ -24,6 +24,19 @@ class ComparisonTests(unittest.TestCase):
                 source = compare.prepare_baseline(Path(tmp), 'v2.0.1')
                 self.assertEqual((source / 'tests/load/compare-fixed/main.go').read_text(), expected)
 
+    def test_v3_baseline_keeps_v3_workload(self):
+        def extract(cmd, **kwargs):
+            if cmd[0] == 'tar':
+                target = Path(cmd[-1]) / 'tests/load/compare-fixed/main.go'
+                target.parent.mkdir(parents=True)
+                target.write_text('older workload')
+
+        with patch.object(compare.subprocess, 'run', side_effect=extract):
+            with tempfile.TemporaryDirectory() as tmp:
+                source = compare.prepare_baseline(Path(tmp), 'immutable', baseline_v3=True)
+                self.assertEqual((source / 'tests/load/compare-fixed/main.go').read_text(),
+                                 (compare.ROOT / 'tests/load/compare-fixed/main.go').read_text())
+
     def test_baseline_without_harness_is_rejected(self):
         with patch.object(compare.subprocess, 'run'):
             with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
