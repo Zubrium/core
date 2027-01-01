@@ -2,6 +2,8 @@
 
 ## Current release decision
 
+[Latest runtime and physical recovery evidence](../tests/evidence/core-v3-capacity-failover-9b3c3ab.md) records the current candidate, the failed peak stages and the remaining physical gates. No RC has been issued.
+
 **Open.** Core RC and CDN release acceptance remain gated. Complete
 MultiDisk/MultiNode placement, trusted physical balancing measurements and
 dedicated capacity remain unverified. MultiZone is deferred.
