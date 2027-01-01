@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
     parser.add_argument("--storage-timing", action="store_true")
+    parser.add_argument("--runtime-profiles", action="store_true")
     parser.add_argument("--target-rps", type=int)
     parser.add_argument("--resource-slots", type=int, default=3)
     parser.add_argument("--db-connections", type=int, default=12)
@@ -248,6 +249,8 @@ def main():
         cmd += ["--pinned-connections", str(args.pinned_connections)]
         if args.storage_timing:
             cmd.append("--storage-timing")
+        if args.runtime_profiles:
+            cmd.append("--runtime-profiles")
         if args.profile == "recovery":
             cmd.append("--faults")
         if args.target_rps:

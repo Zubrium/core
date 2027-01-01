@@ -25,6 +25,10 @@ on:
         description: Measure runtime pools, object writes and SQLite service time
         type: boolean
         default: false
+      runtime_profiles:
+        description: Capture Go CPU, heap and lock profiles (diagnostic overhead)
+        type: boolean
+        default: false
       targets:
         description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
         type: string
@@ -74,6 +78,7 @@ jobs:
           PROFILE: ${{ inputs.profile || 'smoke' }}
           WORKLOAD: ${{ inputs.workload || 'balanced' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
+          RUNTIME_PROFILES: ${{ inputs.runtime_profiles || false }}
           PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '2' }}
           TARGETS: ${{ inputs.targets || '{}' }}
           RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
@@ -93,6 +98,9 @@ jobs:
             --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections" --workload "$WORKLOAD" --pinned-connections "$pinned"
           if [ "$STORAGE_TIMING" = true ]; then
             set -- "$@" --storage-timing
+          fi
+          if [ "$RUNTIME_PROFILES" = true ]; then
+            set -- "$@" --runtime-profiles
           fi
           case "$PROFILE" in
             release-*)

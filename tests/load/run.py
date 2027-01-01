@@ -197,6 +197,7 @@ def main():
     parser.add_argument("--require-slo", action="store_true")
     parser.add_argument("--baseline", type=Path, help="Previous baseline summary JSON")
     parser.add_argument("--storage-timing", action="store_true")
+    parser.add_argument("--runtime-profiles", action="store_true", help="Capture test harness CPU, heap and lock profiles")
     parser.add_argument("--faults", action="store_true", help="Run separate fault phase under load")
     parser.add_argument("--max-requests", type=int, default=1_000_000)
     parser.add_argument("--resource-slots", type=int, default=3, help="Core resource-manager slots in the test fixture")
@@ -325,6 +326,7 @@ def main():
                             "runner_os": os.environ.get("RUNNER_OS"),
                             "runner_arch": os.environ.get("RUNNER_ARCH")}
         manifest["storage_timing"] = args.storage_timing
+        manifest["runtime_profiles"] = args.runtime_profiles
         manifest["html"] = not args.no_html
         manifest["min_free_mib"] = args.min_free_mib
         write_json(report / "manifest.json", manifest)
@@ -339,6 +341,8 @@ def main():
             command += ["--atlas", args.atlas]
         if args.faults:
             command += ["--faults"]
+        if args.runtime_profiles:
+            command += ["--runtime-profiles", str(report / "runtime-profiles")]
         with (report / "harness.log").open("w") as log:
             server = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:

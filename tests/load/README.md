@@ -264,3 +264,12 @@ covers driver execution until return, excluding pool acquisition and row
 consumption. SQLite commit, writer acquisition and database/sql pool waits
 are recorded separately. PostgreSQL pool wait is unavailable in this harness.
 Missing OS or pool measurements cannot establish a physical bottleneck.
+
+## Runtime diagnosis
+
+Use `--runtime-profiles` with `run.py` or `real-matrix.py` to capture Go CPU,
+heap, mutex, block and goroutine profiles in the run report. In the Core real
+storage workflow, enable `runtime_profiles` for the same diagnostic. Inspect
+with `go tool pprof -top <profile.pprof>`. Profiling changes overhead, so
+confirm performance gates in separate unprofiled runs. Profiles cover the Go
+harness process and exclude database and JMeter processes.

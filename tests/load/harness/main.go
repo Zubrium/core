@@ -18,6 +18,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"runtime/pprof"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -39,6 +41,7 @@ func serve() (resultErr error) {
 	info := flag.String("info", "", "new private file for listener address and token")
 	backend := flag.String("backend", "", "sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock or postgres-s3")
 	atlas := flag.String("atlas", "", "Atlas binary for PostgreSQL")
+	profiles := flag.String("runtime-profiles", "", "new private directory for optional Go runtime profiles")
 	faults := flag.Bool("faults", false, "enable controlled fault endpoints")
 	inflight := flag.Int("max-inflight", 0, "maximum simultaneous requests")
 	requests := flag.Int64("max-requests", 0, "maximum operations for this run")
@@ -58,6 +61,16 @@ func serve() (resultErr error) {
 			resultErr = errors.Join(resultErr, fmt.Errorf("close fixture: %s", redact(err.Error())))
 		}
 	}()
+	if *profiles != "" {
+		if !filepath.IsAbs(*profiles) {
+			return errors.New("runtime profile directory must be absolute")
+		}
+		finish, err := startProfiles(*profiles)
+		if err != nil {
+			return err
+		}
+		defer func() { resultErr = errors.Join(resultErr, finish()) }()
+	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -148,6 +161,43 @@ func serve() (resultErr error) {
 		return server.Shutdown(shutdown)
 	}
 	return nil
+}
+
+// startProfiles is available only in the test harness. Files are created
+// exclusively in a run-owned directory and contain no request payloads.
+func startProfiles(directory string) (func() error, error) {
+	if err := os.Mkdir(directory, 0700); err != nil {
+		return nil, err
+	}
+	open := func(name string) (*os.File, error) {
+		return os.OpenFile(filepath.Join(directory, name+".pprof"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	}
+	cpu, err := open("cpu")
+	if err != nil {
+		return nil, err
+	}
+	if err = pprof.StartCPUProfile(cpu); err != nil {
+		_ = cpu.Close()
+		return nil, err
+	}
+	oldMutex := runtime.SetMutexProfileFraction(10)
+	runtime.SetBlockProfileRate(1_000_000)
+	return func() error {
+		pprof.StopCPUProfile()
+		result := cpu.Close()
+		runtime.SetMutexProfileFraction(oldMutex)
+		runtime.SetBlockProfileRate(0)
+		for _, name := range []string{"heap", "mutex", "block", "goroutine"} {
+			file, err := open(name)
+			if err != nil {
+				result = errors.Join(result, err)
+				continue
+			}
+			err = pprof.Lookup(name).WriteTo(file, 0)
+			result = errors.Join(result, err, file.Close())
+		}
+		return result
+	}, nil
 }
 
 func redact(message string) string {
