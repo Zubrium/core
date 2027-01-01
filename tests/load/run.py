@@ -130,6 +130,7 @@ def summarize(path):
         return {"samples": dist.count, "errors": dist.errors, "error_rate": dist.errors / dist.count,
                 "p50_ms": dist.percentile(.50), "p95_ms": dist.percentile(.95), "p99_ms": dist.percentile(.99)}
     return {**result(total), "seconds": seconds, "rps": total.count / seconds,
+            "successful_rps": (total.count - total.errors) / seconds,
             "operations": {name: result(dist) for name, dist in sorted(operations.items())}}
 
 
@@ -359,6 +360,7 @@ def main():
                                         pass
                                 usage = capacity.single_process_usage(server.pid)
                                 if usage is not None:
+                                    data["harness_cpu_seconds"] = usage[0]
                                     data["harness_rss_bytes"] = usage[1]
                                 output.write(json.dumps(data, sort_keys=True) + "\n")
                                 output.flush()
@@ -431,7 +433,7 @@ def main():
                         result["slo_violations"] = check_slo(result, slo) if slo else []
                         if "rps" in stage:
                             result["target_rps"] = stage["rps"]
-                            result["target_fraction"] = result["rps"] / stage["rps"]
+                            result["target_fraction"] = result["successful_rps"] / stage["rps"]
                             if result["target_fraction"] < .95:
                                 result["slo_violations"].append("target_rps")
                             if result["target_fraction"] > 1.05:

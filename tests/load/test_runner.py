@@ -43,6 +43,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["p95_ms"], 100)
         self.assertEqual(result["operations"]["read"]["p99_ms"], 20)
         self.assertAlmostEqual(result["rps"], 10)
+        self.assertAlmostEqual(result["successful_rps"], 20 / 3)
 
     def test_empty_and_invalid_samples_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -80,9 +81,21 @@ class RunnerTests(unittest.TestCase):
             output.assert_any_call("JMeter elapsed=120/7200s samples=1 new=0 errors=1 idle=61s", flush=True)
 
     def test_capacity_process_tree_includes_java_child(self):
-        with patch.object(capacity, "process_children", side_effect=lambda pid: [2] if pid == 1 else []), \
+        with patch.object(capacity.sys, "platform", "linux"), \
+             patch.object(capacity, "process_children", side_effect=lambda pid: [2] if pid == 1 else []), \
              patch.object(capacity, "single_process_usage", side_effect=lambda pid: (pid, pid * 10)):
             self.assertEqual(capacity.process_usage(1), (3, 30))
+
+    def test_macos_process_tree_and_cpu_time(self):
+        self.assertEqual(capacity.parse_ps_time("1-02:03:04.25"), 93784.25)
+        self.assertEqual(capacity.parse_ps_time("0:12.50"), 12.5)
+        with self.assertRaises(ValueError):
+            capacity.parse_ps_time("invalid")
+        rows = {10: (1, 2.0, 100), 11: (10, 3.0, 200), 12: (11, 1.0, 50), 99: (1, 8.0, 999)}
+        with patch.object(capacity.sys, "platform", "darwin"), patch.object(capacity, "mac_process_snapshot", return_value=rows):
+            self.assertEqual(capacity.process_usage(10), (6.0, 350))
+            self.assertIsNone(capacity.process_usage(100))
+            self.assertEqual(capacity.single_process_usage(11), (3.0, 200))
 
     def test_capacity_window_and_plan(self):
         window = capacity.ErrorWindow()
