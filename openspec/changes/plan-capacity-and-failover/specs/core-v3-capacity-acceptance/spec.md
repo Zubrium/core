@@ -1,0 +1,49 @@
+## ADDED Requirements
+
+### Requirement: Reproducible capacity measurement
+
+Core SHALL record exact revisions, workload, offered and successful rates, latency percentiles, errors, resource limits and topology for each measured stage. Core Balanced SHALL target 600 operations/s for 900 s and 480/s for 7200 s. These are engineering targets; stability, durability and no confirmed regression are mandatory. Normal-phase SLO SHALL be p95 <= 100 ms, p99 <= 250 ms and unexpected errors <= 0.1%.
+
+#### Scenario: A stage exceeds its SLO
+- **WHEN** a calibrated stage violates its declared latency or error threshold
+- **THEN** the report records the failed stage and does not claim that rate as sustained capacity
+
+#### Scenario: A suspected regression exceeds five percent
+- **WHEN** paired results on identical hardware exceed the 5% tolerance
+- **THEN** the run is repeated before a regression is confirmed
+
+### Requirement: Shard scaling evidence
+
+Core SHALL compare 1/2/4/8 shards under fixed-total and fixed-per-shard budgets. Physical scaling claims SHALL require independently verified physical placement. PostgreSQL, SQLite and MariaDB with FS and S3 SHALL be evaluated separately, identifying real S3, MinIO and mocks.
+
+#### Scenario: Multiple files share one disk
+- **WHEN** a test uses several SQLite files on one device
+- **THEN** the report labels the result as shared-device scaling
+
+### Requirement: Recovery and consistency evidence
+
+Core SHALL test controlled shard loss, stale writers, interrupted moves and fenced primary promotion on disposable resources. Reports SHALL distinguish acknowledged data, unknown outcomes and retries. Critical RPO 0 requires proven synchronous replication and fencing; RTO <= 30 s is a recovery target for the declared failure scope.
+
+#### Scenario: A stale writer resumes
+- **WHEN** the former primary or partition owner resumes after fencing
+- **THEN** writes are rejected and acknowledged data is verified on the current owner
+
+#### Scenario: A topology cannot prove synchronous durability
+- **WHEN** a deployment uses asynchronous replication or lacks fencing
+- **THEN** the report does not claim zero data loss for primary loss
+
+### Requirement: Adaptive isolation
+
+Core SHALL measure balancing with bounded forecasts, cancellation under overload and independent progress during hot-key contention. Explicit counter modes and read coalescing SHALL preserve their declared consistency guarantees.
+
+#### Scenario: A move overloads a partition
+- **WHEN** the measured forecast exceeds the configured resource budget
+- **THEN** automatic movement is cancelled or replanned without blocking independent operations
+
+### Requirement: Safe fault campaigns
+
+Core SHALL verify ownership of all fault targets and record exact run resources before injection. Unverified targets SHALL be refused. Campaigns SHALL cover process and database loss, network and I/O delay, full queues, lost acknowledgements, restart and interrupted moves.
+
+#### Scenario: An endpoint is not owned by the run
+- **WHEN** the controller cannot verify disposable ownership
+- **THEN** no fault is injected and the scenario is reported as unverified
