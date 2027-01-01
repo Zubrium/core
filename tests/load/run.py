@@ -108,9 +108,10 @@ class Distribution:
         return None
 
 
-def summarize(path):
+def summarize(path, window=None):
     total = Distribution()
     operations = collections.defaultdict(Distribution)
+    failure_codes = collections.Counter()
     first, last = None, None
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream):
@@ -118,20 +119,50 @@ def summarize(path):
             success = row["success"].lower() == "true"
             if elapsed < 0:
                 raise ValueError("negative sample duration")
+            if window is not None and not window[0] <= stamp < window[1]:
+                continue
             total.add(elapsed, success)
             operations[row["label"]].add(elapsed, success)
+            if not success:
+                code = row.get("responseCode", "")
+                # Never retain arbitrary response messages or unbounded labels.
+                failure_codes[code if isinstance(code, str) and len(code) == 3 and code.isascii() and code.isdigit()
+                              and 100 <= int(code) <= 599 else "non_http"] += 1
             first = stamp if first is None else min(first, stamp)
             last = stamp + elapsed if last is None else max(last, stamp + elapsed)
     if not total.count:
         raise ValueError("JMeter produced no samples")
-    seconds = max((last - first) / 1000, 0.001)
+    seconds = (window[1] - window[0]) / 1000 if window else max((last - first) / 1000, 0.001)
 
     def result(dist):
         return {"samples": dist.count, "errors": dist.errors, "error_rate": dist.errors / dist.count,
                 "p50_ms": dist.percentile(.50), "p95_ms": dist.percentile(.95), "p99_ms": dist.percentile(.99)}
     return {**result(total), "seconds": seconds, "rps": total.count / seconds,
             "successful_rps": (total.count - total.errors) / seconds,
+            "failure_codes": dict(sorted(failure_codes.items())),
             "operations": {name: result(dist) for name, dist in sorted(operations.items())}}
+
+
+def summarize_steady(path, ramp_seconds, steady_seconds):
+    """Measure a fixed window after the ramp, using sample start timestamps."""
+    if ramp_seconds < 0 or steady_seconds <= 0:
+        raise ValueError("invalid steady measurement duration")
+    first = last = None
+    with path.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            stamp, elapsed = int(row["timeStamp"]), int(row["elapsed"])
+            if elapsed < 0:
+                raise ValueError("negative sample duration")
+            first = stamp if first is None else min(first, stamp)
+            last = stamp + elapsed if last is None else max(last, stamp + elapsed)
+    if first is None:
+        raise ValueError("JMeter produced no samples")
+    start = first + ramp_seconds * 1000
+    end = start + steady_seconds * 1000
+    result = summarize(path, (start, end))
+    result["measurement_window"] = {"start_ms": start, "end_ms": end,
+                                    "observed_end_ms": last, "complete": last >= end}
+    return result
 
 
 def check_slo(stage, slo):
@@ -385,11 +416,15 @@ def main():
                         if "rps" in stage:
                             jenv["HEAP"] = "-Xms256m -Xmx1g -Xss256k"
                         plan = "capacity.jmx" if "rps" in stage else "core.jmx"
+                        # The release duration is steady time, excluding ramp and a short
+                        # observation tail. The tail lets us verify the window completed.
+                        release = args.profile in ("release-peak", "release-endurance") and "rps" in stage
+                        duration = stage["seconds"] + stage["ramp_seconds"] + 2 if release else stage["seconds"]
                         cmd = [args.jmeter, "-n", "-t", str(LOAD / "jmeter" / plan),
                                "-l", str(folder / "samples.jtl"), "-j", str(folder / "jmeter.log"),
                                "-Jport=" + info["address"].rsplit(":", 1)[1],
                                "-Jusers=" + str(stage["users"]), "-Jramp=" + str(stage["ramp_seconds"]),
-                               "-Jseconds=" + str(stage["seconds"]), "-Joperations=" + ",".join(ops),
+                               "-Jseconds=" + str(duration), "-Joperations=" + ",".join(ops),
                                "-Jpace_ms=" + str(args.pace_ms),
                                "-Jtimeout_ms=" + str(args.request_timeout * 1000),
                                "-Jjmeter.save.saveservice.autoflush=true"]
@@ -409,7 +444,9 @@ def main():
                         generator = None
                         if "rps" in stage:
                             generator = capacity.monitor(process, folder / "samples.jtl", stop_load,
-                                                         stage["seconds"], capacity_abort)
+                                                         (stage["seconds"] + stage["ramp_seconds"] + 2
+                                                          if args.profile in ("release-peak", "release-endurance")
+                                                          else stage["seconds"]), capacity_abort)
                         exit_code = process.wait()
                         aborted = generator and generator["abort_reason"]
                         if observer_failed.is_set() or budget_exceeded.is_set() or (exit_code != 0 and not aborted):
@@ -424,6 +461,8 @@ def main():
                             except (OSError, ValueError):
                                 result = {"samples": 0, "errors": 0, "rps": 0, "p50_ms": None,
                                           "p95_ms": 0, "p99_ms": 0, "error_rate": 0}
+                        elif args.profile in ("release-peak", "release-endurance"):
+                            result = summarize_steady(folder / "samples.jtl", stage["ramp_seconds"], stage["seconds"])
                         else:
                             result = summarize(folder / "samples.jtl")
                         if generator:
@@ -431,6 +470,8 @@ def main():
                         result["stage"] = stage
                         result["runtime_errors"] = request(info, "/metrics")["runtime_errors"]
                         result["slo_violations"] = check_slo(result, slo) if slo else []
+                        if result.get("measurement_window", {}).get("complete") is False:
+                            result["slo_violations"].append("incomplete_steady_window")
                         if "rps" in stage:
                             result["target_rps"] = stage["rps"]
                             result["target_fraction"] = result["successful_rps"] / stage["rps"]

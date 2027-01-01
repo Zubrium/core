@@ -45,6 +45,25 @@ class RunnerTests(unittest.TestCase):
         self.assertAlmostEqual(result["rps"], 10)
         self.assertAlmostEqual(result["successful_rps"], 20 / 3)
 
+    def test_steady_window_excludes_ramp_and_tail_and_bounds_error_labels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "samples.jtl"
+            path.write_text("timeStamp,elapsed,label,success,responseCode\n"
+                            "1000,10,read,false,private-message\n"
+                            "2000,20,read,true,200\n"
+                            "2500,30,write,false,503\n"
+                            "3000,10,read,false,secret\n")
+            result = run.summarize_steady(path, 1, 1)
+            self.assertEqual(result["samples"], 2)
+            self.assertEqual(result["successful_rps"], 1)
+            self.assertEqual(result["failure_codes"], {"503": 1})
+            self.assertTrue(result["measurement_window"]["complete"])
+            incomplete = run.summarize_steady(path, 1, 2)
+            self.assertFalse(incomplete["measurement_window"]["complete"])
+            self.assertEqual(incomplete["failure_codes"], {"503": 1, "non_http": 1})
+            with self.assertRaises(ValueError):
+                run.summarize_steady(path, -1, 1)
+
     def test_empty_and_invalid_samples_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "samples.jtl"

@@ -29,6 +29,10 @@ on:
         description: 'JSON map of confirmed sustainable RPS by backend for release profiles'
         type: string
         default: '{}'
+      pinned_connections:
+        description: 'Pinned connection budget per fixture (must fit resource slots and database pool)'
+        type: string
+        default: '2'
       resources:
         description: 'JSON map of backend to [resource slots, database connections]'
         type: string
@@ -70,6 +74,7 @@ jobs:
           PROFILE: ${{ inputs.profile || 'smoke' }}
           WORKLOAD: ${{ inputs.workload || 'balanced' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
+          PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '2' }}
           TARGETS: ${{ inputs.targets || '{}' }}
           RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
         run: |
@@ -81,10 +86,11 @@ jobs:
           set -- $limits
           slots=$1
           connections=$2
+          pinned=$(python3 -c 'import os; p=int(os.environ["PINNED_CONNECTIONS"]); assert 1<=p<=int(__import__("sys").argv[1]) and int(__import__("sys").argv[1])+p+1<=int(__import__("sys").argv[2]); print(p)' "$slots" "$connections")
           set -- python3 tests/load/real-matrix.py --backend "$BACKEND" --profile "$PROFILE" \
             --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
             --jmeter "$RUNNER_TEMP/core-qa-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
-            --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections" --workload "$WORKLOAD"
+            --report-root "$RUNNER_TEMP/core-real-evidence" --resource-slots "$slots" --db-connections "$connections" --workload "$WORKLOAD" --pinned-connections "$pinned"
           if [ "$STORAGE_TIMING" = true ]; then
             set -- "$@" --storage-timing
           fi
