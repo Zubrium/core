@@ -1,0 +1,1039 @@
+{
+  "core_commit": "3c0865235e8950db6ef5652c25696c27c514a90b",
+  "failover": {
+    "mariadb": "pass",
+    "postgres": "pass",
+    "scope": "controlled hosted SQL failover; no physical MultiZone proof",
+    "url": "https://github.com/Zubrium/core/actions/runs/53178913556"
+  },
+  "local_shard_experiment": {
+    "commit": "3c0865235e8950db6ef5652c25696c27c514a90b",
+    "host": "macOS arm64, 10 logical CPUs, one external SSD; logical SQLite shards on the same disk",
+    "results": {
+      "shards-per-shard-1": {
+        "errors": 0,
+        "p95_ms": 115,
+        "p99_ms": 344,
+        "samples": 17587,
+        "seconds": 59.148,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 297.33887874484344,
+        "target_rps": 300
+      },
+      "shards-per-shard-2": {
+        "errors": 46,
+        "p95_ms": 221,
+        "p99_ms": 1230,
+        "samples": 17546,
+        "seconds": 59.334,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms",
+          "error_rate"
+        ],
+        "successful_rps": 294.9405062864462,
+        "target_rps": 300
+      },
+      "shards-per-shard-4": {
+        "errors": 7,
+        "p95_ms": 184,
+        "p99_ms": 753,
+        "samples": 17599,
+        "seconds": 59.433,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 295.99717328756753,
+        "target_rps": 300
+      },
+      "shards-per-shard-8": {
+        "errors": 0,
+        "p95_ms": 129,
+        "p99_ms": 448,
+        "samples": 17547,
+        "seconds": 59.065,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 297.07948869889105,
+        "target_rps": 300
+      },
+      "shards-total-1": {
+        "errors": 0,
+        "p95_ms": 113,
+        "p99_ms": 299,
+        "samples": 17679,
+        "seconds": 59.596,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 296.6474260017451,
+        "target_rps": 300
+      },
+      "shards-total-2": {
+        "errors": 0,
+        "p95_ms": 101,
+        "p99_ms": 305,
+        "samples": 17675,
+        "seconds": 59.45,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 297.3086627417998,
+        "target_rps": 300
+      },
+      "shards-total-4": {
+        "errors": 0,
+        "p95_ms": 110,
+        "p99_ms": 321,
+        "samples": 17722,
+        "seconds": 59.357,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 298.56630220530013,
+        "target_rps": 300
+      },
+      "shards-total-8": {
+        "errors": 0,
+        "p95_ms": 117,
+        "p99_ms": 344,
+        "samples": 17613,
+        "seconds": 59.127,
+        "slo_violations": [
+          "p95_ms",
+          "p99_ms"
+        ],
+        "successful_rps": 297.88421533309656,
+        "target_rps": 300
+      }
+    },
+    "scope": "Balanced, 300 target RPS, 60 s; fixed total and per-shard budgets. Exploratory, not physical MultiDisk acceptance."
+  },
+  "runs": {
+    "capacity": {
+      "backends": {
+        "mariadb-fs": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [],
+          "highest_passing_target_rps": 450,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "52d1c22c15442241",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 3,
+              "p95_ms": 15,
+              "p99_ms": 22,
+              "rps": 99.98659809357882,
+              "runtime_errors": 0,
+              "samples": 11937,
+              "seconds": 119.386,
+              "slo_violations": [],
+              "successful_rps": 99.98659809357882,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 3,
+              "p95_ms": 21,
+              "p99_ms": 31,
+              "rps": 299.8693926759432,
+              "runtime_errors": 0,
+              "samples": 35817,
+              "seconds": 119.442,
+              "slo_violations": [],
+              "successful_rps": 299.8693926759432,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 4,
+              "p95_ms": 33,
+              "p99_ms": 65,
+              "rps": 449.066434357226,
+              "runtime_errors": 0,
+              "samples": 53610,
+              "seconds": 119.381,
+              "slo_violations": [],
+              "successful_rps": 449.066434357226,
+              "target_rps": 450
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 261,
+              "operation_errors": {
+                "cache-read": 3,
+                "file-write": 160,
+                "upload": 98
+              },
+              "p50_ms": 31,
+              "p95_ms": 239,
+              "p99_ms": 2313,
+              "rps": 580.5404308566405,
+              "runtime_errors": 0,
+              "samples": 17166,
+              "seconds": 29.569,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate"
+              ],
+              "successful_rps": 571.7136189928642,
+              "target_rps": 600
+            }
+          ],
+          "summary_sha256": "1889ffad808a73754474dcbc78155199fc95fd7c2e1236eca394bb535f8c9377"
+        },
+        "mariadb-minio": {
+          "cleanup": {
+            "expected": 4,
+            "removed": 4
+          },
+          "faults": [],
+          "highest_passing_target_rps": 300,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "32513b2c211baf5b",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 4,
+              "p95_ms": 23,
+              "p99_ms": 40,
+              "rps": 99.99664215439374,
+              "runtime_errors": 0,
+              "samples": 11912,
+              "seconds": 119.124,
+              "slo_violations": [],
+              "successful_rps": 99.99664215439374,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 6,
+              "p95_ms": 49,
+              "p99_ms": 118,
+              "rps": 299.01073105298457,
+              "runtime_errors": 0,
+              "samples": 35666,
+              "seconds": 119.28,
+              "slo_violations": [],
+              "successful_rps": 299.01073105298457,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 349,
+              "operation_errors": {
+                "file-write": 175,
+                "upload": 174
+              },
+              "p50_ms": 67,
+              "p95_ms": 527,
+              "p99_ms": 3032,
+              "rps": 403.81796375266526,
+              "runtime_errors": 0,
+              "samples": 12121,
+              "seconds": 30.016,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate",
+                "target_rps"
+              ],
+              "successful_rps": 392.1908315565032,
+              "target_rps": 450
+            }
+          ],
+          "summary_sha256": "181ce700f5b798c09905284ec22469c99d7ebbac49f956f996d24921cd9864d1"
+        },
+        "postgres-fs": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [],
+          "highest_passing_target_rps": 600,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "632779400b5e9424",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 12,
+              "p99_ms": 20,
+              "rps": 99.9747877972939,
+              "runtime_errors": 0,
+              "samples": 11896,
+              "seconds": 118.99,
+              "slo_violations": [],
+              "successful_rps": 99.9747877972939,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 14,
+              "p99_ms": 23,
+              "rps": 299.82453636462856,
+              "runtime_errors": 0,
+              "samples": 35713,
+              "seconds": 119.113,
+              "slo_violations": [],
+              "successful_rps": 299.82453636462856,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 17,
+              "p99_ms": 29,
+              "rps": 449.52943347481084,
+              "runtime_errors": 0,
+              "samples": 53592,
+              "seconds": 119.218,
+              "slo_violations": [],
+              "successful_rps": 449.52943347481084,
+              "target_rps": 450
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 21,
+              "p99_ms": 43,
+              "rps": 599.1620698051266,
+              "runtime_errors": 0,
+              "samples": 71362,
+              "seconds": 119.103,
+              "slo_violations": [],
+              "successful_rps": 599.1620698051266,
+              "target_rps": 600
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 953,
+              "operation_errors": {
+                "atomic-counter": 23,
+                "authorization": 30,
+                "cache-read": 67,
+                "file-read": 28,
+                "file-write": 261,
+                "module-cas": 99,
+                "module-read": 91,
+                "session": 36,
+                "upload": 264,
+                "workflow": 54
+              },
+              "p50_ms": 9,
+              "p95_ms": 179,
+              "p99_ms": 1388,
+              "rps": 870.9943838784275,
+              "runtime_errors": 0,
+              "samples": 26365,
+              "seconds": 30.27,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate"
+              ],
+              "successful_rps": 839.5110670630987,
+              "target_rps": 900
+            }
+          ],
+          "summary_sha256": "346073260f68749a585cb65e0749ed9c4505ed55dd9e2f3cbcd02db9b4460630"
+        },
+        "postgres-minio": {
+          "cleanup": {
+            "expected": 4,
+            "removed": 4
+          },
+          "faults": [],
+          "highest_passing_target_rps": 600,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "ebce5dacfe0a1747",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 13,
+              "p99_ms": 24,
+              "rps": 99.9890850776219,
+              "runtime_errors": 0,
+              "samples": 11909,
+              "seconds": 119.103,
+              "slo_violations": [],
+              "successful_rps": 99.9890850776219,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 15,
+              "p99_ms": 27,
+              "rps": 299.88000436347767,
+              "runtime_errors": 0,
+              "samples": 35737,
+              "seconds": 119.171,
+              "slo_violations": [],
+              "successful_rps": 299.88000436347767,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 21,
+              "p99_ms": 40,
+              "rps": 449.09652198714826,
+              "runtime_errors": 0,
+              "samples": 53535,
+              "seconds": 119.206,
+              "slo_violations": [],
+              "successful_rps": 449.09652198714826,
+              "target_rps": 450
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 3,
+              "p95_ms": 27,
+              "p99_ms": 65,
+              "rps": 597.4892938114032,
+              "runtime_errors": 0,
+              "samples": 71155,
+              "seconds": 119.09,
+              "slo_violations": [],
+              "successful_rps": 597.4892938114032,
+              "target_rps": 600
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 856,
+              "operation_errors": {
+                "atomic-counter": 13,
+                "authorization": 17,
+                "cache-read": 48,
+                "file-read": 16,
+                "file-write": 343,
+                "module-cas": 49,
+                "module-read": 58,
+                "session": 18,
+                "upload": 273,
+                "workflow": 21
+              },
+              "p50_ms": 9,
+              "p95_ms": 531,
+              "p99_ms": 1695,
+              "rps": 855.8039410498427,
+              "runtime_errors": 0,
+              "samples": 25841,
+              "seconds": 30.195,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate"
+              ],
+              "successful_rps": 827.4548766352045,
+              "target_rps": 900
+            }
+          ],
+          "summary_sha256": "b5e82d5c6ac18aaa3ffeb99bf0dda737c875669823ca2673cd4511dd6ecc3dd8"
+        },
+        "sqlite-fs": {
+          "cleanup": {
+            "expected": 0,
+            "removed": 0
+          },
+          "faults": [],
+          "highest_passing_target_rps": 300,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "54dcb2874f51d116",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 14,
+              "p99_ms": 17,
+              "rps": 99.97646030198071,
+              "runtime_errors": 0,
+              "samples": 11892,
+              "seconds": 118.948,
+              "slo_violations": [],
+              "successful_rps": 99.97646030198071,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 24,
+              "p99_ms": 42,
+              "rps": 299.83027206883224,
+              "runtime_errors": 0,
+              "samples": 35684,
+              "seconds": 119.014,
+              "slo_violations": [],
+              "successful_rps": 299.83027206883224,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 278,
+              "operation_errors": {
+                "file-write": 141,
+                "upload": 137
+              },
+              "p50_ms": 19,
+              "p95_ms": 397,
+              "p99_ms": 2392,
+              "rps": 437.8921800148438,
+              "runtime_errors": 0,
+              "samples": 12980,
+              "seconds": 29.642,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate"
+              ],
+              "successful_rps": 428.5135955738479,
+              "target_rps": 450
+            }
+          ],
+          "summary_sha256": "70abfde53b0588c93e4dfb0f49ab25bffe7c8989fd91eaae93d4082c0e22b149"
+        },
+        "sqlite-minio": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [],
+          "highest_passing_target_rps": 300,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "bc9cba9d4a028da8",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 13,
+              "p99_ms": 17,
+              "rps": 99.9823456717472,
+              "runtime_errors": 0,
+              "samples": 11893,
+              "seconds": 118.951,
+              "slo_violations": [],
+              "successful_rps": 99.9823456717472,
+              "target_rps": 100
+            },
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 23,
+              "p99_ms": 40,
+              "rps": 299.6631582484229,
+              "runtime_errors": 0,
+              "samples": 35674,
+              "seconds": 119.047,
+              "slo_violations": [],
+              "successful_rps": 299.6631582484229,
+              "target_rps": 300
+            },
+            {
+              "abort_reason": "error rate exceeded 1% in a 30-second window",
+              "errors": 156,
+              "operation_errors": {
+                "atomic-counter": 1,
+                "file-write": 72,
+                "module-cas": 3,
+                "session": 1,
+                "upload": 77,
+                "workflow": 2
+              },
+              "p50_ms": 16,
+              "p95_ms": 362,
+              "p99_ms": 2130,
+              "rps": 436.17797228300515,
+              "runtime_errors": 0,
+              "samples": 13156,
+              "seconds": 30.162,
+              "slo_violations": [
+                "p95_ms",
+                "p99_ms",
+                "error_rate"
+              ],
+              "successful_rps": 431.0059014654201,
+              "target_rps": 450
+            }
+          ],
+          "summary_sha256": "c0543adcf77d56376508d5438909cad350ad5dfdb220359bf426c8231a1ba812"
+        }
+      },
+      "url": "https://github.com/Zubrium/core/actions/runs/53179073363"
+    },
+    "recovery": {
+      "backends": {
+        "mariadb-fs": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "mariadb-outage",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "2592140952bf2f0b",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 5,
+              "p95_ms": 34,
+              "p99_ms": 87,
+              "rps": 82.68213615423988,
+              "runtime_errors": 0,
+              "samples": 2423,
+              "seconds": 29.305,
+              "slo_violations": [],
+              "successful_rps": 82.68213615423988,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "9b978e040063892afead402683c17b6eb9363f778dc192b030ec9453b5670891"
+        },
+        "mariadb-minio": {
+          "cleanup": {
+            "expected": 4,
+            "removed": 4
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "mariadb-outage",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-outage",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-delay",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "d03b729eb3f9ea30",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 7,
+              "p95_ms": 48,
+              "p99_ms": 77,
+              "rps": 83.26153634076576,
+              "runtime_errors": 0,
+              "samples": 2416,
+              "seconds": 29.017,
+              "slo_violations": [],
+              "successful_rps": 83.26153634076576,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "18c7a42f46e4fc9d26b823152a751114f4aadf9e6eb7d6fafb6499166dda7cf9"
+        },
+        "postgres-fs": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "postgres-outage",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "437fbc82d01b8375",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 13,
+              "p99_ms": 22,
+              "rps": 90.58032820442837,
+              "runtime_errors": 0,
+              "samples": 2655,
+              "seconds": 29.311,
+              "slo_violations": [],
+              "successful_rps": 90.58032820442837,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "81f0b613d20a004bb859da95f525ed55579ed30fd9933dbc1038be191645c113"
+        },
+        "postgres-minio": {
+          "cleanup": {
+            "expected": 4,
+            "removed": 4
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "postgres-outage",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-outage",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-delay",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "f638226d4e75874a",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 2,
+              "p95_ms": 19,
+              "p99_ms": 31,
+              "rps": 89.59577242467915,
+              "runtime_errors": 0,
+              "samples": 2611,
+              "seconds": 29.142,
+              "slo_violations": [],
+              "successful_rps": 89.59577242467915,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "133365c8ccf3eb882bd7d760c1516704e632d678d5ff006db735e8f3c52d4298"
+        },
+        "sqlite-fs": {
+          "cleanup": {
+            "expected": 0,
+            "removed": 0
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "sqlite-lock",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "1c8df33cab0f8756",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 1,
+              "p95_ms": 10,
+              "p99_ms": 35,
+              "rps": 90.36925807112142,
+              "runtime_errors": 0,
+              "samples": 2648,
+              "seconds": 29.302,
+              "slo_violations": [],
+              "successful_rps": 90.36925807112142,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "a99a840bab4ac3d82f1ae6328a97de9ec36de5e3631d14cae3a3dcc0f0e7416f"
+        },
+        "sqlite-minio": {
+          "cleanup": {
+            "expected": 2,
+            "removed": 2
+          },
+          "faults": [
+            {
+              "fault": "restart",
+              "result": "pass"
+            },
+            {
+              "fault": "sqlite-lock",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-outage",
+              "result": "pass"
+            },
+            {
+              "fault": "s3-delay",
+              "result": "pass"
+            }
+          ],
+          "highest_passing_target_rps": null,
+          "host": {
+            "logical_cpus": 4,
+            "platform": "Linux-7.0.0-1021-aws-x86_64-with-glibc2.43",
+            "runner_arch": "X64",
+            "runner_os": "Linux"
+          },
+          "run_id": "6d869f2089e59755",
+          "stages": [
+            {
+              "abort_reason": null,
+              "errors": 0,
+              "operation_errors": {},
+              "p50_ms": 1,
+              "p95_ms": 9,
+              "p99_ms": 11,
+              "rps": 91.75000853329692,
+              "runtime_errors": 0,
+              "samples": 2688,
+              "seconds": 29.297,
+              "slo_violations": [],
+              "successful_rps": 91.75000853329692,
+              "target_rps": null
+            }
+          ],
+          "summary_sha256": "90a695aec711fae6c6c36eb39f38bb594e5dd3edf314edba2f04ffcfafbc892a"
+        }
+      },
+      "url": "https://github.com/Zubrium/core/actions/runs/53178909730"
+    },
+    "release_peak": {
+      "backends": {
+        "mariadb-fs": {
+          "abort_reason": "error rate exceeded 1% in a 30-second window",
+          "cleanup_removed": 2,
+          "error_rate": 0.24397460395734452,
+          "errors": 3958,
+          "p95_ms": 660,
+          "p99_ms": 2243,
+          "runtime_errors": 0,
+          "samples": 16223,
+          "seconds": 30.123,
+          "slo_violations": [
+            "p95_ms",
+            "p99_ms",
+            "error_rate",
+            "target_rps"
+          ],
+          "successful_rps": 407.1639610928526,
+          "summary_sha256": "05c2b3da8539b54837bf483a1da7060eddef1648c378fd82f09a60394ee4576e",
+          "target_rps": 600
+        },
+        "mariadb-minio": {
+          "abort_reason": "error rate exceeded 1% in a 30-second window",
+          "cleanup_removed": 4,
+          "error_rate": 0.09859239293201558,
+          "errors": 1646,
+          "p95_ms": 595,
+          "p99_ms": 2579,
+          "runtime_errors": 0,
+          "samples": 16695,
+          "seconds": 30.204,
+          "slo_violations": [
+            "p95_ms",
+            "p99_ms",
+            "error_rate",
+            "target_rps"
+          ],
+          "successful_rps": 498.24526552774466,
+          "summary_sha256": "485bbf6fa65d09b11cdb28f585936cb987f05a1f7d81d3aabab26cabae476309",
+          "target_rps": 600
+        },
+        "postgres-fs": {
+          "abort_reason": null,
+          "cleanup_removed": 2,
+          "error_rate": 2.793290887726466e-05,
+          "errors": 15,
+          "p95_ms": 19,
+          "p99_ms": 90,
+          "runtime_errors": 0,
+          "samples": 537001,
+          "seconds": 899.267,
+          "slo_violations": [],
+          "successful_rps": 597.1374463868906,
+          "summary_sha256": "5abed867ccf1dbd9c44f3a067621897b1be0e9fe6e2eb4d4bf92e42d7a383b22",
+          "target_rps": 600
+        },
+        "postgres-minio": {
+          "abort_reason": null,
+          "cleanup_removed": 4,
+          "error_rate": 0.0,
+          "errors": 0,
+          "p95_ms": 16,
+          "p99_ms": 29,
+          "runtime_errors": 0,
+          "samples": 539207,
+          "seconds": 899.137,
+          "slo_violations": [],
+          "successful_rps": 599.693928733886,
+          "summary_sha256": "ae2f7dc8888d20c75c7774aae3b82748bb8b1ed9015b9c00429e784fc204dd21",
+          "target_rps": 600
+        },
+        "sqlite-fs": {
+          "abort_reason": null,
+          "cleanup_removed": 0,
+          "error_rate": 0.0,
+          "errors": 0,
+          "p95_ms": 24,
+          "p99_ms": 45,
+          "runtime_errors": 0,
+          "samples": 539520,
+          "seconds": 899.412,
+          "slo_violations": [],
+          "successful_rps": 599.858574268522,
+          "summary_sha256": "e657532679f0867afe26a30120421c0910c5f310f25039da57e8a7853fdb1984",
+          "target_rps": 600
+        },
+        "sqlite-minio": {
+          "abort_reason": "error rate exceeded 1% in a 30-second window",
+          "cleanup_removed": 2,
+          "error_rate": 0.04451519536903039,
+          "errors": 769,
+          "p95_ms": 568,
+          "p99_ms": 1828,
+          "runtime_errors": 0,
+          "samples": 17275,
+          "seconds": 29.472,
+          "slo_violations": [
+            "p95_ms",
+            "p99_ms",
+            "error_rate",
+            "target_rps"
+          ],
+          "successful_rps": 560.0570032573289,
+          "summary_sha256": "914863708b6bad89619049e58f5b23ae4e7b017dde6ffcc973a648263287b13f",
+          "target_rps": 600
+        }
+      },
+      "commit": "ce86aed23c11fc3e86405ee81e759dc3799b4d48",
+      "scope": "Shared GitHub-hosted runners; 600 target RPS, configured 15 min including ramp. Three jobs aborted on >1% errors over 30 s. Successful jobs ran approximately 899 s. No physical MultiZone proof.",
+      "url": "https://github.com/Zubrium/core/actions/runs/53180567694"
+    }
+  },
+  "scope": "GitHub-hosted shared runners; MinIO is S3-compatible, not real cloud S3"
+}
