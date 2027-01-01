@@ -217,6 +217,10 @@ def main():
             env["CORE_LOAD_DATABASE_URL"] = f"mariadb://core_runtime:{runtime_password}@127.0.0.1:{ports[dbtype]}/{db}"
             env["CORE_LOAD_MIGRATION_URL"] = migration_url
             env["CORE_LOAD_MARIA_INITIALIZED"] = "1"
+            # Exercise the actual driver path with quotes, binary data and a transaction.
+            command([sys.executable, str(ROOT / "tests/run.py"), "e2e", "--package",
+                     "./infrastructure/db/adapters/mariadb", "--run", "^TestMariaDBBoundParameterRoundTrip$"],
+                    env={**env, "TEST_MARIA_PARAMETER_URL": env["CORE_LOAD_DATABASE_URL"]})
         if storage == "minio":
             bucket = "zubrium-core-load-" + run
             endpoint = f"http://127.0.0.1:{ports['minio']}"

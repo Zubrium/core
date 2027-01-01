@@ -52,6 +52,9 @@ func openMariaDB(ctx context.Context, cfg MariaDBConfig, durable bool) (*MariaDB
 		return nil, err
 	}
 	driverConfig.Timeout = cfg.ConnectTimeout
+	// The MySQL driver escapes bound values using the server SQL mode. Sending
+	// each short query in one round trip avoids a prepare/execute pair per read.
+	driverConfig.InterpolateParams = true
 	driverConfig.ParseTime = true
 	driverConfig.Loc = time.UTC
 	driverConfig.Params = map[string]string{"time_zone": "'+00:00'", "sql_mode": "'STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES'"}
@@ -94,7 +97,13 @@ func (d *MariaDB) Close() error {
 	return d.sql.Close()
 }
 
-type mariaExecutor struct{ orm *gorm.DB }
+// sqlExecutor is implemented by *sql.DB, *sql.Conn and *sql.Tx.
+type sqlExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+type mariaExecutor struct{ sql sqlExecutor }
 
 func (e mariaExecutor) Exec(ctx context.Context, q string, args ...any) (sqldb.CommandTag, error) {
 	if _, ok := adapters.Notification(q, args); ok {
@@ -104,23 +113,20 @@ func (e mariaExecutor) Exec(ctx context.Context, q string, args ...any) (sqldb.C
 	if err != nil {
 		return nil, err
 	}
-	result := e.orm.WithContext(ctx).Exec(rewritten, bound...)
-	if result.Error != nil {
-		return nil, classifyMariaError(result.Error)
+	result, err := e.sql.ExecContext(ctx, rewritten, bound...)
+	if err != nil {
+		return nil, classifyMariaError(err)
 	}
-	return adapters.GormResult(result.RowsAffected), nil
+	affected, err := result.RowsAffected()
+	return adapters.GormResult(affected), classifyMariaError(err)
 }
 func (e mariaExecutor) QueryRow(ctx context.Context, q string, args ...any) sqldb.Row {
 	rewritten, bound, err := rewriteMariaSQL(q, args)
 	if err != nil {
 		return adapters.ErrorRow{Err: err}
 	}
-	result := e.orm.WithContext(ctx).Raw(rewritten, bound...)
 	return mariaRow{scan: func(dest ...any) error {
-		if result.Error != nil {
-			return classifyMariaError(result.Error)
-		}
-		return classifyMariaError(scanMaria(result.Row().Scan, dest...))
+		return scanMaria(e.sql.QueryRowContext(ctx, rewritten, bound...).Scan, dest...)
 	}}
 }
 func (e mariaExecutor) Query(ctx context.Context, q string, args ...any) (sqldb.Rows, error) {
@@ -128,7 +134,7 @@ func (e mariaExecutor) Query(ctx context.Context, q string, args ...any) (sqldb.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := e.orm.WithContext(ctx).Raw(rewritten, bound...).Rows()
+	rows, err := e.sql.QueryContext(ctx, rewritten, bound...)
 	if err != nil {
 		return nil, classifyMariaError(err)
 	}
@@ -197,22 +203,20 @@ func scanMaria(scan func(...any) error, dest ...any) error {
 }
 
 func (d *MariaDB) Exec(ctx context.Context, q string, args ...any) (sqldb.CommandTag, error) {
-	return (mariaExecutor{d.orm}).Exec(ctx, q, args...)
+	return (mariaExecutor{d.sql}).Exec(ctx, q, args...)
 }
 func (d *MariaDB) QueryRow(ctx context.Context, q string, args ...any) sqldb.Row {
-	return (mariaExecutor{d.orm}).QueryRow(ctx, q, args...)
+	return (mariaExecutor{d.sql}).QueryRow(ctx, q, args...)
 }
 func (d *MariaDB) Query(ctx context.Context, q string, args ...any) (sqldb.Rows, error) {
-	return (mariaExecutor{d.orm}).Query(ctx, q, args...)
+	return (mariaExecutor{d.sql}).Query(ctx, q, args...)
 }
 func (d *MariaDB) Acquire(ctx context.Context) (sqldb.Conn, error) {
 	conn, err := d.sql.Conn(ctx)
 	if err != nil {
 		return nil, classifyMariaError(err)
 	}
-	orm := d.orm.Session(&gorm.Session{Initialized: true, NewDB: true})
-	orm.Statement.ConnPool = conn
-	return &mariaConn{mariaExecutor: mariaExecutor{orm}, conn: conn, locks: make(map[string]bool)}, nil
+	return &mariaConn{mariaExecutor: mariaExecutor{conn}, conn: conn, locks: make(map[string]bool)}, nil
 }
 func (d *MariaDB) Begin(ctx context.Context) (sqldb.Tx, error) {
 	conn, err := d.Acquire(ctx)
@@ -298,11 +302,11 @@ func (c *mariaConn) QueryRow(ctx context.Context, q string, args ...any) sqldb.R
 	return c.mariaExecutor.QueryRow(ctx, q, args...)
 }
 func (c *mariaConn) Begin(ctx context.Context) (sqldb.Tx, error) {
-	tx := c.orm.WithContext(ctx).Begin()
-	if tx.Error != nil {
-		return nil, classifyMariaError(tx.Error)
+	tx, err := c.conn.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, classifyMariaError(err)
 	}
-	return &mariaTx{mariaExecutor: mariaExecutor{tx}, conn: c}, nil
+	return &mariaTx{mariaExecutor: mariaExecutor{tx}, tx: tx, conn: c}, nil
 }
 func (c *mariaConn) Release() {
 	if c.conn == nil {
@@ -327,6 +331,7 @@ var mariaXactKey = regexp.MustCompile(`hashtext\('([a-z0-9_]+)'\)`)
 
 type mariaTx struct {
 	mariaExecutor
+	tx        *sql.Tx
 	conn      *mariaConn
 	xactLocks []string
 	owned     bool
@@ -371,9 +376,9 @@ func (t *mariaTx) finish(commit bool) error {
 	t.closed = true
 	var err error
 	if commit {
-		err = t.orm.Commit().Error
+		err = t.tx.Commit()
 	} else {
-		err = t.orm.Rollback().Error
+		err = t.tx.Rollback()
 	}
 	for _, key := range t.xactLocks {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
