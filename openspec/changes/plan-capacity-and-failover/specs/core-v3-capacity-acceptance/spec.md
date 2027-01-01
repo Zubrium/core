@@ -47,3 +47,17 @@ Core SHALL verify ownership of all fault targets and record exact run resources 
 #### Scenario: An endpoint is not owned by the run
 - **WHEN** the controller cannot verify disposable ownership
 - **THEN** no fault is injected and the scenario is reported as unverified
+
+### Requirement: Workflow notification isolation
+
+Core SHALL wake local workflow waiters and subscribers only for their own workflow ID. It SHALL release local notification state after the last observer exits. Polling SHALL continue to discover remote commits and recover lost notifications.
+
+#### Scenario: Another workflow completes
+
+- **WHEN** a local worker commits a task for workflow A while workflow B has a waiting client
+- **THEN** only observers of A are signaled and B continues waiting until its own signal or polling deadline
+
+#### Scenario: Last observer exits
+
+- **WHEN** the final waiter or subscriber exits
+- **THEN** the local notification entry is removed

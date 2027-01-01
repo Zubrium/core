@@ -53,7 +53,7 @@ func TestWorkflowWaitRecoversLostNotificationAndChecksOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.changes = newTaskWake()
+	c.changes = newWorkflowWake()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if _, err = c.Status(ctx, uuid.New()); err != corecoord.ErrTaskMissing {
@@ -87,7 +87,7 @@ func TestWorkflowSubscriptionTerminalAndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.changes = newTaskWake()
+	c.changes = newWorkflowWake()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	ch, err := c.Subscribe(ctx, store.id, time.Millisecond)
@@ -100,7 +100,7 @@ func TestWorkflowSubscriptionTerminalAndCancellation(t *testing.T) {
 	store.mu.Lock()
 	store.state = "failed"
 	store.mu.Unlock()
-	c.changes.notify()
+	c.changes.notify(store.id)
 	next, ok := <-ch
 	if !ok || next.Err != nil || next.Status.State != "failed" {
 		t.Fatalf("terminal: %+v %v", next, ok)

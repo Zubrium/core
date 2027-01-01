@@ -53,7 +53,7 @@ type WorkflowClient struct {
 	results     TaskResultStore
 	status      corecoord.WorkflowStatusRepository
 	state       corecoord.WorkflowStateRepository
-	changes     *taskWake
+	changes     *workflowWake
 	taskClass   string
 	instanceID  uuid.UUID
 	configEpoch int64
@@ -129,7 +129,7 @@ func (c *WorkflowClient) start(ctx context.Context, request WorkflowStartRequest
 		c.wake.notify()
 	}
 	if created && c.changes != nil {
-		c.changes.notify()
+		c.changes.notify(workflow.ID)
 	}
 	return WorkflowReceipt{WorkflowID: workflow.ID, RootTaskID: workflow.RootTaskID, State: workflow.State, Created: created}, nil
 }
@@ -175,7 +175,7 @@ func (c *WorkflowClient) Cancel(ctx context.Context, id uuid.UUID) error {
 	}
 	err := c.store.CancelWorkflow(ctx, c.taskClass, c.instanceID, c.configEpoch, id, c.retention)
 	if err == nil && c.changes != nil {
-		c.changes.notify()
+		c.changes.notify(id)
 	}
 	return err
 }
@@ -202,10 +202,16 @@ func (c *WorkflowClient) Wait(ctx context.Context, id uuid.UUID, poll time.Durat
 	if poll <= 0 || poll > time.Hour {
 		return corecoord.WorkflowStatus{}, ErrInvalid
 	}
+	var entry *workflowWakeEntry
+	if c != nil && c.changes != nil && id != uuid.Nil {
+		var release func()
+		entry, release = c.changes.acquire(id)
+		defer release()
+	}
 	for {
 		var wake <-chan struct{}
-		if c != nil && c.changes != nil {
-			wake = c.changes.subscribe()
+		if entry != nil {
+			wake = c.changes.current(entry)
 		}
 		if c == nil || isNilInterface(c.state) || ctx == nil || id == uuid.Nil {
 			return corecoord.WorkflowStatus{}, ErrInvalid
@@ -234,19 +240,26 @@ func (c *WorkflowClient) Subscribe(ctx context.Context, id uuid.UUID, poll time.
 	if poll <= 0 || poll > time.Hour {
 		return nil, ErrInvalid
 	}
+	var entry *workflowWakeEntry
+	release := func() {}
+	if c != nil && c.changes != nil && id != uuid.Nil {
+		entry, release = c.changes.acquire(id)
+	}
 	first, err := c.Status(ctx, id)
 	if err != nil {
+		release()
 		return nil, err
 	}
 	ch := make(chan WorkflowSubscription, 1)
 	ch <- WorkflowSubscription{Status: first}
 	go func() {
+		defer release()
 		defer close(ch)
 		previous := first
 		for !terminalWorkflowState(previous.State) {
 			var wake <-chan struct{}
-			if c.changes != nil {
-				wake = c.changes.subscribe()
+			if entry != nil {
+				wake = c.changes.current(entry)
 			}
 			current, err := c.Status(ctx, id)
 			if err != nil {

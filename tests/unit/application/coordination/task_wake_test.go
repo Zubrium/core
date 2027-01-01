@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	admissioncoord "github.com/Zubrium/core/v3/domain/coordination"
+	"github.com/google/uuid"
 	"testing"
 	"time"
 )
@@ -81,5 +82,35 @@ func TestWorkflowCommitWakesOnlyItsLocalClass(t *testing.T) {
 	case <-previous:
 		t.Fatal("failed commit woke pool")
 	default:
+	}
+}
+
+func TestWorkflowWakeIsolatesAndReleasesObservers(t *testing.T) {
+	w := newWorkflowWake()
+	first, second := uuid.New(), uuid.New()
+	a, releaseA := w.acquire(first)
+	b, releaseB := w.acquire(second)
+	another, releaseAnother := w.acquire(first)
+	firstWake, secondWake := w.current(a), w.current(b)
+	if a != another {
+		t.Fatal("same workflow must share its notification")
+	}
+	w.notify(first)
+	select {
+	case <-firstWake:
+	default:
+		t.Fatal("target workflow was not signaled")
+	}
+	select {
+	case <-secondWake:
+		t.Fatal("unrelated workflow was signaled")
+	default:
+	}
+	releaseA()
+	releaseA()
+	releaseAnother()
+	releaseB()
+	if len(w.entries) != 0 {
+		t.Fatal("observer entries leaked")
 	}
 }

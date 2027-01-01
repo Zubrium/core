@@ -64,7 +64,7 @@ type ServiceConfig struct {
 // task control and the explicitly configured class-isolated worker pools.
 type Service struct {
 	registryMu   sync.Mutex
-	changes      *taskWake
+	changes      *workflowWake
 	mu           sync.RWMutex
 	cfg          ServiceConfig
 	instance     *Instance
@@ -166,7 +166,7 @@ func NewService(config ServiceConfig) (*Service, error) {
 		}
 	}
 	config.Pools = append([]TaskPoolConfig(nil), config.Pools...)
-	return &Service{changes: newTaskWake(), cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1),
+	return &Service{changes: newWorkflowWake(), cfg: config, closeDone: make(chan struct{}), errors: make(chan error, 1),
 		degradations: make(chan PoolFailure, len(config.Pools)), poolFailures: make(map[string]error)}, nil
 }
 
