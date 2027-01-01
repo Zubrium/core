@@ -26,11 +26,11 @@ def overlay(root, scratch):
 
     instrument("infrastructure/db/adapters/sqlite/sqlite_pool.go", [
         deferred("func (d *SQLiteDatabase) acquireWriter(ctx context.Context) (func(), error) {", "Writer"),
-        deferred("func sqliteGORMExec(ctx context.Context, orm *gorm.DB, query string, args ...any) (sqldb.CommandTag, error) {", "Exec"),
+        deferred("func sqliteExec(ctx context.Context, executor sqlExecutor, query string, args ...any) (sqldb.CommandTag, error) {", "Exec"),
         deferred("func (r sqliteRow) Scan(dest ...any) error {", "Row"),
-        measured("p.database.orm.WithContext(ctx).Begin()", "Begin", "*gorm.DB"),
-        measured("c.orm.WithContext(ctx).Begin()", "Begin", "*gorm.DB"),
-        measured("t.tx.Commit().Error", "Commit", "error"),
+        deferred("func (p sqlitePool) Begin(ctx context.Context) (sqldb.Tx, error) {", "Begin"),
+        deferred("func (c *sqliteConn) Begin(ctx context.Context) (sqldb.Tx, error) {", "Begin"),
+        deferred("func (t *sqliteTx) Commit(ctx context.Context) error {", "Commit"),
     ])
     for adapter, site, pool in [
         ("sqlite/sqlite_database", "return &SQLiteDatabase{SQL: db,", "db, nil"),
