@@ -74,3 +74,16 @@ remains necessary for remote or scheduled work.
 #### Scenario: Child commit fails
 - **WHEN** a worker cannot persist its outcome
 - **THEN** no child class is signaled
+
+### Requirement: Physical two-device shard comparison
+Core SHALL compare one SQLite shard on either device and two shards on distinct
+verified filesystem devices under fixed-total and fixed-per-shard budgets.
+Results SHALL record the shared CPU, workload, latency, throughput and cleanup.
+
+#### Scenario: Both paths share a filesystem device
+- **WHEN** the test resolves both run-owned paths to the same device
+- **THEN** it refuses the physical comparison
+
+#### Scenario: Two independent filesystem devices are available
+- **WHEN** three alternating rounds run against each single-device baseline and the two-device layout
+- **THEN** the report records measurements and verifies every final revision

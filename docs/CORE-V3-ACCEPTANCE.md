@@ -258,3 +258,5 @@ A repository runner inventory returned zero self-hosted runners. The
 configured office SSH alias rejected authentication in a read-only probe.
 No existing deployment or data was modified. Do not publish an RC until the
 mandatory Core gates are accepted.
+
+[Two-device shard comparison](../tests/evidence/core-v3-physical-shard-scale-726b5ea.md) records physical placement and limits.
