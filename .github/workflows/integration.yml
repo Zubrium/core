@@ -76,7 +76,7 @@ jobs:
       TEST_CORE_OWNER_TASK_RESULT_DATABASE_URL: postgres://qa:disposable-ci-only@127.0.0.1:5432/zubrium_core_qa_core_owner_task_result_ci?sslmode=disable
       TEST_ATLAS_BINARY: /tmp/zubrium-core-ci-atlas
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
@@ -130,7 +130,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.real_s3
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
