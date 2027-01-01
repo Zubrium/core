@@ -2,33 +2,20 @@
 
 ## Current release decision
 
-[Latest runtime and physical recovery evidence](../tests/evidence/core-v3-capacity-failover-9b3c3ab.md) records the current candidate, the failed peak stages and the remaining physical gates. No RC has been issued.
+[Runtime 726b5ea capacity and recovery evidence](../tests/evidence/core-v3-capacity-failover-726b5ea.md)
+records the latest tested runtime, failed stages and physical limits.
+[Two-device shard comparison](../tests/evidence/core-v3-physical-shard-scale-726b5ea.md)
+passed 18/18 cells on a shared host. The 600 RPS peak passed 3/6 on this
+runtime. A previous runtime passed 6/6. The release decision remains open
+until mandatory stability, durability and paired-regression checks are resolved.
 
-**Open.** Core RC and CDN release acceptance remain gated. Complete
-MultiDisk/MultiNode placement, trusted physical balancing measurements and
-dedicated capacity remain unverified. MultiZone is deferred.
+CDN was tested independently on the provisional Core pin. Its repository
+records browser, persistence, shard recovery and product-capacity results.
+No RC has been issued for this candidate. MultiZone remains deferred.
 
-[Confirmed local Balanced load](../tests/evidence/core-v3-confirmed-load.md)
-passed 325 RPS for 15 minutes and 260 RPS for two hours on a shared
-SQLite/FS host. [The 610 RPS exploration](../tests/evidence/core-v3-shared-610.md)
-failed all 12 configurations. These runs do not establish dedicated
-physical capacity. The proposed 600/480 RPS targets remain unverified.
+## Historical evidence
 
-[Controlled cross-node PostgreSQL recovery](../tests/evidence/core-v3-postgres-cross-node.md)
-verified 240 acknowledged writes and 6.357375 s to the first write after
-fencing. This is a test-controller fence, not production placement proof.
-[Controlled cross-node MariaDB recovery](../tests/evidence/core-v3-mariadb-cross-node.md)
-verified the replayed row and rejected a stale transaction in 7.459027 s.
-Its asynchronous replication does not establish synchronous durability.
-[The paired local comparison](../tests/evidence/core-v3-paired-comparison-local.md)
-failed the p99 regression gate in both rounds. [SQLite shard budget
-experiments](../tests/evidence/core-v3-shard-budget.md) used one physical
-device and cannot establish physical scaling.
-
-Recent local checks also include [two-filesystem PostgreSQL recovery](../tests/evidence/core-v3-postgres-two-filesystems.md),
-[SQLite startup rollback](../tests/evidence/core-v3-shard-startup-rollback.md),
-[PostgreSQL startup rollback](../tests/evidence/core-v3-postgres-startup-rollback.md)
-and [MariaDB startup rollback](../tests/evidence/core-v3-mariadb-startup-rollback.md).
+The sections below describe earlier revisions and their limitations.
 
 ## Earlier quota checks
 
@@ -234,11 +221,9 @@ release load evidence are recorded in the linked quota acceptance report.
   workloads on SQLite/FS on a shared host.
   The reproducible dedicated-host tests remain open. The local paired
   p99 comparison failed twice, and the 600/480 RPS targets remain open.
-- **CDN.** Stage 7 is gated on an independently accepted immutable Core RC.
-  CDN `dev_v2` has not been migrated or accepted against this candidate.
-  Admin, product E2E and stable release remain open.
-  A [read-only API preflight](../tests/evidence/core-v3-cdn-api-preflight.md)
-  identifies integration areas. It does not replace RC compilation or acceptance.
+- **CDN.** The current CDN development candidate has provisional product
+  acceptance evidence. An independently accepted immutable Core RC and final
+  CDN acceptance remain required for release. See the CDN acceptance report.
 
 ## Required infrastructure for the remaining gates
 
