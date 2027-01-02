@@ -19,18 +19,26 @@ if not all(os.access(os.path.join(bin, name), os.X_OK) for name in ("postgres", 
 print("host device IDs:", os.stat(a).st_dev, os.stat(b).st_dev)
 PY
 "$bin/postgres" --version | grep -E '^postgres .* 16\.' >/dev/null
-id=$(python3 -c 'import secrets; print(secrets.token_hex(8))')
+: "${CORE_TEST_RUN_ID:?set a unique 16-character lowercase hexadecimal run ID}"
+: "${CORE_TEST_PRIMARY_PORT:?set the unused primary loopback port}"
+: "${CORE_TEST_STANDBY_PORT:?set the unused standby loopback port}"
+id=$CORE_TEST_RUN_ID
+[[ "$id" =~ ^[a-f0-9]{16}$ ]]
+for port in "$CORE_TEST_PRIMARY_PORT" "$CORE_TEST_STANDBY_PORT"; do
+  [[ "$port" =~ ^[0-9]{4,5}$ ]] && (( 10#$port >= 1024 && 10#$port <= 65535 ))
+done
+[[ "$CORE_TEST_PRIMARY_PORT" != "$CORE_TEST_STANDBY_PORT" ]]
 base="core-pg-disks-$id"
 work="$internal_root/$base"; external="$external_root/$base"
 primary="$external/data"; standby="$work/data"
 db="core_qa_replica_$id"
-read -r pp sp < <(python3 - <<'PY'
-import socket
-with socket.socket() as a, socket.socket() as b:
-    a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0))
-    print(a.getsockname()[1], b.getsockname()[1])
-PY
-)
+pp=$CORE_TEST_PRIMARY_PORT; sp=$CORE_TEST_STANDBY_PORT
+python3 - "$pp" "$sp" <<'PYPORTS'
+import socket, sys
+sockets = []
+for port in map(int, sys.argv[1:]):
+    sock = socket.socket(); sock.bind(("127.0.0.1", port)); sockets.append(sock)
+PYPORTS
 printf 'run=%s\nports=127.0.0.1:%s,127.0.0.1:%s\ndatabase=%s\npaths=%s,%s\nprocesses=native PostgreSQL primary,standby,probe\n' \
   "$id" "$pp" "$sp" "$db" "$work" "$external"
 if [[ -e "$work" || -L "$work" || -e "$external" || -L "$external" ]]; then exit 2; fi
