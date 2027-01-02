@@ -1,0 +1,102 @@
+name: Core release capacity
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capacity:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-capacity]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 190
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: load-ci-migration
+          POSTGRES_DB: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned JMeter
+        run: |
+          python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-release-jmeter"
+          echo "JMETER=$RUNNER_TEMP/core-release-jmeter/apache-jmeter-5.6.3/bin/jmeter" >> "$GITHUB_ENV"
+      - name: Prepare disposable PostgreSQL
+        if: startsWith(matrix.backend, 'postgres-')
+        env:
+          PGPASSWORD: load-ci-migration
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          peak_db="zubrium_core_load_${RUN_ID}p"
+          endurance_db="zubrium_core_load_${RUN_ID}e"
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'load-ci-runtime';
+          GRANT zubrium_core_runtime TO core_runtime;
+          CREATE DATABASE "$peak_db" OWNER qa;
+          CREATE DATABASE "$endurance_db" OWNER qa;
+          SQL
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-release-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-release-atlas"
+          echo "ATLAS=$RUNNER_TEMP/core-release-atlas" >> "$GITHUB_ENV"
+      - name: Balanced peak 600 operations per second for 15 minutes
+        env:
+          BACKEND: ${{ matrix.backend }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          case "$BACKEND" in
+            postgres-*)
+              export CORE_LOAD_RUN_ID="${RUN_ID}p" CORE_LOAD_CONFIRM="${RUN_ID}p"
+              db="zubrium_core_load_${CORE_LOAD_RUN_ID}"
+              export CORE_LOAD_DATABASE_URL="postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable"
+              export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
+              ;;
+          esac
+          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 6 --pinned-connections 4 --db-connections 16 --max-requests 4000000 --no-html
+          if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
+          "$@"
+      - name: Balanced endurance 480 operations per second for 2 hours
+        env:
+          BACKEND: ${{ matrix.backend }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -eu
+          case "$BACKEND" in
+            postgres-*)
+              export CORE_LOAD_RUN_ID="${RUN_ID}e" CORE_LOAD_CONFIRM="${RUN_ID}e"
+              db="zubrium_core_load_${CORE_LOAD_RUN_ID}"
+              export CORE_LOAD_DATABASE_URL="postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable"
+              export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
+              ;;
+          esac
+          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 6 --pinned-connections 4 --db-connections 16 --max-requests 4000000 --no-html
+          if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
+          "$@"
+      - name: Upload capacity evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-release-capacity-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.backend }}
+          path: tests/load/reports/
+          if-no-files-found: warn
+          retention-days: 7
