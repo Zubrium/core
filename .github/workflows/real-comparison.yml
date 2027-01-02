@@ -84,8 +84,9 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           target=$(python3 -c 'import json,os; n=json.loads(os.environ["TARGETS"])[os.environ["BACKEND"]]; assert type(n) is int and 1 <= n <= 10000; print(n)')
           if [ "$DIAGNOSTIC" = true ]; then
-            set --
-            if [ "$QUERY_STACKS" = true ]; then set -- --query-stacks; fi
+            set -- --candidate-only --windows --contention-profiles \
+              --resource-slots "$SLOTS" --pinned-connections "$PINNED" --db-connections "$CONNECTIONS"
+            if [ "$QUERY_STACKS" = true ]; then set -- "$@" --query-stacks; fi
             python3 tests/load/profile-real.py --backend "$BACKEND" --rps "$target" --seconds "$SECONDS_PER_SAMPLE" \
               --atlas "$RUNNER_TEMP/core-qa-atlas" --minio-binary "$RUNNER_TEMP/core-qa-minio" \
               --report-root "$RUNNER_TEMP/core-comparison-evidence" "$@"
