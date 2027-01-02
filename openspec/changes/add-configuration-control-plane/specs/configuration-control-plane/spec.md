@@ -160,3 +160,21 @@ conditions before acknowledging a no-op.
 #### Scenario: A product changes outside configuration
 - **WHEN** the actual product state changes after a no-op was planned
 - **THEN** Core rejects the no-op and requires a new plan
+
+### Requirement: Reusable product contract acceptance
+Core SHALL provide a reusable test suite for a product's configuration endpoint.
+The suite SHALL verify registration, authorization revocation, CAS, and managed
+file-set persistence using a disposable product fixture.
+
+#### Scenario: A product runs the contract suite
+- **WHEN** a product supplies a fresh isolated fixture for each case
+- **THEN** the suite verifies successful and denied operations and confirms the stored snapshot
+
+### Requirement: Safe product diagnostics
+Product validation diagnostics SHALL include level error, an uppercase
+machine-readable code and an optional structural field path. Core SHALL
+replace invalid diagnostics with a generic code without returning their text.
+
+#### Scenario: A product returns an unsafe diagnostic
+- **WHEN** a diagnostic contains arbitrary text or an unsupported level
+- **THEN** the plan fails with INVALID_PRODUCT_DIAGNOSTIC and omits the text

@@ -62,8 +62,9 @@ type Handler interface {
 	Apply(context.Context, Change) (map[string]any, error)
 }
 type Diagnostic struct {
-	Path string `json:"path,omitempty"`
-	Code string `json:"code"`
+	Path  string `json:"path,omitempty"`
+	Code  string `json:"code"`
+	Level string `json:"level"`
 }
 type Resource struct {
 	Address      string         `json:"address"`

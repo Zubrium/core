@@ -157,7 +157,7 @@ func reference(v any) (string, bool) {
 	return s, ok && s != ""
 }
 func validate(f d.Field, v any, path string, allowRef bool, checkRef func(string, d.Field) bool) []d.Diagnostic {
-	fail := func() []d.Diagnostic { return []d.Diagnostic{{Path: path, Code: "INVALID_TYPE"}} }
+	fail := func() []d.Diagnostic { return []d.Diagnostic{{Path: path, Code: "INVALID_TYPE", Level: "error"}} }
 	if ref, ok := reference(v); ok {
 		if allowRef && checkRef(ref, f) {
 			return nil
@@ -197,7 +197,7 @@ func validate(f d.Field, v any, path string, allowRef bool, checkRef func(string
 			x, exists := m[k]
 			if !exists {
 				if fld.Required {
-					out = append(out, d.Diagnostic{Path: join(path, k), Code: "REQUIRED"})
+					out = append(out, d.Diagnostic{Path: join(path, k), Code: "REQUIRED", Level: "error"})
 				}
 				continue
 			}
@@ -205,7 +205,7 @@ func validate(f d.Field, v any, path string, allowRef bool, checkRef func(string
 		}
 		for k := range m {
 			if _, ok := f.Fields[k]; !ok {
-				out = append(out, d.Diagnostic{Path: join(path, k), Code: "UNKNOWN_FIELD"})
+				out = append(out, d.Diagnostic{Path: join(path, k), Code: "UNKNOWN_FIELD", Level: "error"})
 			}
 		}
 		return out

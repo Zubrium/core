@@ -55,3 +55,42 @@ Run-owned directories on both devices were absent after cleanup. Log SHA-256 `61
 ## Scope
 
 No physical multi-node or multi-zone acceptance. PostgreSQL/MariaDB and MinIO require separate CI evidence. Real S3 requires an explicitly provisioned disposable bucket. See the current CI runs for the exact commit. No claim of 600/480 sustained capacity.
+
+## Paired regression check
+
+SQLite/FS, 200 offered operations/s, 20 s per sample, 3 alternating pairs, slots 6, pinned 4, connections 16. Baseline `b2612f046298f72084e6159f6b7fce3895c41cf8`, candidate `c0883dbc118a7b0e39629a50df6acd02b4fd39dc`. All 6 gates passed. Median successful throughput and latency are reported by the fixed-rate harness.
+
+| Version | RPS | p95 ms | p99 ms |
+|---|---:|---:|---:|
+| old | 199.836 | 31.910 | 36.735 |
+| new | 199.888 | 32.393 | 37.988 |
+
+The first round passed the 5% tolerance. This comparison covers SQLite/FS at 200/s only.
+
+`python3 tests/load/compare-real.py --baseline <full-baseline-sha> --baseline-v3 --backend sqlite-fs --rps 200 --seconds 20 --resource-slots 6 --pinned-connections 4 --db-connections 16 --jmeter <pinned-jmeter> --report-root <new-private-directory>`
+
+## Four-shard repeat
+
+Three additional 60-second fixed-total runs after the heartbeat failure passed
+on the same host and budget. This does not erase the failed sample.
+
+| Run | Successful/s | p95 ms | p99 ms | Errors/samples |
+|---|---:|---:|---:|---:|
+| b267065083cccc08 | 299.376 | 19 | 42 | 0/17859 |
+| 79a1eb200f421f80 | 299.827 | 17 | 34 | 0/17900 |
+| e1901ccae4652f9b | 299.886 | 16 | 29 | 0/17899 |
+
+The run-owned external root was empty and removed after all three runs.
+These runs do not establish the 15-minute or 2-hour targets.
+
+## Configuration contract checks
+
+Local checks passed: `go test ./...`, `go vet ./...`, `go build ./...`,
+`go test -race ./application/configuration`, `python3 tests/run.py lint`,
+`python3 tests/run.py unit`, `python3 tests/run.py e2e`, and
+`npx --yes @fission-ai/openspec@2.5.0 validate --all --strict --no-interactive`
+(15/15). The SQLite/FS mTLS integration test
+`TestConfigurationControlPlaneSQLite/CricoClient` passed using a binary
+built from the staged-only Crico snapshot. The reusable contract suite covers
+registration and storage, revocation, and revision conflict. The diagnostic
+regression checks reject paths outside the registered schema.

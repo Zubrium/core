@@ -12,6 +12,7 @@ import (
 
 	d "github.com/Zubrium/core/v3/domain/configuration"
 	data "github.com/Zubrium/core/v3/domain/data"
+	contract "github.com/Zubrium/core/v3/tests/contract/configuration"
 )
 
 type memoryStore struct {
@@ -57,12 +58,13 @@ func (m *memoryStore) Put(_ context.Context, k data.Key, v data.Value, rev data.
 }
 
 type product struct {
-	mu         sync.Mutex
-	values     map[string]map[string]any
-	calls      atomic.Int32
-	uncertain  bool
-	outcome    string
-	outputName bool
+	mu          sync.Mutex
+	values      map[string]map[string]any
+	calls       atomic.Int32
+	uncertain   bool
+	outcome     string
+	outputName  bool
+	diagnostics []d.Diagnostic
 }
 
 func (p *product) Read(_ context.Context, _ string, address string) (d.Actual, error) {
@@ -76,7 +78,7 @@ func (p *product) Read(_ context.Context, _ string, address string) (d.Actual, e
 	return d.Actual{Exists: ok, Value: v, Outputs: map[string]any{"id": id}}, nil
 }
 func (p *product) Validate(_ context.Context, _, _ string, _ map[string]any) []d.Diagnostic {
-	return nil
+	return p.diagnostics
 }
 func (p *product) Apply(_ context.Context, c d.Change) (map[string]any, error) {
 	p.calls.Add(1)
@@ -344,5 +346,37 @@ func TestNoopRejectsChangedDependencyAndExternalDrift(t *testing.T) {
 	p.mu.Unlock()
 	if _, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: a4, Permission: pl.Permission}); !errors.Is(err, d.ErrConflict) {
 		t.Fatalf("external drift accepted as noop: %v", err)
+	}
+}
+
+func TestReusableProductContract(t *testing.T) {
+	contract.Run(t, func(t *testing.T) contract.Fixture {
+		s, _, _, allowed := setup(t)
+		return contract.Fixture{Client: s, Credential: "token", DeniedCredential: "denied",
+			Resource: req(t, "thing.one", "first"),
+			VerifySnapshot: func(_ context.Context, v d.Snapshot) error {
+				if v.FileID == "" || v.FileSetID == "" {
+					return errors.New("missing file or set")
+				}
+				return nil
+			},
+			RevokeWrite: func(context.Context) error { allowed.Store(false); return nil },
+		}
+	})
+}
+
+func TestProductDiagnosticsAreSafe(t *testing.T) {
+	s, p, _, _ := setup(t)
+	r := req(t, "thing.one", "first")
+	p.diagnostics = []d.Diagnostic{{Code: "INVALID_NAME", Level: "error", Path: "name"}}
+	pl := plan(t, s, r)[0]
+	if pl.Permission != "" || len(pl.Diagnostics) != 1 || pl.Diagnostics[0] != p.diagnostics[0] {
+		t.Fatalf("valid diagnostic not preserved: %+v", pl.Diagnostics)
+	}
+	p.diagnostics = []d.Diagnostic{{Code: "INVALID_NAME", Level: "error", Path: "secretvalue"}}
+	pl = plan(t, s, r)[0]
+	b, err := json.Marshal(pl.Diagnostics)
+	if err != nil || pl.Permission != "" || len(pl.Diagnostics) != 1 || pl.Diagnostics[0].Code != "INVALID_PRODUCT_DIAGNOSTIC" || strings.Contains(string(b), "secretvalue") {
+		t.Fatalf("unsafe diagnostic was exposed: %s %v", b, err)
 	}
 }

@@ -231,6 +231,38 @@ func (s *Service) Read(ctx context.Context, credential string, q d.ReadRequest) 
 	}
 }
 
+var diagnosticCode = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,62}$`)
+var diagnosticPath = regexp.MustCompile(`^([a-z][a-z0-9_]*(\[[0-9]+\])?(\.[a-z][a-z0-9_]*(\[[0-9]+\])?)*)?$`)
+
+// diagnosticField accepts only paths that identify fields in the registered schema.
+func diagnosticField(fields map[string]d.Field, path string) bool {
+	if path == "" {
+		return true
+	}
+	if len(path) > 256 || !diagnosticPath.MatchString(path) {
+		return false
+	}
+	current := d.Field{Type: "object", Fields: fields}
+	for _, part := range strings.Split(path, ".") {
+		name, indices, _ := strings.Cut(part, "[")
+		if current.Type != "object" {
+			return false
+		}
+		next, ok := current.Fields[name]
+		if !ok {
+			return false
+		}
+		current = next
+		if indices != "" {
+			if current.Type != "list" || current.Element == nil {
+				return false
+			}
+			current = *current.Element
+		}
+	}
+	return true
+}
+
 var opPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
 func validOperationID(s string) bool {
@@ -357,7 +389,7 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			return nil, err
 		}
 		p := d.Planned{Address: q.Address, OperationID: q.OperationID, SchemaDigest: r.descriptor.SchemaDigest, ExpectedRevision: string(rev)}
-		add := func(code string) { p.Diagnostics = append(p.Diagnostics, d.Diagnostic{Code: code}) }
+		add := func(code string) { p.Diagnostics = append(p.Diagnostics, d.Diagnostic{Code: code, Level: "error"}) }
 		if state.Pending != "" {
 			add("RESOURCE_PENDING")
 		}
@@ -466,7 +498,13 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 				add("ADOPTION_MISMATCH")
 			}
 			if len(p.Diagnostics) == 0 && !hasRef {
-				p.Diagnostics = append(p.Diagnostics, r.handler.Validate(ctx, actor, q.Address, q.Desired)...)
+				for _, diagnostic := range r.handler.Validate(ctx, actor, q.Address, q.Desired) {
+					if diagnostic.Level != "error" || !diagnosticCode.MatchString(diagnostic.Code) || !diagnosticField(r.descriptor.Fields, diagnostic.Path) {
+						add("INVALID_PRODUCT_DIAGNOSTIC")
+						continue
+					}
+					p.Diagnostics = append(p.Diagnostics, diagnostic)
+				}
 			}
 		}
 		if len(p.Diagnostics) == 0 {
