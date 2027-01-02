@@ -178,3 +178,12 @@ replace invalid diagnostics with a generic code without returning their text.
 #### Scenario: A product returns an unsafe diagnostic
 - **WHEN** a diagnostic contains arbitrary text or an unsupported level
 - **THEN** the plan fails with INVALID_PRODUCT_DIAGNOSTIC and omits the text
+
+### Requirement: Product state changes invalidate plans
+Apply SHALL compare the current product state with the state observed by
+Plan before starting an effect. Product handlers SHALL use their own
+revision checks to protect the subsequent mutation.
+
+#### Scenario: An external writer changes a resource after planning
+- **WHEN** Apply receives a permission issued for the previous product state
+- **THEN** Core rejects it without invoking the product mutation

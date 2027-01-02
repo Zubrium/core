@@ -291,6 +291,7 @@ type claims struct {
 	Resource     string            `json:"resource"`
 	Schema       string            `json:"schema"`
 	Revision     string            `json:"revision"`
+	Actual       string            `json:"actual"`
 	Action       string            `json:"action"`
 	Dependencies map[string]string `json:"dependencies"`
 	Expires      int64             `json:"expires"`
@@ -517,7 +518,7 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			if end.Before(exp) {
 				exp = end
 			}
-			c := claims{System: s.SystemID(), Actor: actor, Resource: s.digest(q), Schema: p.SchemaDigest, Revision: string(rev), Action: p.Action, Dependencies: deps, Expires: exp.UnixNano()}
+			c := claims{System: s.SystemID(), Actor: actor, Resource: s.digest(q), Schema: p.SchemaDigest, Revision: string(rev), Actual: s.digest(actual), Action: p.Action, Dependencies: deps, Expires: exp.UnixNano()}
 			p.Permission = s.sign(c)
 		}
 		planned[q.Address] = p
@@ -620,11 +621,14 @@ func (s *Service) Apply(ctx context.Context, credential string, q d.ApplyRequest
 	if res.Intent != "delete" && (len(validate(root(r.descriptor.Fields), desired, "", false, nil)) > 0 || len(r.handler.Validate(ctx, actor, res.Address, desired)) > 0) {
 		return d.Receipt{}, d.ErrInvalid
 	}
+	actual, readErr := r.handler.Read(ctx, actor, res.Address)
+	if readErr != nil {
+		return d.Receipt{}, d.ErrUnavailable
+	}
+	if c.Actual != s.digest(actual) {
+		return d.Receipt{}, d.ErrConflict
+	}
 	if c.Action == "noop" {
-		actual, readErr := r.handler.Read(ctx, actor, res.Address)
-		if readErr != nil {
-			return d.Receipt{}, d.ErrUnavailable
-		}
 		if !actual.Exists || state.ResolvedDigest != s.digest(desired) ||
 			s.digest(state.Value) != s.digest(redact(root(r.descriptor.Fields), actual.Value)) {
 			return d.Receipt{}, d.ErrConflict

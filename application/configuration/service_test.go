@@ -380,3 +380,18 @@ func TestProductDiagnosticsAreSafe(t *testing.T) {
 		t.Fatalf("unsafe diagnostic was exposed: %s %v", b, err)
 	}
 }
+
+func TestApplyRejectsExternalDrift(t *testing.T) {
+	s, p, _, _ := setup(t)
+	first := req(t, "thing.one", "first")
+	apply(t, s, first, plan(t, s, first)[0])
+	update := req(t, "thing.one", "second")
+	planned := plan(t, s, update)[0]
+	p.mu.Lock()
+	p.values["thing.one"] = map[string]any{"name": "external"}
+	p.mu.Unlock()
+	_, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: update, Permission: planned.Permission})
+	if !errors.Is(err, d.ErrConflict) || p.calls.Load() != 1 {
+		t.Fatalf("external drift was not rejected: %v, calls %d", err, p.calls.Load())
+	}
+}
