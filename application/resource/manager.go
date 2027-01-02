@@ -48,7 +48,6 @@ type waiter struct {
 }
 type Manager struct {
 	observer           telemetry.Observer
-	serial             bool
 	mu                 sync.Mutex
 	lanes              [classCount]Lane
 	active             [classCount]int
@@ -203,11 +202,7 @@ func (m *Manager) Acquire(ctx context.Context, c Class) (release func(), result 
 	if m != nil && m.observer != nil && ctx != nil && c < classCount {
 		start := time.Now()
 		defer func() {
-			op := telemetry.ResourceCritical + telemetry.Operation(c)
-			if m.serial {
-				op = telemetry.ResourceWriterCritical + telemetry.Operation(c)
-			}
-			m.observeAcquire(ctx, op, result, time.Since(start))
+			m.observeAcquire(ctx, telemetry.ResourceCritical+telemetry.Operation(c), result, time.Since(start))
 		}()
 	}
 	return m.acquire(ctx, c)
@@ -357,6 +352,17 @@ func NewSerial(cfg Config) (*Manager, error) {
 	return NewSerialObserved(cfg, nil)
 }
 
+// writerObserver translates the serial manager's ordinary admission events.
+// The normal SQL admission path does not need to distinguish writer managers.
+type writerObserver struct{ telemetry.Observer }
+
+func (o writerObserver) Observe(ctx context.Context, op telemetry.Operation, outcome telemetry.Outcome, elapsed time.Duration) {
+	if op >= telemetry.ResourceCritical && op <= telemetry.ResourceBackground {
+		op = telemetry.ResourceWriterCritical + op - telemetry.ResourceCritical
+	}
+	o.Observer.Observe(ctx, op, outcome, elapsed)
+}
+
 // NewSerialObserved reports writer admission separately from ordinary SQL
 // admission. The observer must not block.
 func NewSerialObserved(cfg Config, observer telemetry.Observer) (*Manager, error) {
@@ -370,7 +376,10 @@ func NewSerialObserved(cfg Config, observer telemetry.Observer) (*Manager, error
 		lanes[i].MaxConcurrent = 1
 		lanes[i].Reserved = 0
 	}
-	return &Manager{lanes: lanes, total: 1, serial: true, observer: observer}, nil
+	if observer != nil {
+		observer = writerObserver{observer}
+	}
+	return &Manager{lanes: lanes, total: 1, observer: observer}, nil
 }
 
 // LaneStats is a point-in-time view. Counters start at manager creation.
