@@ -47,6 +47,8 @@ func (a *admissionStats) Observe(_ context.Context, op core.TelemetryOperation, 
 		a.lanes[op-core.TelemetryResourceCritical].record(out, d)
 	case core.TelemetryResourcePinnedCritical, core.TelemetryResourcePinnedInteractive, core.TelemetryResourcePinnedBackground:
 		a.pinned[op-core.TelemetryResourcePinnedCritical].record(out, d)
+	case core.TelemetryResourceWriterCritical, core.TelemetryResourceWriterInteractive, core.TelemetryResourceWriterBackground:
+		a.writers[op-core.TelemetryResourceWriterCritical].record(out, d)
 	case core.TelemetryCoordinatorStart:
 		a.starts.record(out, d)
 	}
@@ -74,6 +76,7 @@ func (s measuredSpan) End(out core.TelemetryOutcome) {
 }
 func (a *admissionStats) snapshot() map[string]any {
 	return map[string]any{"critical": a.lanes[0].snapshot(), "interactive": a.lanes[1].snapshot(), "background": a.lanes[2].snapshot(),
+		"writer_critical": a.writers[0].snapshot(), "writer_interactive": a.writers[1].snapshot(), "writer_background": a.writers[2].snapshot(),
 		"pinned_critical": a.pinned[0].snapshot(), "pinned_interactive": a.pinned[1].snapshot(), "pinned_background": a.pinned[2].snapshot(),
 		"coordinator_start": a.starts.snapshot(), "fatal": a.fatal.Load(), "unconfirmed": a.uncertain.Load()}
 }

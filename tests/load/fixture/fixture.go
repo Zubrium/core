@@ -135,8 +135,8 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 	}
 	f.sqlitePath = filepath.Join(root, "database", "core.db")
 	// Standalone Go benchmarks use the same explicit baseline as run.py.
-	slots, connections, pinned := 3, 12, 2
-	for name, dest := range map[string]*int{"CORE_LOAD_RESOURCE_SLOTS": &slots, "CORE_LOAD_DB_CONNECTIONS": &connections, "CORE_LOAD_PINNED_CONNECTIONS": &pinned} {
+	slots, connections, pinned, interactiveQueue := 3, 12, 2, 64
+	for name, dest := range map[string]*int{"CORE_LOAD_RESOURCE_SLOTS": &slots, "CORE_LOAD_DB_CONNECTIONS": &connections, "CORE_LOAD_PINNED_CONNECTIONS": &pinned, "CORE_LOAD_INTERACTIVE_QUEUE": &interactiveQueue} {
 		if raw := os.Getenv(name); raw != "" {
 			n, e := strconv.Atoi(raw)
 			if e != nil || n < 1 || n > 512 {
@@ -154,7 +154,7 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 		ExecutionProfile:      core.Full,
 		ResilienceProfile:     core.Standalone,
 		FileReadPolicies:      map[core.FileClass]core.FileReadPolicy{core.FileCritical: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileRebuildable: {Mode: core.DrainActive, MaxLifetime: time.Minute}, core.FileEphemeral: {Mode: core.DrainActive, MaxLifetime: time.Minute}},
-		Resources:             core.ResourceConfig{Total: slots, PinnedConnections: pinned, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 64, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
+		Resources:             core.ResourceConfig{Total: slots, PinnedConnections: pinned, Critical: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: 32, Wait: time.Second}, Interactive: core.ResourceLane{MaxConcurrent: slots, Reserved: 1, Queue: interactiveQueue, Wait: time.Second}, Background: core.ResourceLane{MaxConcurrent: slots - 1, Queue: 16, Wait: time.Second}},
 		AccessGroups:          map[string]core.AccessLevel{"content": core.AccessLevelWrite},
 		CacheEnabled:          true,
 		CacheObserver:         f.metrics,

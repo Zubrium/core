@@ -48,6 +48,7 @@ type waiter struct {
 }
 type Manager struct {
 	observer           telemetry.Observer
+	serial             bool
 	mu                 sync.Mutex
 	lanes              [classCount]Lane
 	active             [classCount]int
@@ -202,7 +203,11 @@ func (m *Manager) Acquire(ctx context.Context, c Class) (release func(), result 
 	if m != nil && m.observer != nil && ctx != nil && c < classCount {
 		start := time.Now()
 		defer func() {
-			m.observeAcquire(ctx, telemetry.ResourceCritical+telemetry.Operation(c), result, time.Since(start))
+			op := telemetry.ResourceCritical + telemetry.Operation(c)
+			if m.serial {
+				op = telemetry.ResourceWriterCritical + telemetry.Operation(c)
+			}
+			m.observeAcquire(ctx, op, result, time.Since(start))
 		}()
 	}
 	return m.acquire(ctx, c)
@@ -349,6 +354,12 @@ func ClassOf(ctx context.Context) Class {
 // NewSerial uses the configured queue and wait bounds for a single
 // non-preemptible writer. The weighted scheduler selects the next writer.
 func NewSerial(cfg Config) (*Manager, error) {
+	return NewSerialObserved(cfg, nil)
+}
+
+// NewSerialObserved reports writer admission separately from ordinary SQL
+// admission. The observer must not block.
+func NewSerialObserved(cfg Config, observer telemetry.Observer) (*Manager, error) {
 	validated, err := New(cfg)
 	if err != nil {
 		return nil, err
@@ -359,7 +370,7 @@ func NewSerial(cfg Config) (*Manager, error) {
 		lanes[i].MaxConcurrent = 1
 		lanes[i].Reserved = 0
 	}
-	return &Manager{lanes: lanes, total: 1}, nil
+	return &Manager{lanes: lanes, total: 1, serial: true, observer: observer}, nil
 }
 
 // LaneStats is a point-in-time view. Counters start at manager creation.

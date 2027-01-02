@@ -17,6 +17,9 @@ const (
 	ResourcePinnedCritical
 	ResourcePinnedInteractive
 	ResourcePinnedBackground
+	ResourceWriterCritical
+	ResourceWriterInteractive
+	ResourceWriterBackground
 )
 
 type Outcome uint8

@@ -100,7 +100,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Balanced endurance 480 operations per second for 2 hours
@@ -117,7 +117,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Upload capacity evidence

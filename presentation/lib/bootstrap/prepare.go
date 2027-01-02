@@ -204,7 +204,7 @@ func Prepare(ctx context.Context, cfg config.RuntimeConfig) (*Dependencies, stri
 	}
 	var writerResources *resource.Manager
 	if sqliteDatabase != nil {
-		writerResources, err = resource.NewSerial(cfg.Resources)
+		writerResources, err = resource.NewSerialObserved(cfg.Resources, cfg.Telemetry)
 		if err != nil {
 			resources.Close()
 			_ = database.Close()

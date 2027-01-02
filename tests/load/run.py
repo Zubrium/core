@@ -204,6 +204,7 @@ def main():
     parser.add_argument("--resource-slots", type=int, default=3, help="Core resource-manager slots in the test fixture")
     parser.add_argument("--db-connections", type=int, default=12, help="Server database pool size in the test fixture")
     parser.add_argument("--pinned-connections", type=int, default=2, help="Pinned connection budget in the test fixture")
+    parser.add_argument("--interactive-queue", type=int, default=64, help="Interactive SQL and writer admission queue bound")
     parser.add_argument("--sqlite-shards", type=int, choices=(1, 2, 4, 8, 16, 32), default=1)
     parser.add_argument("--sqlite-shard-root", type=Path, help="Private disposable parent on a second filesystem")
     parser.add_argument("--sqlite-shard-budget", choices=("total", "per-shard"))
@@ -217,6 +218,8 @@ def main():
     if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
             args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
         parser.error("database connections must cover resource slots, pinned connections and one listener (max 256)")
+    if not 1 <= args.interactive_queue <= 512:
+        parser.error("interactive queue must be between 1 and 512")
     if args.sqlite_shards > 1:
         if not args.backend.startswith("sqlite-") or args.sqlite_shard_budget is None:
             parser.error("multiple SQLite shards require a SQLite backend and explicit shard budget")
@@ -315,10 +318,13 @@ def main():
     report.mkdir(parents=True, mode=0o700, exist_ok=False)
     env = {**os.environ, "CORE_LOAD_CONFIRM": run_id,
            "CORE_LOAD_RESOURCE_SLOTS": str(args.resource_slots),
+           "CORE_LOAD_INTERACTIVE_QUEUE": str(args.interactive_queue),
            "CORE_LOAD_PINNED_CONNECTIONS": str(args.pinned_connections),
            "CORE_LOAD_DB_CONNECTIONS": str(args.db_connections)}
     env.pop("CORE_LOAD_SQLITE_SHARDS", None)
     env.pop("CORE_LOAD_SQLITE_SHARD_BUDGET", None)
+    if not 1 <= args.interactive_queue <= 512:
+        parser.error("interactive queue must be between 1 and 512")
     if args.sqlite_shards > 1:
         env["CORE_LOAD_SQLITE_SHARDS"] = str(args.sqlite_shards)
         env["CORE_LOAD_SQLITE_SHARD_BUDGET"] = args.sqlite_shard_budget
@@ -340,7 +346,7 @@ def main():
                     "object_store": "in-process S3 mock" if args.backend.endswith("s3mock") else args.backend.split("-")[-1],
                     "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults,
                     "resource_slots": args.resource_slots, "db_connections": args.db_connections,
-                    "pinned_connections": args.pinned_connections,
+                    "pinned_connections": args.pinned_connections, "interactive_queue": args.interactive_queue,
                     "sqlite_shards": args.sqlite_shards, "sqlite_shard_budget": args.sqlite_shard_budget,
                     "sqlite_shard_root": shard_root}
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),

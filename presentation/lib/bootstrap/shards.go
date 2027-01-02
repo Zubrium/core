@@ -75,7 +75,7 @@ func (m *ShardManager) open(ctx context.Context, shard config.ShardConfig, prepa
 	conn.pool = db.GuardedPool{Pool: conn.pool, Guard: m.guard.ForResource(topology.Resource{Kind: "database", ID: shard.ID, Identity: identity})}
 	var writer *resource.Manager
 	if conn.writer != nil {
-		writer, err = resource.NewSerial(cfg.Resources)
+		writer, err = resource.NewSerialObserved(cfg.Resources, cfg.Telemetry)
 		if err != nil {
 			_ = conn.pool.Close()
 			return nil, nil, nil, err

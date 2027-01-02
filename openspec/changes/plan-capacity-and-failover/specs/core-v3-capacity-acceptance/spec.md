@@ -100,3 +100,11 @@ PostgreSQL pool-level single-row reads SHALL use the native PostgreSQL driver wi
 #### Scenario: A query returns an array
 - **WHEN** a pool-level query binds and scans PostgreSQL arrays
 - **THEN** the values retain their element order and type
+
+### Requirement: Writer admission diagnostics
+
+SQLite writer admission SHALL be observed separately from SQL and pinned admission. Capacity reports SHALL record the explicit interactive queue bound.
+
+#### Scenario: The SQLite writer queue is full
+- **WHEN** a writer cannot acquire admission within its configured bound
+- **THEN** the report identifies writer overload independently of SQL pool overload

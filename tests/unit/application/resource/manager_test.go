@@ -437,3 +437,30 @@ func TestResourceExpiredWaiterCannotReceivePermit(t *testing.T) {
 		t.Fatalf("expired acquisition changed admission stats: %+v", s)
 	}
 }
+
+func TestSerialAdmissionObservationsAreSeparate(t *testing.T) {
+	cfg := testConfig()
+	cfg.Interactive.Queue = 0
+	observer := acquireObserver{make(chan acquireObservation, 3)}
+	m, err := NewSerialObserved(cfg, observer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	release, err := m.Acquire(t.Context(), Interactive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := m.Acquire(t.Context(), Interactive); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("writer overflow: %v", err)
+	}
+	for _, want := range []acquireObservation{
+		{telemetry.ResourceWriterInteractive, telemetry.Success},
+		{telemetry.ResourceWriterInteractive, telemetry.Overloaded},
+	} {
+		if got := <-observer.events; got != want {
+			t.Fatalf("observation=%+v want=%+v", got, want)
+		}
+	}
+}
