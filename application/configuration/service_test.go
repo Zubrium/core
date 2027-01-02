@@ -57,18 +57,23 @@ func (m *memoryStore) Put(_ context.Context, k data.Key, v data.Value, rev data.
 }
 
 type product struct {
-	mu        sync.Mutex
-	values    map[string]map[string]any
-	calls     atomic.Int32
-	uncertain bool
-	outcome   string
+	mu         sync.Mutex
+	values     map[string]map[string]any
+	calls      atomic.Int32
+	uncertain  bool
+	outcome    string
+	outputName bool
 }
 
 func (p *product) Read(_ context.Context, _ string, address string) (d.Actual, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	v, ok := p.values[address]
-	return d.Actual{Exists: ok, Value: v, Outputs: map[string]any{"id": address}}, nil
+	id := address
+	if p.outputName && ok {
+		id, _ = v["name"].(string)
+	}
+	return d.Actual{Exists: ok, Value: v, Outputs: map[string]any{"id": id}}, nil
 }
 func (p *product) Validate(_ context.Context, _, _ string, _ map[string]any) []d.Diagnostic {
 	return nil
@@ -85,7 +90,11 @@ func (p *product) Apply(_ context.Context, c d.Change) (map[string]any, error) {
 	if p.uncertain {
 		return nil, errors.New("lost response")
 	}
-	return map[string]any{"id": c.Address}, nil
+	id := c.Address
+	if p.outputName && c.Action != "delete" {
+		id, _ = c.Desired["name"].(string)
+	}
+	return map[string]any{"id": id}, nil
 }
 func (p *product) Reconcile(_ context.Context, _, _, _ string) (d.Reconciliation, error) {
 	return d.Reconciliation{Status: p.outcome, Outputs: map[string]any{"id": "thing.one"}}, nil
@@ -102,7 +111,9 @@ func setup(t *testing.T) (*Service, *product, *memoryStore, *atomic.Bool) {
 		}
 		return "actor", nil
 	},
-		func(_ context.Context, _, _, key string, b []byte) (string, error) { return "file-" + key, nil },
+		func(_ context.Context, _, _, key string, b []byte) (string, string, error) {
+			return "file-" + key, "set-" + key, nil
+		},
 		Limits{SystemID: "system", SigningKey: []byte(strings.Repeat("x", 32)), PlanTTL: time.Minute, ReceiptTTL: time.Hour, MaxResources: 100})
 	if err != nil {
 		t.Fatal(err)
@@ -287,5 +298,51 @@ func TestAdoptionDeletionAndExpiredPermission(t *testing.T) {
 	time.Sleep(time.Millisecond)
 	if _, e := s.Apply(ctx, "token", d.ApplyRequest{Resource: fresh, Permission: expired.Permission}); !errors.Is(e, d.ErrConflict) {
 		t.Fatal(e)
+	}
+}
+
+func TestNoopRejectsChangedDependencyAndExternalDrift(t *testing.T) {
+	s, p, _, _ := setup(t)
+	p.outputName = true
+	a := req(t, "thing.one", "first")
+	b := req(t, "thing.two", "unused")
+	b.Dependencies = []string{a.Address}
+	b.Desired["name"] = map[string]any{"$ref": "thing.one.id"}
+	plans := plan(t, s, a, b)
+	apply(t, s, a, plans[0])
+	apply(t, s, b, plans[1])
+
+	a2 := req(t, a.Address, "second")
+	b2 := req(t, b.Address, "unused")
+	b2.Dependencies = []string{a.Address}
+	b2.Desired["name"] = map[string]any{"$ref": "thing.one.id"}
+	plans = plan(t, s, a2, b2)
+	if plans[1].Action != "update" {
+		t.Fatalf("expected dependent update: %+v", plans[1])
+	}
+	apply(t, s, a2, plans[0])
+	apply(t, s, b2, plans[1])
+
+	a3 := req(t, a.Address, "second")
+	b3 := req(t, b.Address, "unused")
+	b3.Dependencies = []string{a.Address}
+	b3.Desired["name"] = map[string]any{"$ref": "thing.one.id"}
+	plans = plan(t, s, a3, b3)
+	if plans[1].Action != "noop" {
+		t.Fatalf("unchanged dependency should be noop: %+v", plans[1])
+	}
+	apply(t, s, a3, plans[0])
+	apply(t, s, b3, plans[1])
+
+	a4 := req(t, a.Address, "second")
+	pl := plan(t, s, a4)[0]
+	if pl.Action != "noop" {
+		t.Fatalf("expected noop, got %s", pl.Action)
+	}
+	p.mu.Lock()
+	p.values[a.Address] = map[string]any{"name": "external"}
+	p.mu.Unlock()
+	if _, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: a4, Permission: pl.Permission}); !errors.Is(err, d.ErrConflict) {
+		t.Fatalf("external drift accepted as noop: %v", err)
 	}
 }

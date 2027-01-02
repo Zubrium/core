@@ -92,6 +92,8 @@ type Snapshot struct {
 	Deleted          bool           `json:"deleted,omitempty"`
 	Revision         string         `json:"revision"`
 	FileID           string         `json:"file_id,omitempty"`
+	FileSetID        string         `json:"file_set_id,omitempty"`
+	ResolvedDigest   string         `json:"resolved_digest,omitempty"`
 	Digest           string         `json:"digest,omitempty"`
 	Value            map[string]any `json:"value,omitempty"`
 	Outputs          map[string]any `json:"outputs,omitempty"`

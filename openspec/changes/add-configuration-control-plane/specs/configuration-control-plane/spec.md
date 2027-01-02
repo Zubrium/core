@@ -137,3 +137,26 @@ The public library SHALL provide a schema constructor for this supported subset.
 #### Scenario: An incompatible schema is registered
 - **WHEN** a schema differs from its declared field mapping
 - **THEN** registration fails and the listener cannot start
+
+### Requirement: Configuration file ownership
+Core SHALL group each candidate configuration file in a managed FileSet
+protected by the resource write group. The activated snapshot SHALL retain
+both identifiers. A failure to establish membership SHALL prevent the
+product handler from being called.
+
+#### Scenario: Candidate file membership fails
+- **WHEN** Core cannot add the candidate to its managed FileSet
+- **THEN** the operation remains unknown and the product handler is not called
+
+### Requirement: No-op verifies resolved inputs and current state
+A no-op SHALL require the product's current state and the resolved dependency
+outputs to match the last confirmed configuration. Apply SHALL recheck these
+conditions before acknowledging a no-op.
+
+#### Scenario: An upstream output changes after planning
+- **WHEN** a dependency produces a different output before a planned no-op is applied
+- **THEN** Core rejects the no-op and requires a new plan without invoking the product
+
+#### Scenario: A product changes outside configuration
+- **WHEN** the actual product state changes after a no-op was planned
+- **THEN** Core rejects the no-op and requires a new plan

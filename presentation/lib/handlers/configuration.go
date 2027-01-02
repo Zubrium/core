@@ -96,13 +96,24 @@ func (r *Runtime) Configuration(o ConfigurationOptions) (*Configuration, error) 
 		}
 		return actor.ID, nil
 	}
-	save := func(ctx context.Context, token, group, key string, body []byte) (string, error) {
+	save := func(ctx context.Context, token, group, key string, body []byte) (string, string, error) {
 		session, _, err := r.authenticatePrincipal(ctx, token)
 		if err != nil {
-			return "", d.ErrDenied
+			return "", "", d.ErrDenied
+		}
+		set, err := r.createManagedFileSet(ctx, session, "core-configuration", key, group)
+		if err != nil {
+			return "", "", err
 		}
 		sum := sha256.Sum256(body)
-		return r.createFileVerified(ctx, files.Critical, session, uuid.NewSHA1(uuid.NameSpaceOID, []byte("core-configuration:"+key)).String(), []string{group}, nil, "application/json", int64(len(body)), hex.EncodeToString(sum[:]), bytes.NewReader(body))
+		fileID, err := r.createFileVerified(ctx, files.Critical, session, uuid.NewSHA1(uuid.NameSpaceOID, []byte("core-configuration:"+key)).String(), []string{group}, nil, "application/json", int64(len(body)), hex.EncodeToString(sum[:]), bytes.NewReader(body))
+		if err != nil {
+			return "", "", err
+		}
+		if _, err = r.addFileToManagedSet(ctx, session, set.ID, fileID, set.Revision); err != nil {
+			return "", "", err
+		}
+		return fileID, set.ID, nil
 	}
 	svc, err := app.New(store, auth, save, app.Limits{SystemID: o.SystemID, SigningKey: o.SigningKey, PlanTTL: o.PlanTTL, ReceiptTTL: o.ReceiptTTL, MaxResources: o.MaxResources})
 	if err != nil {

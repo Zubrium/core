@@ -24,7 +24,7 @@ type Store interface {
 	Put(context.Context, data.Key, data.Value, data.Revision) (data.Record, error)
 }
 type Authorize func(context.Context, string, string, bool) (string, error)
-type SaveFile func(context.Context, string, string, string, []byte) (string, error)
+type SaveFile func(context.Context, string, string, string, []byte) (string, string, error)
 type Limits struct {
 	SystemID     string
 	SigningKey   []byte
@@ -314,6 +314,7 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 		ids[q.OperationID] = true
 	}
 	visiting := map[string]int{}
+	var order []string
 	var visit func(string) bool
 	visit = func(a string) bool {
 		if visiting[a] == 1 {
@@ -335,6 +336,7 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			seen[dep] = true
 		}
 		visiting[a] = 2
+		order = append(order, a)
 		return true
 	}
 	for a := range by {
@@ -342,8 +344,9 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			return nil, d.ErrInvalid
 		}
 	}
-	out := make([]d.Planned, 0, len(resources))
-	for _, q := range resources {
+	planned := make(map[string]d.Planned, len(resources))
+	for _, address := range order {
+		q := by[address]
 		r, actor, err := s.reg(ctx, credential, q.Address, true)
 		if err != nil {
 			return nil, err
@@ -392,10 +395,8 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 		default:
 			add("INVALID_INTENT")
 		}
-		if p.Action != "noop" && !contains(r.descriptor.Operations, p.Action) {
-			add("OPERATION_NOT_ALLOWED")
-		}
 		hasRef := false
+		changingRef := false
 		check := func(ref string, f d.Field) bool {
 			a, k, ok := splitRef(ref)
 			if !ok || !contains(q.Dependencies, a) {
@@ -414,8 +415,11 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 		}
 		var scan func(any)
 		scan = func(v any) {
-			if _, ok := reference(v); ok {
+			if ref, ok := reference(v); ok {
 				hasRef = true
+				if address, _, valid := splitRef(ref); valid && planned[address].Action != "noop" {
+					changingRef = true
+				}
 				return
 			}
 			switch x := v.(type) {
@@ -430,6 +434,32 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			}
 		}
 		scan(q.Desired)
+		if p.Action == "noop" {
+			// A referenced output can change during this plan even if the
+			// currently confirmed value still matches.
+			if changingRef {
+				p.Action = "update"
+			} else {
+				deps := make(map[string]string, len(q.Dependencies))
+				for _, dep := range q.Dependencies {
+					var snapshot d.Snapshot
+					revision, readErr := s.get(ctx, stateKey(dep), &snapshot)
+					if readErr != nil {
+						return nil, readErr
+					}
+					if revision != "" && snapshot.Pending == "" && !snapshot.Deleted {
+						deps[dep] = snapshot.OperationID
+					}
+				}
+				resolved, resolveErr := s.resolve(ctx, credential, q.Desired, deps)
+				if resolveErr != nil || state.ResolvedDigest != s.digest(resolved) {
+					p.Action = "update"
+				}
+			}
+		}
+		if p.Action != "noop" && !contains(r.descriptor.Operations, p.Action) {
+			add("OPERATION_NOT_ALLOWED")
+		}
 		if q.Intent != "delete" {
 			p.Diagnostics = append(p.Diagnostics, validate(root(r.descriptor.Fields), q.Desired, "", true, check)...)
 			if q.Intent == "adopt" && (hasRef || sensitiveValue(root(r.descriptor.Fields), q.Desired) || s.digest(q.Desired) != s.digest(actual.Value)) {
@@ -452,7 +482,11 @@ func (s *Service) Plan(ctx context.Context, credential string, resources []d.Res
 			c := claims{System: s.SystemID(), Actor: actor, Resource: s.digest(q), Schema: p.SchemaDigest, Revision: string(rev), Action: p.Action, Dependencies: deps, Expires: exp.UnixNano()}
 			p.Permission = s.sign(c)
 		}
-		out = append(out, p)
+		planned[q.Address] = p
+	}
+	out := make([]d.Planned, 0, len(resources))
+	for _, q := range resources {
+		out = append(out, planned[q.Address])
 	}
 	return out, nil
 }
@@ -548,6 +582,16 @@ func (s *Service) Apply(ctx context.Context, credential string, q d.ApplyRequest
 	if res.Intent != "delete" && (len(validate(root(r.descriptor.Fields), desired, "", false, nil)) > 0 || len(r.handler.Validate(ctx, actor, res.Address, desired)) > 0) {
 		return d.Receipt{}, d.ErrInvalid
 	}
+	if c.Action == "noop" {
+		actual, readErr := r.handler.Read(ctx, actor, res.Address)
+		if readErr != nil {
+			return d.Receipt{}, d.ErrUnavailable
+		}
+		if !actual.Exists || state.ResolvedDigest != s.digest(desired) ||
+			s.digest(state.Value) != s.digest(redact(root(r.descriptor.Fields), actual.Value)) {
+			return d.Receipt{}, d.ErrConflict
+		}
+	}
 	receipt := d.Receipt{OperationID: res.OperationID, Address: res.Address, Status: "unknown"}
 	op := operation{Receipt: receipt, Fingerprint: fingerprint}
 	// A receipt precedes the reservation; interruption is conservative.
@@ -574,19 +618,19 @@ func (s *Service) Apply(ctx context.Context, credential string, q d.ApplyRequest
 	if err != nil {
 		return receipt, d.ErrUnknown
 	}
-	fileID := previous.FileID
+	fileID, fileSetID := previous.FileID, previous.FileSetID
 	safeValue := map[string]any{}
 	if res.Intent != "delete" {
 		safeValue = redact(root(r.descriptor.Fields), desired).(map[string]any)
 		if c.Action != "noop" {
 			body, _ := json.Marshal(safeValue)
-			fileID, err = s.save(ctx, credential, r.descriptor.Access.WriteGroup, hash(res.OperationID), body)
+			fileID, fileSetID, err = s.save(ctx, credential, r.descriptor.Access.WriteGroup, hash(res.OperationID), body)
 			if err != nil {
 				return receipt, d.ErrUnknown
 			}
 		}
 	}
-	candidate := d.Snapshot{Address: res.Address, OperationID: res.OperationID, FileID: fileID, Digest: s.digest(res.Desired), Value: safeValue}
+	candidate := d.Snapshot{Address: res.Address, OperationID: res.OperationID, FileID: fileID, FileSetID: fileSetID, Digest: s.digest(res.Desired), ResolvedDigest: s.digest(desired), Value: safeValue}
 	if c.Action == "delete" {
 		candidate = d.Snapshot{Address: res.Address, OperationID: res.OperationID, Deleted: true}
 	}
