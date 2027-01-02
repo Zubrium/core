@@ -15,6 +15,7 @@ import (
 type admissionStats struct {
 	lanes            [3]waitStats
 	pinned           [3]waitStats
+	writers          [3]waitStats
 	starts           waitStats
 	fatal, uncertain atomic.Uint64
 }
