@@ -12,6 +12,7 @@ import (
 	"time"
 
 	appengine "github.com/Zubrium/core/v3/application/data"
+	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -106,6 +107,17 @@ func TestDisposablePostgresModuleDataPersistenceVariants(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	relational := pgadapter.WrapPostgreSQL(pool)
+	t.Run("native pool row contract", func(t *testing.T) {
+		var values []string
+		if err := relational.QueryRow(ctx, "SELECT $1::text[]", []string{"first", "second"}).Scan(&values); err != nil ||
+			len(values) != 2 || values[0] != "first" || values[1] != "second" {
+			t.Fatalf("array scan = %v, %v", values, err)
+		}
+		var value int
+		if err := relational.QueryRow(ctx, "SELECT 1 WHERE false").Scan(&value); !errors.Is(err, sqldb.ErrNoRows) {
+			t.Fatalf("missing row = %v, want Core no-row error", err)
+		}
+	})
 	if err := migrateForTest(t, ctx, relational); err != nil {
 		t.Fatal(err)
 	}

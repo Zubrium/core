@@ -87,3 +87,16 @@ Results SHALL record the shared CPU, workload, latency, throughput and cleanup.
 #### Scenario: Two independent filesystem devices are available
 - **WHEN** three alternating rounds run against each single-device baseline and the two-device layout
 - **THEN** the report records measurements and verifies every final revision
+
+
+### Requirement: PostgreSQL single-row read overhead
+
+PostgreSQL pool-level single-row reads SHALL use the native PostgreSQL driver with the same parameter, scan and no-row semantics as the existing repository contract. Transactional operations SHALL retain their transaction ownership and isolation.
+
+#### Scenario: An authoritative credential is checked
+- **WHEN** a pool-level credential lookup succeeds or returns no row
+- **THEN** the current credential is read from PostgreSQL and a missing row maps to the Core no-row error
+
+#### Scenario: A query returns an array
+- **WHEN** a pool-level query binds and scans PostgreSQL arrays
+- **THEN** the values retain their element order and type

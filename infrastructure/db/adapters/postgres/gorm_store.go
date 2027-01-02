@@ -13,6 +13,7 @@ import (
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -187,8 +188,24 @@ func (p *gormPostgres) executor() gormExecutor { return gormExecutor{p.db, p.err
 func (p *gormPostgres) Exec(ctx context.Context, q string, a ...any) (sqldb.CommandTag, error) {
 	return p.executor().Exec(ctx, q, a...)
 }
+
+// Pool-level single-row reads use pgx directly. Transactions still use their
+// own executor so a read cannot escape the transaction.
 func (p *gormPostgres) QueryRow(ctx context.Context, q string, a ...any) sqldb.Row {
-	return p.executor().QueryRow(ctx, q, a...)
+	if p.err != nil {
+		return gormRow{err: p.err}
+	}
+	return nativeRow{row: p.pool.QueryRow(ctx, q, a...)}
+}
+
+type nativeRow struct{ row pgx.Row }
+
+func (r nativeRow) Scan(dest ...any) error {
+	err := r.row.Scan(dest...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sqldb.ErrNoRows
+	}
+	return err
 }
 func (p *gormPostgres) Query(ctx context.Context, q string, a ...any) (sqldb.Rows, error) {
 	return p.executor().Query(ctx, q, a...)
