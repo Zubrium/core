@@ -1,0 +1,83 @@
+name: Core PostgreSQL admission endurance tuning
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slots: [8, 12, 16, 24, 32]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: load-ci-migration
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U qa -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned tools
+        run: |
+          set -eu
+          python3 tests/load/install-jmeter.py "$RUNNER_TEMP/core-tune-jmeter"
+          curl -fsSL https://atlasgo.sh | ATLAS_VERSION=v1.3.0 sh -s -- --community --output "$RUNNER_TEMP/core-tune-atlas" --no-install
+          chmod 0755 "$RUNNER_TEMP/core-tune-atlas"
+      - name: Collect repeated calibration gates on isolated databases
+        env:
+          PGPASSWORD: load-ci-migration
+          RUN_ID: ${{ github.run_id }}
+          SLOTS: ${{ matrix.slots }}
+        run: |
+          set -eu
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          pinned=$SLOTS
+          if [ "$pinned" -gt 16 ]; then pinned=16; fi
+          psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE zubrium_core_runtime NOLOGIN;
+          CREATE ROLE core_runtime LOGIN PASSWORD 'load-ci-runtime';
+          GRANT zubrium_core_runtime TO core_runtime;
+          SQL
+          report="$RUNNER_TEMP/core-admission-endurance-tuning"
+          mkdir -m 700 "$report"
+          printf 'round\trate\tslots\tpinned\tconnections\tqueue\texit\n' > "$report/status.tsv"
+          for sample in a480 a600 b600 b480; do
+            rate=${sample#?}
+            id="${RUN_ID}${sample}"
+            db="zubrium_core_load_${id}"
+            createdb -h 127.0.0.1 -U qa "$db"
+            export CORE_LOAD_RUN_ID="$id" CORE_LOAD_CONFIRM="$id"
+            export CORE_LOAD_DATABASE_URL="postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable"
+            export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
+            set +e
+            python3 tests/load/run.py --profile calibration --calibration-rates "$rate" --workload balanced \
+              --backend postgres-fs --jmeter "$RUNNER_TEMP/core-tune-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
+              --atlas "$RUNNER_TEMP/core-tune-atlas" --resource-slots "$SLOTS" --pinned-connections "$pinned" \
+              --db-connections 64 --interactive-queue 256 --max-requests 100000 --no-html --report-root "$report/$sample"
+            result=$?
+            set -e
+            printf '%s\t%s\t%s\t%s\t64\t256\t%s\n' "$sample" "$rate" "$SLOTS" "$pinned" "$result" >> "$report/status.tsv"
+          done
+      - name: Upload calibration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-admission-endurance-tuning-${{ github.run_id }}-${{ matrix.slots }}
+          path: ${{ runner.temp }}/core-admission-endurance-tuning/
+          if-no-files-found: warn
+          retention-days: 7
