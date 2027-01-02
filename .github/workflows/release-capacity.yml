@@ -3,6 +3,22 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+    inputs:
+      backend:
+        description: Backends to test
+        type: choice
+        options: [all, sqlite-fs]
+        default: all
+      pinned_connections:
+        description: Explicit pinned connection budget
+        type: choice
+        options: ['4', '16', '24']
+        default: '4'
+      db_connections:
+        description: Explicit database connection budget
+        type: choice
+        options: ['32', '48', '64']
+        default: '32'
 permissions:
   contents: read
 jobs:
@@ -13,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
+        backend: ${{ fromJSON(inputs.backend == 'sqlite-fs' && '["sqlite-fs"]' || '["sqlite-fs","sqlite-s3mock","postgres-fs","postgres-s3mock"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -25,7 +41,19 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U qa -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '4' }}
+      DB_CONNECTIONS: ${{ inputs.db_connections || '32' }}
     steps:
+      - name: Validate explicit resource budgets
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          pinned = int(os.environ['PINNED_CONNECTIONS'])
+          connections = int(os.environ['DB_CONNECTIONS'])
+          if pinned not in (4, 16, 24) or connections not in (32, 48, 64) or connections < 24 + pinned + 1:
+              raise SystemExit('invalid resource budgets for 24 SQL slots')
+          PYTHON
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
@@ -72,7 +100,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections 4 --db-connections 32 --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Balanced endurance 480 operations per second for 2 hours
@@ -89,7 +117,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections 4 --db-connections 32 --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Upload capacity evidence
