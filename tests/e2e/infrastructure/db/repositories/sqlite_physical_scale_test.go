@@ -21,7 +21,7 @@ import (
 	sqliteadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/sqlite"
 )
 
-// TestSQLitePhysicalShardScale compares one device with the two-device layout.
+// TestSQLitePhysicalShardScale compares shard counts across two verified devices.
 // Both roots must be new, explicitly named directories on distinct devices.
 func TestSQLitePhysicalShardScale(t *testing.T) {
 	id := os.Getenv("CORE_QA_SHARD_RUN_ID")
@@ -61,9 +61,9 @@ func TestSQLitePhysicalShardScale(t *testing.T) {
 	ctx := context.Background()
 	for _, budget := range []string{"total", "per-shard"} {
 		for round := 1; round <= 3; round++ {
-			layouts := []string{"a", "b", "ab"}
+			layouts := []string{"a", "b", "ab", "abab", "abababab"}
 			if round == 2 {
-				layouts = []string{"ab", "b", "a"}
+				layouts = []string{"abababab", "abab", "ab", "b", "a"}
 			}
 			for _, layout := range layouts {
 				t.Run(fmt.Sprintf("%s/round-%d/%s", budget, round, layout), func(t *testing.T) {
@@ -75,7 +75,11 @@ func TestSQLitePhysicalShardScale(t *testing.T) {
 						}
 						dirs[i] = dir
 						t.Cleanup(func() {
-							for _, name := range []string{"catalog.db", "shard-a.db", "shard-b.db"} {
+							names := []string{"catalog.db"}
+							for i := 0; i < len(layout); i++ {
+								names = append(names, fmt.Sprintf("shard-%02d.db", i))
+							}
+							for _, name := range names {
 								for _, suffix := range []string{"", "-wal", "-shm", ".website-engine.lock"} {
 									if err := os.Remove(filepath.Join(dir, name+suffix)); err != nil && !os.IsNotExist(err) {
 										t.Errorf("remove own database: %v", err)
@@ -103,12 +107,12 @@ func TestSQLitePhysicalShardScale(t *testing.T) {
 					count := len(layout)
 					connections := 4
 					if budget == "total" {
-						connections = 8 / count
+						connections = 32 / count
 					}
 					stores := make(map[string]routing.PhysicalStore)
 					names := make([]string, count)
 					for i, letter := range layout {
-						name := fmt.Sprintf("shard-%c", letter)
+						name := fmt.Sprintf("shard-%02d", i)
 						names[i] = name
 						dir := dirs[0]
 						if letter == 'b' {

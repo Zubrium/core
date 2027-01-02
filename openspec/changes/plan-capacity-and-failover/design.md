@@ -33,3 +33,13 @@ runner requires each executable for the backend that actually uses it.
 ### Pinned connection budget
 
 Measure pinned and ordinary admission independently under identical workloads. A queue rejection on pinned connections must be distinguished from SQL pool exhaustion. Compare explicit pinned budgets with sufficient SQL connections on disposable runners. Do not change production defaults or relax SLOs based on a short calibration.
+
+### Physical shard count on two devices
+
+Extend the two-device SQLite experiment to 1, 2, 4 and 8 independent
+database shards. For more than two shards, alternate placement across the two
+verified devices and label the shared-device topology explicitly. Run
+three alternating rounds with 32 total connections and with four connections
+per shard. Retain the single-device A and B controls. Verify final revisions
+and remove only the run-owned database files and directories. This measures
+physical database shards on two devices, not four or eight independent disks.
