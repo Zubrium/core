@@ -18,6 +18,7 @@ import (
 	sqldb "github.com/Zubrium/core/v3/infrastructure/db"
 	"github.com/Zubrium/core/v3/infrastructure/db/adapters"
 	pgadapter "github.com/Zubrium/core/v3/infrastructure/db/adapters/postgres"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -518,23 +519,33 @@ func openDisposablePool(t *testing.T, envName string) sqldb.Pool {
 	cfg.ConnConfig.RuntimeParams["search_path"] = "pg_catalog"
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	// Check isolation using one physical connection. A pool may open its own
+	// background connections, which would otherwise look like foreign sessions.
+	conn, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var other int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()`).Scan(&other); err != nil || other != 0 {
-		pool.Close()
+	err = conn.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid()`).Scan(&other)
+	if err != nil || other != 0 {
+		_ = conn.Close(ctx)
 		t.Fatalf("database from %s has other sessions: %d: %v", envName, other, err)
 	}
 	var initialized bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.atlas_schema_revisions') IS NOT NULL OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=ANY($1::text[]))`, pgadapter.CoreSchemas).Scan(&initialized); err != nil {
-		pool.Close()
+	err = conn.QueryRow(ctx, `SELECT to_regclass('public.atlas_schema_revisions') IS NOT NULL OR EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=ANY($1::text[]))`, pgadapter.CoreSchemas).Scan(&initialized)
+	closeErr := conn.Close(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
 	if initialized {
-		pool.Close()
 		t.Fatalf("refusing database from %s because it already contains a Core schema; use a fresh disposable database", envName)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
 	return pgadapter.WrapPostgreSQL(pool)
