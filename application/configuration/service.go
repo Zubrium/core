@@ -692,7 +692,7 @@ func (s *Service) Apply(ctx context.Context, credential string, q d.ApplyRequest
 		}
 		outputs = actual.Outputs
 	} else {
-		outputs, err = r.handler.Apply(ctx, d.Change{Address: res.Address, OperationID: res.OperationID, Principal: actor, Action: c.Action, Desired: desired})
+		outputs, err = r.handler.Apply(ctx, d.Change{Address: res.Address, OperationID: res.OperationID, Principal: actor, Action: c.Action, Desired: desired, Actual: actual})
 		if errors.Is(err, d.ErrRejected) {
 			if _, e := s.put(ctx, stateKey(res.Address), previous, pending, 0); e != nil {
 				return receipt, d.ErrUnknown

@@ -52,6 +52,9 @@ type Change struct {
 	Principal   string
 	Action      string
 	Desired     map[string]any
+	// Actual is the product state verified against the signed plan immediately before Apply.
+	// Handlers must use its native revision for conditional mutations.
+	Actual Actual
 }
 
 // Handler owns product validation, effects and recovery. Errors other than

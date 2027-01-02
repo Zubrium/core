@@ -187,3 +187,12 @@ revision checks to protect the subsequent mutation.
 #### Scenario: An external writer changes a resource after planning
 - **WHEN** Apply receives a permission issued for the previous product state
 - **THEN** Core rejects it without invoking the product mutation
+
+### Requirement: Native conditional product writes
+Core SHALL pass the verified actual state to the product handler for an
+effect. The handler SHALL use its native revision from this state when
+conditionally writing the product, including creation with an absent state.
+
+#### Scenario: An external writer races with Apply
+- **WHEN** a product changes after Core verifies the signed plan
+- **THEN** the product's conditional write rejects the stale revision without overwriting it

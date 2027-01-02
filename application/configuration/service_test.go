@@ -64,6 +64,7 @@ type product struct {
 	uncertain   bool
 	outcome     string
 	outputName  bool
+	lastActual  d.Actual
 	diagnostics []d.Diagnostic
 }
 
@@ -84,6 +85,7 @@ func (p *product) Apply(_ context.Context, c d.Change) (map[string]any, error) {
 	p.calls.Add(1)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.lastActual = c.Actual
 	if c.Action == "delete" {
 		delete(p.values, c.Address)
 	} else {
@@ -393,5 +395,22 @@ func TestApplyRejectsExternalDrift(t *testing.T) {
 	_, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: update, Permission: planned.Permission})
 	if !errors.Is(err, d.ErrConflict) || p.calls.Load() != 1 {
 		t.Fatalf("external drift was not rejected: %v, calls %d", err, p.calls.Load())
+	}
+}
+
+func TestApplyPassesVerifiedActualForNativeCAS(t *testing.T) {
+	s, p, _, _ := setup(t)
+	first := req(t, "thing.one", "first")
+	firstPlan := plan(t, s, first)[0]
+	if _, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: first, Permission: firstPlan.Permission}); err != nil {
+		t.Fatal(err)
+	}
+	update := req(t, "thing.one", "second")
+	planResult := plan(t, s, update)[0]
+	if _, err := s.Apply(context.Background(), "token", d.ApplyRequest{Resource: update, Permission: planResult.Permission}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.lastActual.Exists || p.lastActual.Value["name"] != "first" || p.lastActual.Outputs["id"] != "thing.one" {
+		t.Fatalf("verified product state missing: %+v", p.lastActual)
 	}
 }
