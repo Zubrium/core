@@ -86,6 +86,9 @@ table "requests" {
     primary_key {
       columns = [column.user_id, column.request_key]
     }
+    index "requests_object_idx" {
+      columns = [column.object_id]
+    }
     foreign_key "requests_object_id_fkey" {
       columns     = [column.object_id]
       ref_columns = [table.objects.column.id]
@@ -112,6 +115,9 @@ table "requests" {
   sqlite {
     primary_key {
       columns = [column.user_id, column.request_key]
+    }
+    index "requests_object_idx" {
+      columns = [column.object_id]
     }
     foreign_key "0" {
       columns     = [column.object_id]
