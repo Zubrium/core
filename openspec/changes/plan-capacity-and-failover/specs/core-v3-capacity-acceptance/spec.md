@@ -108,3 +108,16 @@ SQLite writer admission SHALL be observed separately from SQL and pinned admissi
 #### Scenario: The SQLite writer queue is full
 - **WHEN** a writer cannot acquire admission within its configured bound
 - **THEN** the report identifies writer overload independently of SQL pool overload
+
+### Requirement: Admission budget tuning after endurance failure
+
+When a long run fails, Core acceptance SHALL retain the failed gate and
+compare explicit SQL admission budgets on fresh disposable databases. Each
+configuration SHALL use the same workload, SLO and queue limit, with at least
+two 60-second samples at both 480 and 600 offered operations per second.
+The tuning run SHALL report each gate separately; a collected sample is not a
+release pass. A selected budget requires a new full peak and endurance run.
+
+#### Scenario: An endurance run exceeds its latency or error gate
+- **WHEN** a budget is changed after examining a failed run
+- **THEN** the original failure remains recorded and the new budget is independently tested
