@@ -36,11 +36,11 @@ on:
       pinned_connections:
         description: 'Pinned connection budget per fixture (must fit resource slots and database pool)'
         type: string
-        default: '2'
+        default: '16'
       resources:
         description: 'JSON map of backend to [resource slots, database connections]'
         type: string
-        default: '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}'
+        default: '{"sqlite-fs":[32,64],"sqlite-minio":[32,64],"postgres-fs":[32,64],"postgres-minio":[32,64],"mariadb-fs":[32,64],"mariadb-minio":[32,64]}'
 
 permissions:
   contents: read
@@ -79,9 +79,9 @@ jobs:
           WORKLOAD: ${{ inputs.workload || 'balanced' }}
           STORAGE_TIMING: ${{ inputs.storage_timing || false }}
           RUNTIME_PROFILES: ${{ inputs.runtime_profiles || false }}
-          PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '2' }}
+          PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '16' }}
           TARGETS: ${{ inputs.targets || '{}' }}
-          RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[3,12],"sqlite-minio":[4,12],"postgres-fs":[3,12],"postgres-minio":[3,12],"mariadb-fs":[3,12],"mariadb-minio":[3,12]}' }}
+          RESOURCES: ${{ inputs.resources || '{"sqlite-fs":[32,64],"sqlite-minio":[32,64],"postgres-fs":[32,64],"postgres-minio":[32,64],"mariadb-fs":[32,64],"mariadb-minio":[32,64]}' }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
