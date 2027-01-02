@@ -273,3 +273,12 @@ storage workflow, enable `runtime_profiles` for the same diagnostic. Inspect
 with `go tool pprof -top <profile.pprof>`. Profiling changes overhead, so
 confirm performance gates in separate unprofiled runs. Profiles cover the Go
 harness process and exclude database and JMeter processes.
+
+### Two-device SQLite load tests
+
+For an explicitly provisioned private disposable directory on a second device,
+pass `--sqlite-shards 2` (or 4/8), `--sqlite-shard-budget total|per-shard`
+and `--sqlite-shard-root /absolute/private/directory`. The runner creates
+and removes only a unique run-scoped child of that directory. Odd-numbered
+shards use the second filesystem, and the system and even shards use the
+normal scratch filesystem. Verify actual device identities independently.

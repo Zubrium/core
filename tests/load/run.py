@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the isolated Core load harness and JMeter CLI."""
 import argparse
+import contextlib
 import collections
 import csv
 import json
@@ -204,6 +205,7 @@ def main():
     parser.add_argument("--db-connections", type=int, default=12, help="Server database pool size in the test fixture")
     parser.add_argument("--pinned-connections", type=int, default=2, help="Pinned connection budget in the test fixture")
     parser.add_argument("--sqlite-shards", type=int, choices=(1, 2, 4, 8, 16, 32), default=1)
+    parser.add_argument("--sqlite-shard-root", type=Path, help="Private disposable parent on a second filesystem")
     parser.add_argument("--sqlite-shard-budget", choices=("total", "per-shard"))
     parser.add_argument("--max-inflight", type=int, default=1024)
     parser.add_argument("--request-timeout", type=int, default=30)
@@ -223,6 +225,14 @@ def main():
             parser.error("each SQLite shard pool must cover resource slots and pinned connections")
     elif args.sqlite_shard_budget is not None:
         parser.error("--sqlite-shard-budget requires more than one shard")
+    if args.sqlite_shard_root is not None:
+        root = args.sqlite_shard_root
+        if args.sqlite_shards < 2 or not root.is_absolute() or not root.is_dir():
+            parser.error("--sqlite-shard-root requires an existing absolute private directory and multiple SQLite shards")
+        stat = root.stat()
+        if stat.st_uid != os.getuid() or stat.st_mode & 0o077:
+            parser.error("--sqlite-shard-root must be owned by this user with mode 0700")
+
     if args.profile in ("release-peak", "release-endurance"):
         if args.target_rps is None or args.target_rps < 1:
             parser.error("release profiles require a positive --target-rps")
@@ -297,7 +307,10 @@ def main():
         report_parent = report_parent.parent
     def enough_space(*paths):
         return all(shutil.disk_usage(path).free >= args.min_free_mib * 1024 * 1024 for path in paths)
-    if not enough_space(report_parent, tempfile.gettempdir()):
+    space_paths = [report_parent, tempfile.gettempdir()]
+    if args.sqlite_shard_root is not None:
+        space_paths.append(args.sqlite_shard_root)
+    if not enough_space(*space_paths):
         parser.error("insufficient free disk space for the configured reserve")
     report.mkdir(parents=True, mode=0o700, exist_ok=False)
     env = {**os.environ, "CORE_LOAD_CONFIRM": run_id,
@@ -310,7 +323,14 @@ def main():
         env["CORE_LOAD_SQLITE_SHARDS"] = str(args.sqlite_shards)
         env["CORE_LOAD_SQLITE_SHARD_BUDGET"] = args.sqlite_shard_budget
 
-    with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="zubrium-core-load-") as scratch, contextlib.ExitStack() as cleanup:
+        shard_root = None
+        if args.sqlite_shard_root is not None:
+            shard_root = cleanup.enter_context(tempfile.TemporaryDirectory(
+                prefix="core-load-shards-" + run_id + "-", dir=args.sqlite_shard_root))
+            env["CORE_LOAD_SQLITE_SHARD_ROOT"] = shard_root
+        else:
+            env.pop("CORE_LOAD_SQLITE_SHARD_ROOT", None)
         scratch = Path(scratch)
         binary, info_path = scratch / "harness", scratch / "info.json"
         manifest = {"run_id": run_id, "backend": args.backend, "profile": args.profile, "workload": args.operation or args.workload,
@@ -321,7 +341,8 @@ def main():
                     "stages": stages, "pace_ms": args.pace_ms, "faults": args.faults,
                     "resource_slots": args.resource_slots, "db_connections": args.db_connections,
                     "pinned_connections": args.pinned_connections,
-                    "sqlite_shards": args.sqlite_shards, "sqlite_shard_budget": args.sqlite_shard_budget}
+                    "sqlite_shards": args.sqlite_shards, "sqlite_shard_budget": args.sqlite_shard_budget,
+                    "sqlite_shard_root": shard_root}
         manifest["host"] = {"platform": platform.platform(), "logical_cpus": os.cpu_count(),
                             "runner_os": os.environ.get("RUNNER_OS"),
                             "runner_arch": os.environ.get("RUNNER_ARCH")}
@@ -373,7 +394,7 @@ def main():
                     try:
                         with (report / "metrics.jsonl").open("w") as output:
                             while not sample_stop.is_set():
-                                if not enough_space(scratch, report):
+                                if not enough_space(scratch, report, *([shard_root] if shard_root else [])):
                                     raise OSError("free disk reserve reached")
                                 try:
                                     data = request(info, "/metrics", timeout=3)

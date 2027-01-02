@@ -127,9 +127,9 @@ def main():
     parser.add_argument('--backend', required=True, choices=('sqlite-fs', 'sqlite-minio', 'postgres-fs', 'postgres-minio', 'mariadb-fs', 'mariadb-minio'))
     parser.add_argument('--rps', required=True, type=int)
     parser.add_argument('--seconds', required=True, type=int)
-    parser.add_argument('--atlas', required=True, type=Path)
+    parser.add_argument('--atlas', type=Path, help='Pinned Atlas binary for server databases')
     parser.add_argument('--jmeter', required=True, type=Path)
-    parser.add_argument('--minio-binary', required=True, type=Path)
+    parser.add_argument('--minio-binary', type=Path, help='MinIO binary for S3-compatible storage')
     parser.add_argument('--report-root', required=True, type=Path)
     parser.add_argument('--baseline', default='v2.0.1')
     parser.add_argument('--baseline-v3', action='store_true', help='Compare two v3 revisions with identical budgets')
@@ -137,6 +137,10 @@ def main():
     parser.add_argument('--db-connections', type=int, default=12)
     parser.add_argument('--pinned-connections', type=int, default=2)
     args = parser.parse_args()
+    for needed, path, name in ((not args.backend.startswith('sqlite-'), args.atlas, 'Atlas'),
+                               (args.backend.endswith('-minio'), args.minio_binary, 'MinIO')):
+        if needed and (path is None or not path.is_file() or not os.access(path, os.X_OK)):
+            parser.error(f'{name} executable required for this backend')
     if not (1 <= args.rps <= 10000 and 1 <= args.seconds <= 3600):
         parser.error('RPS and duration must be positive and within limits')
     if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
@@ -180,11 +184,14 @@ def main():
                     binary, init = binaries[version]
                     sample = report / f'round-{round_number}-{index + 1}-{version}'
                     cmd = ['python3', str(ROOT / 'tests/load/real-matrix.py'), '--profile', 'compare',
-                           '--backend', args.backend, '--atlas', str(args.atlas.resolve()), '--jmeter', str(args.jmeter.resolve()),
-                           '--minio-binary', str(args.minio_binary.resolve()), '--report-root', str(sample),
+                           '--backend', args.backend, '--jmeter', str(args.jmeter.resolve()), '--report-root', str(sample),
                            '--compare-binary', str(binary), '--compare-init', str(init),
                            '--compare-rps', str(args.rps), '--compare-seconds', str(args.seconds), '--compare-observe',
                            '--resource-slots', str(args.resource_slots), '--db-connections', str(args.db_connections)]
+                    if args.atlas is not None:
+                        cmd += ['--atlas', str(args.atlas.resolve())]
+                    if args.minio_binary is not None:
+                        cmd += ['--minio-binary', str(args.minio_binary.resolve())]
                     cmd += ['--pinned-connections', str(args.pinned_connections)]
                     if version == "old" and not args.baseline_v3:
                         cmd.append("--compare-v2")

@@ -19,3 +19,13 @@ Test PostgreSQL, SQLite and MariaDB with both FS and S3. Identify real S3, MinIO
 ## Recovery
 
 Inject only verified disposable process, database, network and I/O faults, queue exhaustion, lost acknowledgements, restarts and interrupted moves. Test adaptive balancing with bounded forecasts and cancellation under overload. Verify hot-key isolation, compatible read coalescing, atomic operations and explicit distributed counter policies without starving independent work.
+
+## Two-device SQLite fixture
+The disposable load runner may explicitly allocate a private run-scoped
+directory on a second filesystem. Odd-numbered SQLite shards use that
+directory and even-numbered shards remain in the fixture. The manifest records
+both paths before traffic. Device identity must be verified outside the runner;
+two paths alone do not establish independent failure domains.
+
+SQLite-only paired comparisons do not require Atlas or MinIO. The comparison
+runner requires each executable for the backend that actually uses it.

@@ -291,9 +291,21 @@ func New(ctx context.Context, opts Options) (*Fixture, error) {
 				{ModuleID: "load.engine", Namespace: "records", Policy: f.placement, InitialOwners: owners, Initialize: true},
 				{ModuleID: "load.engine", Namespace: "counters", Policy: f.placement, InitialOwners: owners, Initialize: true},
 			}}
+		secondRoot := os.Getenv("CORE_LOAD_SQLITE_SHARD_ROOT")
+		if secondRoot != "" {
+			info, err := os.Lstat(secondRoot)
+			if err != nil || !filepath.IsAbs(secondRoot) || !info.IsDir() || info.Mode().Perm()&0077 != 0 ||
+				!strings.HasPrefix(filepath.Base(secondRoot), "core-load-shards-"+opts.RunID+"-") {
+				return fail(errors.New("invalid run-scoped SQLite shard directory"))
+			}
+		}
 		for i := 1; i < shards; i++ {
 			database := cfg.Database
-			database.SQLitePath = filepath.Join(root, "database", fmt.Sprintf("shard-%02d.db", i))
+			directory := filepath.Join(root, "database")
+			if secondRoot != "" && i%2 == 1 {
+				directory = secondRoot
+			}
+			database.SQLitePath = filepath.Join(directory, fmt.Sprintf("shard-%02d.db", i))
 			database.MaxConnections = int32(poolSize(i))
 			cfg.Sharding.Shards = append(cfg.Sharding.Shards, core.ShardConfig{ID: fmt.Sprintf("load-%02d", i), Database: database})
 		}

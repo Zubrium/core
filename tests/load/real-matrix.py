@@ -55,7 +55,7 @@ def main():
     parser.add_argument("--backend", choices=BACKENDS, required=True)
     parser.add_argument("--profile", choices=("smoke", "recovery", "capacity", "release-peak", "release-endurance", "compare"), required=True)
     parser.add_argument("--workload", choices=("balanced", "read-heavy", "write-heavy", "cdn"), default="balanced")
-    parser.add_argument("--atlas", required=True)
+    parser.add_argument("--atlas", default="", help="Pinned Atlas executable for server databases")
     parser.add_argument("--jmeter", required=True)
     parser.add_argument("--report-root", type=Path, required=True)
     parser.add_argument("--storage-timing", action="store_true")
@@ -74,6 +74,8 @@ def main():
     parser.add_argument("--compare-seconds", type=int)
     parser.add_argument("--compare-observe", action="store_true", help="Retain a failed comparison gate for diagnosis")
     args = parser.parse_args()
+    if not args.backend.startswith("sqlite-") and not (args.atlas and Path(args.atlas).is_file() and os.access(args.atlas, os.X_OK)):
+        parser.error("server databases require an executable Atlas binary")
     if not (3 <= args.resource_slots and 1 <= args.pinned_connections <= args.resource_slots and
             args.resource_slots + args.pinned_connections + 1 <= args.db_connections <= 256):
         parser.error("database connections must cover resource slots, pinned connections and one listener (max 256)")
