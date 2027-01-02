@@ -2,6 +2,8 @@
 # Controlled PostgreSQL failover between a Docker host and a local native
 # standby. Requires an already authenticated SSH control socket. Never manages
 # pre-existing containers, volumes, networks or database instances.
+# Supply a unique run ID, explicit free loopback ports and the existing image ID
+# after recording a preflight manifest. No shared image is pulled or removed.
 set -euo pipefail
 trap 'echo "failure line=$LINENO status=$?" >&2' ERR
 umask 077
@@ -21,27 +23,39 @@ parent=$(cd "$CORE_TEST_EXTERNAL_ROOT" && pwd -P)
 "$bin/postgres" --version | grep -E '^postgres .* 16\.' >/dev/null
 sshcmd=(ssh -S "$sock" -o BatchMode=yes -o ControlMaster=no "$host")
 ssh -S "$sock" -O check "$host" >/dev/null
-id=$(python3 -c 'import secrets; print(secrets.token_hex(8))')
+: "${CORE_TEST_RUN_ID:?set a unique 16-character lowercase hexadecimal run ID}"
+: "${CORE_TEST_LOCAL_PORT:?set the unused local tunnel port}"
+: "${CORE_TEST_STANDBY_PORT:?set the unused local standby port}"
+: "${CORE_TEST_REMOTE_PORT:?set the unused remote loopback port}"
+: "${CORE_TEST_PG_IMAGE:?set the pre-existing PostgreSQL 16 image ID}"
+[[ "$CORE_TEST_PG_IMAGE" =~ ^sha256:[a-f0-9]{64}$ ]]
+id=$CORE_TEST_RUN_ID
+[[ "$id" =~ ^[a-f0-9]{16}$ ]]
+for port in "$CORE_TEST_LOCAL_PORT" "$CORE_TEST_STANDBY_PORT" "$CORE_TEST_REMOTE_PORT"; do
+  [[ "$port" =~ ^[0-9]{4,5}$ ]] && (( 10#$port >= 1024 && 10#$port <= 65535 ))
+done
+[[ "$CORE_TEST_LOCAL_PORT" != "$CORE_TEST_STANDBY_PORT" ]]
 container="core-pg-$id-primary"
 volume="core-pg-$id-data"
 network="core-pg-$id-net"
 remote="/tmp/core-pg-$id"
 work="$parent/core-pg-$id"
 database="core_qa_replica_$id"
-read -r local_port standby_port < <(python3 - <<'PY'
-import socket
-with socket.socket() as a, socket.socket() as b:
-    a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0))
-    print(a.getsockname()[1], b.getsockname()[1])
-PY
-)
-remote_port=$("${sshcmd[@]}" 'python3 -c "import socket; s=socket.socket(); s.bind((\"127.0.0.1\",0)); print(s.getsockname()[1])"')
-[[ "$remote_port" =~ ^[0-9]+$ ]]
-printf 'run=%s\nremote=%s\ncontainer=%s\nvolume=%s\nnetwork=%s\nlocal=%s\nports=remote:127.0.0.1:%s,tunnel:127.0.0.1:%s,standby:127.0.0.1:%s\ndatabase=%s\nimage=postgres:16-alpine (pre-existing)\n' \
-  "$id" "$remote" "$container" "$volume" "$network" "$work" "$remote_port" "$local_port" "$standby_port" "$database"
+local_port=$CORE_TEST_LOCAL_PORT
+standby_port=$CORE_TEST_STANDBY_PORT
+remote_port=$CORE_TEST_REMOTE_PORT
+python3 - "$local_port" "$standby_port" <<'PYPORTS'
+import socket, sys
+sockets = []
+for port in map(int, sys.argv[1:]):
+    sock = socket.socket(); sock.bind(("127.0.0.1", port)); sockets.append(sock)
+PYPORTS
+"${sshcmd[@]}" "python3 -c 'import socket; s=socket.socket(); s.bind((\"127.0.0.1\",$remote_port))'"
+printf 'run=%s\nremote=%s\ncontainer=%s\nvolume=%s\nnetwork=%s\nlocal=%s\nports=remote:127.0.0.1:%s,tunnel:127.0.0.1:%s,standby:127.0.0.1:%s\ndatabase=%s\nimage=%s (pre-existing)\n' \
+  "$id" "$remote" "$container" "$volume" "$network" "$work" "$remote_port" "$local_port" "$standby_port" "$database" "$CORE_TEST_PG_IMAGE"
 echo 'controlled recovery budget_ms=20000'
 [[ ! -e "$work" && ! -L "$work" ]]
-"${sshcmd[@]}" "set -eu; test ! -e '$remote'; test ! -L '$remote'; docker image inspect postgres:16-alpine >/dev/null; ! docker container inspect '$container' >/dev/null 2>&1; ! docker volume inspect '$volume' >/dev/null 2>&1; ! docker network inspect '$network' >/dev/null 2>&1"
+"${sshcmd[@]}" "set -eu; test ! -e '$remote'; test ! -L '$remote'; docker image inspect '$CORE_TEST_PG_IMAGE' >/dev/null; ! docker container inspect '$container' >/dev/null 2>&1; ! docker volume inspect '$volume' >/dev/null 2>&1; ! docker network inspect '$network' >/dev/null 2>&1"
 mkdir -m 700 "$work"
 printf '%s\n' "$id" > "$work/owner"
 test_pid=
@@ -123,7 +137,7 @@ docker network create --label core.qa.run=$id '$network' >/dev/null
 docker volume create --label core.qa.run=$id '$volume' >/dev/null
 docker create --name '$container' --label core.qa.run=$id --network '$network' \
   --publish '127.0.0.1:$remote_port:5432' --mount 'type=volume,source=$volume,target=/var/lib/postgresql/data' \
-  --env-file '$remote/env' postgres:16-alpine -c wal_level=replica -c max_wal_senders=8 \
+  --env-file '$remote/env' '$CORE_TEST_PG_IMAGE' -c wal_level=replica -c max_wal_senders=8 \
   -c shared_buffers=16MB -c max_connections=100 >/dev/null
 docker start '$container' >/dev/null"
 ssh -S "$sock" -O forward -L "127.0.0.1:$local_port:127.0.0.1:$remote_port" "$host" >/dev/null
