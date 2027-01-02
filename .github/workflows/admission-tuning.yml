@@ -7,13 +7,13 @@ on:
       mode:
         description: Admission calibration mode
         type: choice
-        options: [standard, endurance]
+        options: [standard, endurance, sqlite-endurance]
         default: standard
 permissions:
   contents: read
 jobs:
   calibration:
-    if: (github.event_name == 'workflow_dispatch' && inputs.mode != 'endurance') || contains(github.event.head_commit.message, '[admission-tuning]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'standard') || contains(github.event.head_commit.message, '[admission-tuning]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -94,13 +94,14 @@ jobs:
           retention-days: 7
 
   endurance-tuning:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'endurance'
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'endurance' || inputs.mode == 'sqlite-endurance')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        slots: [8, 12, 16, 24, 32]
+        slots: [4, 8, 16, 24, 32]
+        backend: ${{ fromJSON(inputs.mode == 'sqlite-endurance' && '["sqlite-fs","sqlite-s3mock"]' || '["postgres-fs"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -133,11 +134,16 @@ jobs:
           PGPASSWORD: load-ci-migration
           RUN_ID: ${{ github.run_id }}
           SLOTS: ${{ matrix.slots }}
+          BACKEND: ${{ matrix.backend }}
         run: |
           set -eu
           test "$RUNNER_ENVIRONMENT" = github-hosted
           pinned=$SLOTS
-          if [ "$pinned" -gt 16 ]; then pinned=16; fi
+          if [ "${BACKEND#sqlite-}" != "$BACKEND" ]; then
+            if [ "$pinned" -gt 4 ]; then pinned=4; fi
+          elif [ "$pinned" -gt 16 ]; then
+            pinned=16
+          fi
           psql -h 127.0.0.1 -U qa -d postgres -v ON_ERROR_STOP=1 <<SQL
           CREATE ROLE zubrium_core_runtime NOLOGIN;
           CREATE ROLE core_runtime LOGIN PASSWORD 'load-ci-runtime';
@@ -150,13 +156,19 @@ jobs:
             rate=${sample#?}
             id="${RUN_ID}${sample}"
             db="zubrium_core_load_${id}"
-            createdb -h 127.0.0.1 -U qa "$db"
             export CORE_LOAD_RUN_ID="$id" CORE_LOAD_CONFIRM="$id"
-            export CORE_LOAD_DATABASE_URL="postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable"
-            export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
+            case "$BACKEND" in
+              postgres-*)
+                createdb -h 127.0.0.1 -U qa "$db"
+                export CORE_LOAD_DATABASE_URL="postgres://core_runtime:load-ci-runtime@127.0.0.1:5432/$db?sslmode=disable"
+                export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
+                ;;
+              sqlite-*) unset CORE_LOAD_DATABASE_URL CORE_LOAD_MIGRATION_URL ;;
+              *) exit 1 ;;
+            esac
             set +e
             python3 tests/load/run.py --profile calibration --calibration-rates "$rate" --workload balanced \
-              --backend postgres-fs --jmeter "$RUNNER_TEMP/core-tune-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
+              --backend "$BACKEND" --jmeter "$RUNNER_TEMP/core-tune-jmeter/apache-jmeter-5.6.3/bin/jmeter" \
               --atlas "$RUNNER_TEMP/core-tune-atlas" --resource-slots "$SLOTS" --pinned-connections "$pinned" \
               --db-connections 64 --interactive-queue 256 --max-requests 100000 --no-html --report-root "$report/$sample"
             result=$?
@@ -167,7 +179,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: core-admission-endurance-tuning-${{ github.run_id }}-${{ matrix.slots }}
+          name: core-admission-endurance-tuning-${{ github.run_id }}-${{ matrix.backend }}-${{ matrix.slots }}
           path: ${{ runner.temp }}/core-admission-endurance-tuning/
           if-no-files-found: warn
           retention-days: 7
