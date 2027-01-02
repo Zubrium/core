@@ -3,16 +3,16 @@
 Independent Go library for persistence, identity and access, file storage,
 module records, cache and durable coordination.
 
-The public lifecycle and capabilities are in `presentation`. Domain models and
+The public lifecycle and capabilities are in `presentation/lib`. Domain models and
 ports live in `domain`, use cases in `application`, and storage adapters in
 `infrastructure`. Product modules communicate with Core through the host's
-typed operation bus. The host owns composition and HTTP transport.
+typed operation bus. The host owns composition and product HTTP transport. Core owns the dedicated mTLS configuration RPC listener.
 
 ## Integration
 
 This checkout tracks [Core v3 development](openspec/specs/core-v3/spec.md). Use only disposable data until the new storage format and offline transfer are verified.
 
-Import `github.com/Zubrium/core/v3/presentation` and start the runtime with
+Import `github.com/Zubrium/core/v3/presentation/lib` and start the runtime with
 `presentation.Start(ctx, config)`. The host supplies an explicit
 `RuntimeConfig` and closes the returned runtime on shutdown.
 
