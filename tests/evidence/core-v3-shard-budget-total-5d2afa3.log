@@ -1,0 +1,60 @@
+e2e: 1 test entries
+=== RUN   TestSQLiteShardScale
+    sqlite_shard_scale_test.go:40: run=3660f1efae48451da0d8e736598ea36d budget=total temporary root=/Volumes/Data/zubrium-cdn-qa-gkDKDXgs/tmp/core-budget-3660f1efae48451da0d8e736598ea36d/TestSQLiteShardScale3969177332/001 GOMAXPROCS=2 workers=16
+=== RUN   TestSQLiteShardScale/round-1-shards-1
+    sqlite_shard_scale_test.go:203: scale shards=1 round=1 operations=214921 seconds=10.003 rps=21485.70 p95_upper_ms=3.7 p99_upper_ms=4.0 cpu_seconds=11.572 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-1-shards-2
+    sqlite_shard_scale_test.go:203: scale shards=2 round=1 operations=274604 seconds=10.002 rps=27454.01 p95_upper_ms=3.8 p99_upper_ms=5.1 cpu_seconds=16.338 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-1-shards-4
+    sqlite_shard_scale_test.go:203: scale shards=4 round=1 operations=277900 seconds=10.002 rps=27785.04 p95_upper_ms=3.5 p99_upper_ms=6.3 cpu_seconds=17.067 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-1-shards-8
+    sqlite_shard_scale_test.go:203: scale shards=8 round=1 operations=299390 seconds=10.001 rps=29937.02 p95_upper_ms=2.8 p99_upper_ms=5.0 cpu_seconds=18.535 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-1-shards-16
+    sqlite_shard_scale_test.go:203: scale shards=16 round=1 operations=298648 seconds=10.001 rps=29862.34 p95_upper_ms=2.5 p99_upper_ms=4.6 cpu_seconds=18.760 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-1-shards-32
+    sqlite_shard_scale_test.go:203: scale shards=32 round=1 operations=302764 seconds=10.000 rps=30274.90 p95_upper_ms=2.5 p99_upper_ms=4.9 cpu_seconds=18.304 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-32
+    sqlite_shard_scale_test.go:203: scale shards=32 round=2 operations=297794 seconds=10.001 rps=29776.65 p95_upper_ms=2.5 p99_upper_ms=5.1 cpu_seconds=18.062 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-16
+    sqlite_shard_scale_test.go:203: scale shards=16 round=2 operations=292903 seconds=10.001 rps=29288.24 p95_upper_ms=2.6 p99_upper_ms=4.8 cpu_seconds=18.678 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-8
+    sqlite_shard_scale_test.go:203: scale shards=8 round=2 operations=280161 seconds=10.002 rps=28011.12 p95_upper_ms=3.0 p99_upper_ms=5.9 cpu_seconds=17.977 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-4
+    sqlite_shard_scale_test.go:203: scale shards=4 round=2 operations=260194 seconds=10.001 rps=26016.14 p95_upper_ms=3.8 p99_upper_ms=7.5 cpu_seconds=16.265 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-2
+    sqlite_shard_scale_test.go:203: scale shards=2 round=2 operations=266370 seconds=10.002 rps=26631.84 p95_upper_ms=4.1 p99_upper_ms=5.4 cpu_seconds=16.353 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-2-shards-1
+    sqlite_shard_scale_test.go:203: scale shards=1 round=2 operations=214186 seconds=10.003 rps=21411.52 p95_upper_ms=3.7 p99_upper_ms=4.1 cpu_seconds=11.601 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-1
+    sqlite_shard_scale_test.go:203: scale shards=1 round=3 operations=213506 seconds=10.003 rps=21344.18 p95_upper_ms=3.7 p99_upper_ms=4.1 cpu_seconds=11.565 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-2
+    sqlite_shard_scale_test.go:203: scale shards=2 round=3 operations=271337 seconds=10.003 rps=27125.89 p95_upper_ms=3.8 p99_upper_ms=5.3 cpu_seconds=16.694 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-4
+    sqlite_shard_scale_test.go:203: scale shards=4 round=3 operations=272488 seconds=10.001 rps=27244.89 p95_upper_ms=3.5 p99_upper_ms=5.9 cpu_seconds=17.923 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-8
+    sqlite_shard_scale_test.go:203: scale shards=8 round=3 operations=278359 seconds=10.001 rps=27831.77 p95_upper_ms=3.0 p99_upper_ms=5.6 cpu_seconds=18.435 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-16
+    sqlite_shard_scale_test.go:203: scale shards=16 round=3 operations=274190 seconds=10.001 rps=27416.71 p95_upper_ms=2.8 p99_upper_ms=5.3 cpu_seconds=18.628 errors=0 overflow=0
+=== RUN   TestSQLiteShardScale/round-3-shards-32
+    sqlite_shard_scale_test.go:203: scale shards=32 round=3 operations=280903 seconds=10.001 rps=28088.87 p95_upper_ms=2.7 p99_upper_ms=5.4 cpu_seconds=18.234 errors=0 overflow=0
+--- PASS: TestSQLiteShardScale (183.60s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-1 (10.05s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-2 (10.05s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-4 (10.09s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-8 (10.15s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-16 (10.29s)
+    --- PASS: TestSQLiteShardScale/round-1-shards-32 (10.55s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-32 (10.56s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-16 (10.29s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-8 (10.15s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-4 (10.09s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-2 (10.05s)
+    --- PASS: TestSQLiteShardScale/round-2-shards-1 (10.04s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-1 (10.03s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-2 (10.05s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-4 (10.09s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-8 (10.17s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-16 (10.30s)
+    --- PASS: TestSQLiteShardScale/round-3-shards-32 (10.56s)
+PASS
+ok  	github.com/Zubrium/core/v3/infrastructure/db/repositories	186.981s
