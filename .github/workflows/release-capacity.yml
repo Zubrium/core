@@ -7,8 +7,13 @@ on:
       backend:
         description: Backends to test
         type: choice
-        options: [all, sqlite-fs]
+        options: [all, sqlite-fs, sqlite-s3mock, postgres-fs, postgres-s3mock]
         default: all
+      resource_slots:
+        description: Explicit SQL admission slots
+        type: choice
+        options: ['8', '12', '16', '24', '32']
+        default: '24'
       pinned_connections:
         description: Explicit pinned connection budget
         type: choice
@@ -29,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: ${{ fromJSON(inputs.backend == 'sqlite-fs' && '["sqlite-fs"]' || '["sqlite-fs","sqlite-s3mock","postgres-fs","postgres-s3mock"]') }}
+        backend: ${{ fromJSON(inputs.backend == 'sqlite-fs' && '["sqlite-fs"]' || inputs.backend == 'sqlite-s3mock' && '["sqlite-s3mock"]' || inputs.backend == 'postgres-fs' && '["postgres-fs"]' || inputs.backend == 'postgres-s3mock' && '["postgres-s3mock"]' || '["sqlite-fs","sqlite-s3mock","postgres-fs","postgres-s3mock"]') }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -37,11 +42,12 @@ jobs:
           POSTGRES_USER: qa
           POSTGRES_PASSWORD: load-ci-migration
           POSTGRES_DB: postgres
-        ports: [5432:5432]
+        ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U qa -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
+      RESOURCE_SLOTS: ${{ inputs.resource_slots || '24' }}
       PINNED_CONNECTIONS: ${{ inputs.pinned_connections || '4' }}
       DB_CONNECTIONS: ${{ inputs.db_connections || '32' }}
     steps:
@@ -49,10 +55,11 @@ jobs:
         run: |
           python3 - <<'PYTHON'
           import os
+          slots = int(os.environ['RESOURCE_SLOTS'])
           pinned = int(os.environ['PINNED_CONNECTIONS'])
           connections = int(os.environ['DB_CONNECTIONS'])
-          if pinned not in (4, 16, 24) or connections not in (32, 48, 64) or connections < 24 + pinned + 1:
-              raise SystemExit('invalid resource budgets for 24 SQL slots')
+          if slots not in (8, 12, 16, 24, 32) or pinned not in (4, 16, 24) or connections not in (32, 48, 64) or connections < slots + pinned + 1:
+              raise SystemExit('invalid SQL admission and connection budgets')
           PYTHON
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
@@ -100,7 +107,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-peak --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots "$RESOURCE_SLOTS" --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Balanced endurance 480 operations per second for 2 hours
@@ -117,7 +124,7 @@ jobs:
               export CORE_LOAD_MIGRATION_URL="postgres://qa:load-ci-migration@127.0.0.1:5432/$db?sslmode=disable"
               ;;
           esac
-          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots 24 --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
+          set -- python3 tests/load/run.py --profile release-endurance --target-rps 600 --workload balanced --backend "$BACKEND" --jmeter "$JMETER" --resource-slots "$RESOURCE_SLOTS" --interactive-queue 256 --pinned-connections "$PINNED_CONNECTIONS" --db-connections "$DB_CONNECTIONS" --max-requests 4000000 --no-html
           if [ -n "${ATLAS:-}" ]; then set -- "$@" --atlas "$ATLAS"; fi
           "$@"
       - name: Upload capacity evidence
