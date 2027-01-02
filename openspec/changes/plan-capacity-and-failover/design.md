@@ -29,3 +29,7 @@ two paths alone do not establish independent failure domains.
 
 SQLite-only paired comparisons do not require Atlas or MinIO. The comparison
 runner requires each executable for the backend that actually uses it.
+
+### Pinned connection budget
+
+Measure pinned and ordinary admission independently under identical workloads. A queue rejection on pinned connections must be distinguished from SQL pool exhaustion. Compare explicit pinned budgets with sufficient SQL connections on disposable runners. Do not change production defaults or relax SLOs based on a short calibration.
